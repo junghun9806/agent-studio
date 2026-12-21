@@ -49,6 +49,18 @@ Show instructions and skills in the agent inspector. A skill can appear as a bad
 
 **Done when** Result Analyst can produce a chart without registering another agent, and an explicitly requested independent review still reaches the reviewer. The owner can inspect both paths and compare quality and cost before changing defaults.
 
+### Automatic agent registration and removal during a run
+
+An authorized agent can decide to add or remove teammates as work changes. The owner enables this per project and selects who can manage the team, which roles they can change and whether changes can persist. Within that policy, the system applies decisions without asking for approval each time.
+
+- [ ] **Choose a role.** At a task boundary, compare direct work, an assigned skill and existing teammates. If the task needs independent judgment or parallel capacity that the team lacks, record the reason and register a temporary agent from an allowed role template. Check for an equivalent active agent first.
+- [ ] **Control growth.** Enforce shared limits on concurrent agents, total registrations, delegation depth, tokens and elapsed time across all descendants. Prevent agents from expanding their own permissions, changing limits or granting team management rights. Explain blocked requests and offer an existing route or pause.
+- [ ] **Remove safely.** When a role is finished or redundant, stop assigning new work, complete or transfer pending tasks and preserve outputs. Retire the agent from the active team and remove its dedicated agent registration in OpenClaw. Preserve shared registrations, owner-defined handoffs and required independent review. Block removal if a required route would break.
+- [ ] **Manage persistent membership.** Temporary agents expire at the end of a run. When persistent changes are enabled, use owner-defined criteria for repeated demand, quality, cost and inactivity to automatically promote or retire eligible agents across runs. Version the team design and retain history for restoration.
+- [ ] **Show and verify changes.** Preview decisions in simulation. Expose the decision maker, reason, affected IDs, before and after membership, budget impact and confirmed runtime state in the canvas, run history, API and MCP. Allow the owner to pause automation and restore a prior version. Reconcile uncertain OpenClaw operations before retrying.
+
+**Done when** a developer uses a skill for a routine check, then automatically registers a temporary reviewer for an independent assessment and removes it after the report is saved. A repeat run with persistent changes enabled demonstrates automatic promotion and retirement. Tests cover concurrent requests, budget exhaustion, protected roles, interrupted registration and restoration without duplicate agents or lost work.
+
 ## Example project
 
 Use this proposed example to check each milestone. Result Analyst belongs to both Analysis and Structure. Document Writer belongs directly to the project and has no group.
