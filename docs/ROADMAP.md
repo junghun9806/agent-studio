@@ -1,0 +1,99 @@
+# Agent Studio roadmap
+
+Agent Studio should let a project owner design a multi-agent organization, follow a task across departments, and inspect the work behind each result. At any level, the owner should be able to answer three questions.
+
+- Who belongs to this team?
+- Where does its work come from and where does it go?
+- What happened during the last run?
+
+**Next proposed milestone — Browse nested teams.** Start with a read-only organization tree linked to the existing canvas. This lets us test navigation on large projects before changing how users edit teams or run workflows.
+
+## Current capabilities
+
+This baseline comes from source inspection at commit `4703f09`. The checklists below describe proposed work. Features from the earlier Windows prototype need separate verification in this repository.
+
+| Area | What exists today | Where to start |
+| --- | --- | --- |
+| Project access | Web editor, CLI and MCP share projects and run history | [README](../README.md) |
+| Organization | Groups have a parent, direct members, permission inheritance and membership-only options | [Management editor](../frontend/manage.js) |
+| Canvas | Agents and channels appear as nodes. Connections link their IDs. | [Graph model](../frontend/graph.js) and [renderer](../frontend/app.js) |
+| Execution | Simulation and OpenClaw workflows support reviewing how tasks move between agents | [Workflow](../backend/workflow.py) and [OpenClaw UI](../frontend/openclaw.js) |
+
+## Design principles
+
+Keep organization, routing and permissions separate. A group describes membership. A connection describes a handoff. Access rules determine which resources an agent can use. Expanding a department must leave all three unchanged.
+
+Use one project design across views. An agent may appear under several groups. Each appearance opens the same agent by ID. Count distinct agents in summaries and keep ungrouped agents visible. A group can serve as a visual container without requiring a coordinator or an extra model call.
+
+## Example project
+
+Use this proposed example to check each milestone. Result Analyst belongs to both Analysis and Structure. Document Writer belongs directly to the project and has no group.
+
+```text
+Research Project
+├── Research Department
+│   ├── Experiment Team
+│   │   └── Experiment Designer
+│   └── Analysis Team
+│       └── Result Analyst
+├── Visualization Department
+│   ├── Structure Team
+│   │   └── Result Analyst (same agent)
+│   └── Illustration Team
+│       └── Icons
+│           └── Icon Designer
+└── Ungrouped
+    └── Document Writer
+```
+
+Trace one task from Experiment Designer through Result Analyst and Icon Designer to Document Writer. The project contains four distinct agents. The same task should remain traceable when either department is collapsed.
+
+## 1. Browse nested teams
+
+- [ ] Build a sidebar tree from existing parent and membership fields. Show subgroups, direct members and an Ungrouped section.
+- [ ] Expand the path to a search result. Show the full path when names repeat.
+- [ ] Select an agent in the tree to reveal its canvas node. Highlight every matching membership when the canvas selection changes.
+- [ ] Report missing parents and cycles without hiding affected groups or entering an infinite loop.
+- [ ] Add a sample project and cover deep nesting, shared membership, empty groups and projects without groups.
+
+**Done when** a user can find Icon Designer, select Result Analyst from either team and return to the project overview without changing the saved design or creating duplicate agents.
+
+## 2. Explore the canvas at different levels
+
+- [ ] Show top-level departments as collapsible containers. Keep nearby nodes stable as a team expands.
+- [ ] Use a single click to select, a disclosure button to expand and a double-click on the team header to focus. Provide keyboard equivalents.
+- [ ] Fit the focused team's boundary within the canvas. Show a breadcrumb and restore the previous zoom, position and selection on return.
+- [ ] Combine connections with the same visible source, destination and direction. Let users inspect the original endpoints. Keep internal connections available inside the group.
+- [ ] Define how shared agents appear when several parent groups are visible. Test a single canvas node with links from each membership before introducing duplicate visual nodes.
+
+**Done when** a user can trace the example task in overview and focus modes. Each original connection appears exactly once in the detailed route list, and folding never rewrites routing data.
+
+## 3. Edit organization safely
+
+- [ ] Preview membership and inherited access changes before moving an agent or reparenting a team.
+- [ ] Reject moves into a group's own descendants. Explain which existing relationship blocks the move.
+- [ ] Distinguish removing a membership, deleting an agent from the design and unregistering it from OpenClaw. Show affected routes and resources before confirmation.
+- [ ] Support undo for local edits. Keep external operations separately reviewed and recorded.
+
+**Done when** moving a team preserves stable IDs and explicit connections, shows permission changes and allows local undo without contacting the Gateway.
+
+## 4. Follow work across teams
+
+- [ ] Define optional team entry agents, accepted inputs and expected outputs. Resolve handoffs to concrete agent IDs in a preview.
+- [ ] Overlay run status on the organization view. Open a team to inspect individual handoffs, failures and retries.
+- [ ] Run the example in simulation and compare its event sequence with the expanded graph before enabling live execution.
+
+**Done when** a user can locate a failed handoff from the overview and inspect its original request and result without rerunning the task.
+
+## Later proposals
+
+| Area | Proposed direction |
+| --- | --- |
+| Memory and reporting | Separate private working notes from shareable records. Version and index records. Let Document Writer collect authorized changes on notification and reconcile missed updates on a schedule. |
+| Reusable teams | Save a subtree as a template. Preview which settings, internal connections and notes will be copied. Exclude credentials and live registrations. |
+| Deployment | Compare the design with Gateway state, preview changed fields, skip unchanged operations and reconcile uncertain results before retrying. |
+| Telegram | Let each project connect a dedicated bot when needed. Show the receiving agent and affected routes before applying changes. |
+
+## Maintaining this roadmap
+
+Keep one active milestone. When a task is completed, check its box and link the implementation or test that demonstrates it. Record unresolved decisions beside the affected task. Update the baseline when a milestone ships. Keep credentials, private project data and live run logs out of this document.
