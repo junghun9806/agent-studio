@@ -1,0 +1,46 @@
+{
+  "name": "Experiment to Analysis resource sharing",
+  "agents": {
+    "experimenter": {
+      "name": "Experimenter",
+      "role": "Record raw measurements. Put approved summaries in the published results folder.",
+      "input": "", "output": "", "model": "", "x": 160, "y": 135, "skills": {}
+    },
+    "analyst": {
+      "name": "Analyst",
+      "role": "Analyze the approved experiment results and save derived analysis in the analysis folder.",
+      "input": "", "output": "", "model": "", "x": 430, "y": 135, "skills": {}
+    },
+    "reviewer": {
+      "name": "Reviewer",
+      "role": "Review the published experiment results and the analysis notes.",
+      "input": "", "output": "", "model": "", "x": 430, "y": 265, "skills": {},
+      "resource_access": {"analysis-notes": "read"}
+    },
+    "external-analyst": {
+      "name": "External Analyst",
+      "role": "Agent from a separate project with no grants on these folders.",
+      "input": "", "output": "", "model": "", "x": 160, "y": 335, "skills": {}
+    }
+  },
+  "channels": {},
+  "connections": [],
+  "groups": {
+    "experiment": {"name": "Experiment", "parent": "", "x": 160, "y": 135, "agents": ["experimenter"]},
+    "analysis": {"name": "Analysis", "parent": "", "x": 430, "y": 135, "agents": ["analyst"]},
+    "review": {"name": "Review", "parent": "analysis", "x": 430, "y": 265, "agents": ["reviewer"]},
+    "other-project": {"name": "Other Project", "parent": "", "x": 160, "y": 335, "agents": ["external-analyst"]}
+  },
+  "resources": {
+    "experiment-raw": {
+      "name": "Raw measurements", "owner": "experiment", "type": "private", "default_access": "write", "readers": []
+    },
+    "experiment-results": {
+      "name": "Approved experiment results", "owner": "experiment", "type": "published",
+      "default_access": "write", "readers": ["analysis"]
+    },
+    "analysis-notes": {
+      "name": "Analysis notes", "owner": "analysis", "type": "private", "default_access": "write", "readers": []
+    }
+  }
+}

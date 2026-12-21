@@ -1,0 +1,75 @@
+export const width = 194, height = 124;
+export const clamp = v => Math.min(100000, Math.max(0, v));
+export const nodes = d => ({...d.agents, ...d.channels});
+export const agent = (d,id) => Object.hasOwn(d.agents,id);
+
+export function route(d, source, target, index = -1) {
+  const other = d.connections.filter((_,i) => i !== index);
+  if (source === target) return '다른 노드를 선택하세요.';
+  if (!agent(d,target) && (!agent(d,source) || target === 'webchat'))
+    return '채널끼리 연결하거나 WebChat으로 보낼 수 없습니다.';
+  if (other.some(e => e.source === source && e.target === target))
+    return '이미 있는 연결입니다.';
+  if (!agent(d,source) && other.some(e => e.source === source))
+    return '채널에는 수신 에이전트를 한 명만 지정할 수 있습니다.';
+  return '';
+}
+
+export function removeNode(d,id) {
+  delete d.agents[id];
+  delete d.channels[id];
+  for (const group of Object.values(d.groups)) {
+    for (const key of ['agents','membership_only']) {
+      if (group[key]) group[key] = group[key].filter(a => a !== id);
+    }
+  }
+  d.connections = d.connections.filter(e => e.source !== id && e.target !== id);
+}
+
+export function bounds(items) {
+  const entries = Object.values(items);
+  if (!entries.length) entries.push({x: 250, y: 170});
+  let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const p of entries) {
+    x = Math.min(x, p.x - width/2);
+    y = Math.min(y, p.y - height/2);
+    right = Math.max(right, p.x + width/2);
+    bottom = Math.max(bottom, p.y + height/2);
+  }
+  return {x,y,w:right-x,h:bottom-y};
+}
+
+export function camera(items,w,h) {
+  const b = bounds(items);
+  const z = Math.min(1.34, Math.max(0.001, (w-72)/b.w), Math.max(0.001, (h-180)/b.h));
+  return {z, x:w/2 - (b.x + b.w/2)*z, y:h/2 - (b.y + b.h/2)*z};
+}
+
+export function zoomAt(view,x,y,z) {
+  return {x:x-(x-view.x)*z/view.z, y:y-(y-view.y)*z/view.z, z};
+}
+
+export function edgePath(a,b,items) {
+  const x = a.x + width/2 + 6, u = b.x - width/2 - 6;
+  const obstructed = Object.values(items).some(p => p.x > x && p.x < u &&
+    Math.abs(p.y-a.y-(b.y-a.y)*(p.x-x)/(u-x)) < height/2);
+  if (u > x && !obstructed) {
+    const mid = (x+u)/2;
+    return `M${x},${a.y} C${mid},${a.y} ${mid},${b.y} ${u},${b.y}`;
+  }
+  const y = Math.abs(a.y-b.y)>height ? (a.y+b.y)/2 :
+    (u>x ? Math.min(a.y,b.y)-104 : Math.max(a.y,b.y)+104);
+  return `M${x},${a.y} C${x+32},${a.y} ${x+32},${y} ${x+8},${y}
+    H${u-8} C${u-32},${y} ${u-32},${b.y} ${u},${b.y}`;
+}
+
+export function suggestedPath(d) {
+  const first = Object.keys(d.channels)[0] ?? Object.keys(d.agents)[0];
+  if (!first) return [];
+  const path = [first];
+  for (;;) {
+    const next = d.connections.find(e => e.source === path.at(-1) && agent(d,e.target));
+    if (!next || path.includes(next.target)) return path;
+    path.push(next.target);
+  }
+}

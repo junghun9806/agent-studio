@@ -1,0 +1,247 @@
+// Exercise the editor's actual OpenClaw controls offline, including out-of-order polling.
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+
+const { JSDOM } = createRequire(import.meta.url)('jsdom');
+const { window } = new JSDOM(readFileSync('frontend/index.html','utf8'), {url:'http://localhost/'});
+for (const key of ['window','document','location','history','HTMLElement','Event']) globalThis[key] = window[key];
+const $ = selector => document.querySelector(selector);
+const tick = () => new Promise(resolve => setImmediate(resolve));
+const modal = $('dialog');
+modal.showModal = () => { modal.open = true; };
+modal.close = () => { modal.open = false; };
+globalThis.ResizeObserver = class { observe(){} };
+let poll;
+window.setTimeout = fn => { poll = fn; return 1; };
+window.clearTimeout = () => { poll = null; };
+let approve = false;
+globalThis.confirm = () => approve;
+async function click(selector) {
+  assert.ok($(selector),selector);
+  $(selector).click();
+  await tick();
+  assert.equal($('#error').hidden,true,$('#error').textContent);
+}
+function fill(selector,value) {
+  $(selector).value = value;
+  $(selector).dispatchEvent(new Event('input',{bubbles:true}));
+}
+
+const example = JSON.parse(readFileSync('agent-designer/examples/task-review.json'));
+const revision = {project_id:'p1',version:1};
+const status = {installed:false,version:null,enabled:false,model:'',authenticated:null,
+  gateway:{running:false,healthy:false,port:1234},deployment:null,logs:['<img>']};
+const job = {...revision,id:'j1',path:Object.keys(example.agents),input:'topic',status:'running',steps:[],logs:[],error:null};
+const calls = [];
+let pending, saved, profile;
+function select(selector,value) {
+  $(selector).value = value;
+  $(selector).dispatchEvent(new Event('change',{bubbles:true}));
+}
+globalThis.fetch = async (url,options={}) => {
+  if (url==='/examples/parallel-review.json') return Response.json(JSON.parse(readFileSync('agent-designer'+url)));
+  if (url.startsWith('/examples/')) return Response.json(example);
+  if (url==='/api/projects') {
+    if (!options.body) return Response.json({projects:[]});
+    saved = JSON.parse(options.body);
+    return Response.json({id:'p1',version:1,design:saved});
+  }
+  const key = url.replace('/api/openclaw/','');
+  const data = options.body && JSON.parse(options.body);
+  calls.push([key,data]);
+  switch (key) {
+    case 'status': return Response.json(status);
+    case 'models': return Response.json({models:['test/model','other/model']});
+    case 'skills': return Response.json({skills:['<img>']});
+    case 'import': return Response.json({...example,name:'Imported'});
+    case 'deploy':
+      Object.assign(status,{model:data.model,deployment:{...revision,agents:job.path,sandbox:true,warnings:['<img>']}});
+      return Response.json(status);
+    case 'gateway':
+      status.gateway.running = status.gateway.healthy = data.action !== 'stop';
+      return Response.json(status);
+    case '/api/projects/p1/loop':
+      if (data) profile={version:1,revision:1,config:{path:data.path,loop:data.loop}};
+      return Response.json(profile);
+    case 'preview': return Response.json({judge:'editor',result:{reason:'passed'}});
+    case 'jobs/j1/approve': return Response.json({...job,approved:'now',outcome:'approved'});
+    case 'jobs/j1/continue': return Response.json({...job,id:'j3',status:'running'});
+    case 'run': return Response.json(job);
+    case 'jobs': return Response.json({jobs:[job]});
+    case 'jobs/j1': return pending || Response.json(job);
+    case 'jobs/j1/stop': return Response.json({...job,status:'stopped'});
+    case 'jobs/j1/resume': return Response.json({...job,id:'j3',status:'running'});
+    case 'jobs/j1/restart': return Response.json({...job,id:'j2'});
+    case 'jobs/j2': return Response.json({...job,id:'j2',status:'succeeded',logs:['done'],
+      steps:job.path.map(agent => ({agent,output:'<img>',usage:{total:10}}))});
+    default: return Response.json({error:'unexpected request '+key},{status:409});
+  }
+};
+
+await import('./app.js');
+await tick();
+assert.deepEqual(calls,[]);
+await click('#openclaw');
+assert.match($('#oc-help').textContent,/STUDIO_OPENCLAW_ENABLED/);
+assert.equal($('#oc-deploy').disabled,true);
+assert.equal($('#oc-logs').textContent,'<img>');
+await click('#oc-run');
+assert.equal($('#oc-execute'),null);
+Object.assign(status,{enabled:true,installed:true,version:'test'});
+await click('#oc-setup');
+await click('#oc-skills');
+assert.equal($('#oc-catalog img'),null);
+await click('#oc-models');
+await click('[data-model]');
+await click('#oc-save');
+assert.equal(location.hash,'#p1');
+assert.equal($('#oc-model').value,'test/model');
+await click('#oc-deploy');
+assert.ok(!status.deployment);
+approve = true;
+await click('#oc-deploy');
+assert.deepEqual(calls.at(-1),['deploy',{...revision,model:'test/model'}]);
+assert.equal($('#oc-warnings').textContent,'<img>');
+assert.match($('#oc-deployed').textContent,/Docker/);
+await click('[data-gateway=start]');
+await click('#oc-run');
+assert.ok($('#oc-stream').disabled);
+assert.equal(document.querySelectorAll('#oc-path select').length,3);
+assert.equal($('#oc-path .step:nth-child(2) select').options.length,1);
+await click('#oc-path .step:last-child button');
+await click('#oc-add');
+fill('#oc-input','topic');
+approve = false;
+await click('#oc-execute');
+assert.ok(!calls.some(([key]) => key==='run'));
+approve = true;
+await click('#oc-execute');
+assert.deepEqual(calls.at(-1),['run',{...revision,path:job.path,input:'topic',mode:'sequential',stream:false}]);
+let release;
+pending = new Promise(resolve => { release = resolve; });
+const late = poll();
+await click('#oc-control');
+release(Response.json(job));
+await late;
+pending = null;
+assert.equal($('#oc-content').dataset.status,'stopped');
+await click('#oc-control');
+assert.equal(calls.at(-1)[0],'jobs/j1/restart');
+await poll();
+assert.equal($('#oc-content').dataset.status,'succeeded');
+assert.equal($('#oc-logs').textContent,'done');
+assert.equal($('#oc-results img'),null);
+assert.match($('#oc-results').textContent,/합계 10/);
+await click('#oc-jobs');
+await click('[data-job]');
+assert.equal($('#oc-content').dataset.status,'running');
+const count = calls.length;
+await click('#close');
+await poll();
+assert.equal(calls.length,count);
+fill('#role','unsaved');
+await click('#openclaw');
+assert.ok($('#oc-save'));
+approve = false;
+await click('#oc-import');
+assert.equal($('#role').value,'unsaved');
+approve = true;
+await click('#oc-import');
+assert.equal($('#project-name').value,'Imported');
+assert.equal(location.hash,'');
+assert.ok(!modal.open);
+await click('#open');
+await click('[data-example="parallel-review"]');
+Object.assign(status.deployment,{streaming:true,installed_skills:{manager:['<img>']}});
+await click('#openclaw');
+assert.equal($('#oc-installed img'),null);
+assert.match($('#oc-installed').textContent,/manager/);
+await click('#oc-models');
+select('#oc-provider','other');
+assert.equal(document.querySelectorAll('[data-model]').length,1);
+select('#oc-target','methods');
+await click('[data-model]');
+await click('#oc-save');
+assert.equal(saved.agents.methods.model,'other/model');
+assert.equal($('#oc-model').value,'test/model');
+await click('#oc-run');
+select('#oc-mode','parallel');
+const full = ['manager','methods','evidence','editor'];
+assert.deepEqual([...document.querySelectorAll('#oc-branches input:checked')].map(el => el.value),full);
+assert.match($('#oc-branches').textContent,/methods, evidence/);
+await click('#oc-branches [value="methods"]');
+await click('#oc-branches [value="evidence"]');
+assert.equal($('#oc-branches [value="editor"]'),null);
+await click('#oc-branches [value="methods"]');
+await click('#oc-stream');
+fill('#oc-input','topic');
+Object.assign(job,{mode:'parallel',path:['manager','methods','editor'],stream:true,
+  running_agents:['methods'],partial:{methods:'part <img>'},steps:[{agent:'manager',output:'plan'}]});
+await click('#oc-execute');
+assert.deepEqual(calls.at(-1),['run',{...revision,path:job.path,input:'topic',mode:'parallel',stream:true}]);
+assert.equal($('#oc-partial img'),null);
+assert.match($('#oc-partial').textContent,/part <img>/);
+assert.match($('#oc-progress').textContent,/methods/);
+Object.assign(job,{status:'failed',partial:{},running_agents:[],error:'test failure'});
+await poll();
+assert.equal($('#oc-resume').hidden,false);
+assert.equal($('#oc-partial').textContent,'');
+await click('#oc-resume');
+assert.deepEqual(calls.at(-1),['jobs/j1/resume',{}]);
+assert.equal($('#oc-resume').hidden,true);
+await click('#oc-run');
+select('#oc-mode','parallel');
+await click('#oc-loop');
+assert.equal($('#oc-bounds').hidden,false);
+fill('#oc-thresholds','accuracy=95, clarity=85');
+const loop={max_rounds:5,max_seconds:7200,max_tokens:1000000,thresholds:{accuracy:95,clarity:85}};
+Object.assign(job,{status:'succeeded',stop_reason:'passed',round:2,loop,tokens_used:45,reviews:[{round:1,reason:'retry'}],outcome:'author_review'});
+await click('#oc-execute');
+assert.deepEqual(calls.at(-1)[1].loop,loop);
+assert.match($('#oc-review').textContent,/2\/5차 검토/);
+assert.match($('#oc-review').textContent,/사용자 승인 대기/);
+await click('#oc-approve');
+assert.equal(calls.at(-1)[0],'jobs/j1/approve');
+assert.match($('#oc-action').textContent,/승인 완료/);
+await click('#oc-run');
+select('#oc-mode','parallel');
+await click('#oc-loop');
+fill('#oc-objective','Check evidence');
+await click('#oc-share');
+fill('#oc-context','Public report');
+fill('#oc-targets','manager');
+fill('#oc-reviewers','methods, evidence');
+await click('#oc-all');
+await click('#oc-save-loop');
+assert.equal(profile.config.loop.success_when.all.length,2);
+assert.equal(profile.config.loop.share_progress,true);
+fill('#oc-objective','new');
+await click('#oc-load-loop');
+assert.equal($('#oc-objective').value,'Check evidence');
+await click('#oc-preview');
+assert.match($('#oc-preview-result').textContent,/통과/);
+assert.deepEqual(calls.at(-1)[1].votes,{methods:'pass',evidence:'pass'});
+assert.deepEqual(calls.at(-1)[1].report.checks,{tests:true,evidence:true});
+Object.assign(job,{stop_reason:'author_required',outcome:'needs_author',loop:profile.config.loop});
+await click('#oc-execute');
+fill('#oc-fix','manager');
+fill('#oc-note','cite sources');
+await click('#oc-continue');
+assert.equal(calls.at(-1)[0],'jobs/j1/continue');
+assert.equal(calls.at(-1)[1].note,'cite sources');
+delete job.loop;
+await click('#oc-run');
+select('#oc-mode','delegate');
+Object.assign(job,{mode:'delegate',path:full,status:'succeeded',stream:false,error:null,
+  steps:[{agent:'manager',output:'plan',next:['methods']},{agent:'methods',output:'ok',next:[]}],
+  skipped:['evidence','editor']});
+await click('#oc-execute');
+assert.deepEqual(calls.at(-1),['run',{...revision,path:full,input:'topic',mode:'delegate',stream:false}]);
+assert.match($('#oc-progress').textContent,/생략 · evidence, editor/);
+assert.match($('#oc-results').textContent,/위임 대상 · methods/);
+await click('#oc-jobs');
+assert.match($('[data-job]').textContent,/선택 위임/);
+await click('#close');
+window.close();
+console.log('OpenClaw DOM checks passed');

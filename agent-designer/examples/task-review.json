@@ -1,0 +1,52 @@
+{
+  "name": "Task review",
+  "agents": {
+    "search-planner": {
+      "name": "Search Planner",
+      "role": "Plan a search for information needed to complete the task.",
+      "input": "Task description",
+      "output": "Search plan",
+      "model": "",
+      "x": 125,
+      "y": 170,
+      "skills": {}
+    },
+    "evidence-reviewer": {
+      "name": "Evidence Reviewer",
+      "role": "Check the supplied records and flag missing requirements.",
+      "input": "Plan and records",
+      "output": "Verified facts and gaps",
+      "model": "",
+      "x": 375,
+      "y": 170,
+      "skills": {}
+    },
+    "review-writer": {
+      "name": "Review Writer",
+      "role": "Summarize findings and recommend next steps.",
+      "input": "Verified facts and gaps",
+      "output": "Action plan",
+      "model": "",
+      "x": 625,
+      "y": 170,
+      "skills": {}
+    }
+  },
+  "channels": {},
+  "groups": {},
+  "resources": {},
+  "connections": [
+    {
+      "source": "search-planner",
+      "target": "evidence-reviewer",
+      "input": "Search plan",
+      "output": "Verified facts and gaps"
+    },
+    {
+      "source": "evidence-reviewer",
+      "target": "review-writer",
+      "input": "Verified facts and gaps",
+      "output": "Action plan"
+    }
+  ]
+}

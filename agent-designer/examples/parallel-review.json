@@ -1,0 +1,28 @@
+{
+  "name": "병렬 검토와 종합",
+  "agents": {
+    "manager": {
+      "name":"검토 책임자", "role":"입력 자료를 검토할 핵심 질문과 원문 근거로 정리한다. 방법과 근거를 함께 검토해야 하면 두 담당자에게 모두 위임한다.",
+      "input":"사용자가 제공한 문서와 질문", "output":"검토 요청과 관련 원문", "model":"", "skills":{}, "x":125,"y":240
+    },
+    "methods": {
+      "name":"방법 검토", "role":"자료의 작업 절차과 한계, 재현 가능성을 평가한 뒤 편집자에게 전달한다.",
+      "input":"검토 요청과 원문", "output":"방법 검토 결과", "model":"", "skills":{}, "x":405,"y":110
+    },
+    "evidence": {
+      "name":"근거 검토", "role":"각 주장을 뒷받침하는 원문을 찾고 누락된 근거를 표시한 뒤 편집자에게 전달한다.",
+      "input":"검토 요청과 원문", "output":"근거 검토 결과", "model":"", "skills":{}, "x":405,"y":370
+    },
+    "editor": {
+      "name":"종합 편집자", "role":"받은 검토 의견을 종합하고 상충되는 부분을 다시 검토한다. 확인된 사실, 미해결 질문, 후속 조치를 구분한다.",
+      "input":"활성 분기별 검토 의견", "output":"종합 검토서", "model":"", "skills":{}, "x":690,"y":240
+    }
+  },
+  "channels":{}, "groups":{}, "resources":{},
+  "connections":[
+    {"source":"manager","target":"methods","input":"자료","output":"방법 검토"},
+    {"source":"manager","target":"evidence","input":"자료","output":"근거 검토"},
+    {"source":"methods","target":"editor","input":"방법 검토","output":"검토서"},
+    {"source":"evidence","target":"editor","input":"근거 검토","output":"검토서"}
+  ]
+}

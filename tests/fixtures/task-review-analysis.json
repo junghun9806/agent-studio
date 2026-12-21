@@ -1,0 +1,37 @@
+{
+  "design": "Task review",
+  "channel_routes": {},
+  "delegations": [
+    {
+      "source": "evidence-reviewer",
+      "target": "review-writer"
+    },
+    {
+      "source": "search-planner",
+      "target": "evidence-reviewer"
+    }
+  ],
+  "outbound_channels": [],
+  "channel_paths": {},
+  "agent_reachability": {
+    "evidence-reviewer": [
+      "review-writer"
+    ],
+    "review-writer": [],
+    "search-planner": [
+      "evidence-reviewer",
+      "review-writer"
+    ]
+  },
+  "unrouted_channels": [],
+  "agents_unreachable_from_channels": [
+    "evidence-reviewer",
+    "review-writer",
+    "search-planner"
+  ],
+  "resource_access": {
+    "evidence-reviewer": {},
+    "review-writer": {},
+    "search-planner": {}
+  }
+}

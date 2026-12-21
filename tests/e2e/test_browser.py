@@ -1,0 +1,408 @@
+"""Playwright checks against a real Studio server and a temporary SQLite database.
+
+Install browser tooling with `python3 -m pip install playwright` and
+`python3 -m playwright install chromium`, then run
+`python3 -m unittest discover -s tests/e2e -v` from the repository root.
+"""
+
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import selectors
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory, TemporaryFile
+import unittest
+
+try:
+    from playwright.sync_api import Error as PlaywrightError, expect, sync_playwright
+except ModuleNotFoundError as error:
+    if error.name != "playwright":
+        raise
+    sync_playwright = None
+
+
+ROOT = Path(__file__).resolve().parents[2]
+EXAMPLES = ROOT / "agent-designer" / "examples"
+TASKFLOW_PATH = ["search-planner", "evidence-reviewer", "review-writer"]
+
+
+def stop_server(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    process.stdout.close()
+
+
+@unittest.skipIf(sync_playwright is None, "Python Playwright is not installed")
+class StudioBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        server_log = TemporaryFile(mode="w+t", encoding="utf-8")
+        cls.addClassCleanup(server_log.close)
+        process = subprocess.Popen(
+            [sys.executable, str(ROOT / "studio.py"), "serve", "--port", "0",
+             "--db", str(Path(temp.name) / "browser.sqlite3")],
+            cwd=ROOT,
+            env={**os.environ, "STUDIO_OPENCLAW_ENABLED":"0"},
+            stdout=subprocess.PIPE,
+            stderr=server_log,
+            text=True,
+        )
+        cls.addClassCleanup(stop_server, process)
+        with selectors.DefaultSelector() as ready:
+            ready.register(process.stdout, selectors.EVENT_READ)
+            if not ready.select(timeout=10):
+                raise RuntimeError("Studio server did not start within 10 seconds")
+        banner = process.stdout.readline().strip()
+        url = re.search(r"http://127\.0\.0\.1:\d+", banner)
+        if not url:
+            server_log.seek(0)
+            details = server_log.read().strip() or banner
+            if "[Errno 1] Operation not permitted" in details:
+                raise unittest.SkipTest(f"Sandbox denies local listening sockets ({details})")
+            raise RuntimeError(f"Studio server failed to start ({details})")
+        cls.base_url = url.group(0)
+        playwright = sync_playwright().start()
+        cls.addClassCleanup(playwright.stop)
+        try:
+            cls.browser = playwright.chromium.launch(executable_path=os.environ.get("STUDIO_CHROMIUM"))
+        except PlaywrightError as error:
+            if "Executable doesn't exist" in str(error):
+                raise unittest.SkipTest("Chromium is unavailable; run python3 -m playwright install chromium") from error
+            raise
+        cls.addClassCleanup(cls.browser.close)
+
+    def setUp(self):
+        self.context = self.browser.new_context(base_url=self.base_url, viewport={"width": 1440, "height": 900})
+        self.addCleanup(self.context.close)
+        self.page = self.context.new_page()
+        self.page.goto("/")
+        expect(self.page.locator('[data-node="search-planner"]')).to_be_visible()
+
+    def test_small_screen_management_and_korean_group_name(self):
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 660})
+        page.locator("#manage").click()
+        page.locator("#new-item").click()
+        page.locator("#item-id").fill("review-team")
+        page.locator("#item-name").fill("업무 검토팀")
+        page.locator('[data-member="search-planner"]').select_option("member")
+        page.locator("#apply-item").click()
+        expect(page.locator("dialog")).not_to_be_visible()
+        saved = self.save_new()
+        self.assertEqual(saved["design"]["groups"]["review-team"]["name"], "업무 검토팀")
+        page.reload()
+        expect(page.locator('[data-node="search-planner"]')).to_be_visible()
+        page.locator("#manage").click()
+        expect(page.locator('[data-item="review-team"]')).to_contain_text("업무 검토팀")
+
+    def get_project(self, page):
+        project_id = page.url.split("#", 1)[1]
+        response = page.request.get(f"/api/projects/{project_id}")
+        self.assertEqual(response.status, 200, response.text())
+        return response.json()
+
+    def save_draft(self, expected_status=200):
+        with self.page.expect_response(
+            lambda res: res.request.method in ("POST", "PUT") and "/api/projects" in res.url
+        ) as response:
+            self.page.locator("#save").click()
+        self.assertEqual(response.value.status, expected_status, response.value.text())
+        return response.value.json()
+
+    def save_new(self):
+        project = self.save_draft(201)
+        expect(self.page).to_have_url(f"{self.base_url}/#{project['id']}")
+        return project
+
+    def selected_agent(self, agent):
+        node = self.page.locator(f'[data-node="{agent}"] .node')
+        node.click()
+        return node
+
+    def export_design(self, button="#download", page=None):
+        page = page or self.page
+        with page.expect_download() as download:
+            page.locator(button).click()
+        return json.loads(download.value.path().read_bytes())
+
+    def run_dialog(self, status):
+        with self.page.expect_response(
+            lambda res: res.request.method == "POST" and res.url.endswith("/runs")
+        ) as response:
+            self.page.locator("#execute").click()
+        self.assertEqual(response.value.status, 200, response.value.text())
+        expect(self.page.locator("#result")).to_have_attribute("data-status", status)
+        return response.value.json()
+
+    @contextmanager
+    def fake_openclaw(self, example=None):
+        # Always use a second server and a test CLI, even on a configured host.
+        with TemporaryDirectory() as temp:
+            cli = Path(temp) / "openclaw"
+            shutil.copyfile(ROOT / "integration/fake_openclaw.py", cli)
+            cli.chmod(0o700)
+            server = subprocess.Popen(
+                [sys.executable, str(ROOT / "studio.py"), "serve", "--port", "0",
+                 "--db", str(Path(temp) / "test.db")], cwd=ROOT, stdout=subprocess.PIPE,
+                text=True, env={**os.environ, "STUDIO_OPENCLAW_ENABLED":"1",
+                                "STUDIO_OPENCLAW_BIN":str(cli), "STUDIO_OPENCLAW_POLICY":"",
+                                "STUDIO_OPENCLAW_MODEL":"openai/studio-test"})
+            try:
+                address = server.stdout.readline().strip().split()[-1]
+                self.assertIn("#access=", address)
+                page = self.page
+                page.on("dialog", lambda dialog: dialog.accept())
+                page.goto(address)
+                expect(page.locator('[data-node="search-planner"]')).to_be_visible()
+                self.assertNotIn("access=", page.url)
+                if example:
+                    page.locator("#open").click()
+                    page.locator(f'[data-example="{example}"]').click()
+                    expect(page.locator("dialog")).not_to_be_visible()
+                page.locator("#openclaw").click()
+                page.locator("#oc-save").click()
+                page.locator("#oc-deploy").click()
+                page.locator("[data-gateway=start]").click()
+                expect(page.locator("#oc-health")).to_contain_text("정상", timeout=15000)
+                yield Path(temp)
+                page.locator("#oc-setup").click()
+                page.locator("[data-gateway=stop]").click()
+                expect(page.locator("#oc-health")).to_contain_text("중지됨", timeout=15000)
+            finally:
+                stop_server(server)
+
+    def test_openclaw_launch_secret_and_three_step_workflow(self):
+        page = self.page
+        with self.fake_openclaw():
+            page.locator("#oc-run").click()
+            page.locator("#oc-input").fill("Test only")
+            page.locator("#oc-execute").click()
+            expect(page.locator("#oc-content")).to_have_attribute("data-status", "succeeded", timeout=15000)
+            expect(page.locator("#oc-results article")).to_have_count(3)
+
+    def test_parallel_review_and_selective_delegation(self):
+        page = self.page
+        with self.fake_openclaw("parallel-review") as temp:
+            # Both branches are enabled in the UI. Only the fixture chooses to skip evidence.
+            (temp / "control.json").write_text(json.dumps({"delegate": {"manager": ["methods"]}}))
+            for mode in ("parallel", "delegate"):
+                with self.subTest(mode=mode):
+                    page.locator("#oc-run").click()
+                    page.locator("#oc-mode").select_option(mode)
+                    expect(page.locator("#oc-start")).to_have_value("manager")
+                    expect(page.locator("#oc-branches input:checked")).to_have_count(4)
+                    page.locator("#oc-input").fill("Offline review")
+                    with page.expect_response(lambda res: res.url.endswith("/api/openclaw/run")) as run:
+                        page.locator("#oc-execute").click()
+                    self.assertTrue(run.value.ok, run.value.text())
+                    job = run.value.json()
+                    self.assertEqual(job["mode"], mode)
+                    self.assertFalse(job["stream"])
+                    expect(page.locator("#oc-content")).to_have_attribute("data-status", "succeeded", timeout=15000)
+                    results = page.locator("#oc-results article")
+                    expect(results.first).to_contain_text("Response from manager")
+                    expect(results.last).to_contain_text("Response from editor")
+                    expect(page.locator("#oc-results")).to_contain_text("Response from methods")
+                    if mode == "parallel":
+                        expect(results).to_have_count(4)
+                        expect(page.locator("#oc-results")).to_contain_text("Response from evidence")
+                    else:
+                        expect(results).to_have_count(3)
+                        expect(results.first).to_contain_text("위임 대상 · methods")
+                        expect(page.locator("#oc-progress")).to_contain_text("생략 · evidence")
+                    page.locator("#oc-jobs").click()
+                    page.locator(f'[data-job="{job["id"]}"]').click()
+                    expect(page.locator("#oc-content")).to_have_attribute("data-status", "succeeded")
+
+    def test_role_and_drag_persist_after_reload(self):
+        initial = self.save_new()
+        node = self.selected_agent("search-planner")
+        role = "Develop and register reproducible search queries."
+        self.page.locator("#role").fill(role)
+        box = node.bounding_box()
+        start_x = box["x"] + box["width"] / 2
+        start_y = box["y"] + box["height"] / 2
+        self.page.mouse.move(start_x, start_y)
+        self.page.mouse.down()
+        self.page.mouse.move(start_x + 70, start_y + 95, steps=8)
+        self.page.mouse.up()
+        moved_box = node.bounding_box()
+        self.assertAlmostEqual(moved_box["x"], box["x"] + 70, delta=2)
+        self.assertAlmostEqual(moved_box["y"], box["y"] + 95, delta=2)
+        saved = self.save_draft()
+        agent = initial["design"]["agents"]["search-planner"]
+        moved_agent = saved["design"]["agents"]["search-planner"]
+        x, y = moved_agent["x"], moved_agent["y"]
+        self.assertGreater(x, agent["x"])
+        self.assertGreater(y, agent["y"])
+        agent.update(role=role, x=x, y=y)
+        self.assertEqual(saved["design"], initial["design"])
+        self.page.reload()
+        self.selected_agent("search-planner")
+        expect(self.page.locator("#role")).to_have_value(role)
+        expect(self.page.locator("#x")).to_have_value(str(x))
+        expect(self.page.locator("#y")).to_have_value(str(y))
+
+    def test_two_tabs_keep_winning_revision_and_preserve_unsaved_conflict(self):
+        self.save_new()
+        other = self.context.new_page()
+        other.goto(self.page.url)
+        other.locator('[data-node="search-planner"] .node').click()
+        other.locator("#role").fill("Unsaved second editor")
+
+        self.selected_agent("search-planner")
+        self.page.locator("#role").fill("Committed first editor")
+        winner = self.save_draft()
+        with other.expect_response(lambda res: res.request.method == "PUT") as response:
+            other.locator("#save").click()
+        self.assertEqual(response.value.status, 409)
+        expect(other.locator("#conflict")).to_be_visible()
+        expect(other.locator("#role")).to_have_value("Unsaved second editor")
+        self.assertEqual(self.get_project(other), winner)
+        copy = self.export_design("#copy", other)
+        self.assertEqual(copy["agents"]["search-planner"]["role"], "Unsaved second editor")
+        other.locator("#reload").click()
+        expect(other.locator("#role")).to_have_value("Committed first editor")
+
+    def test_download_and_import_keep_raw_examples_and_reject_duplicate_keys(self):
+        for name in ("task-review", "experiment-analysis", "parallel-review"):
+            with self.subTest(example=name):
+                source = EXAMPLES / f"{name}.json"
+                self.page.locator("#open").click()
+                self.page.locator(f'[data-example="{name}"]').click()
+                expected = json.loads(source.read_bytes())
+                expect(self.page.locator("#project-name")).to_have_value(expected["name"])
+                with self.page.expect_download() as download:
+                    self.page.locator("#download").click()
+                exported = download.value.path()
+                self.assertEqual(json.loads(exported.read_bytes()), expected)
+                with self.page.expect_response(
+                    lambda res: res.request.method == "POST" and res.url.endswith("/api/projects")
+                ) as imported:
+                    self.page.locator("#import-file").set_input_files(exported)
+                self.assertEqual(imported.value.status, 201, imported.value.text())
+                self.assertEqual(imported.value.json()["design"], expected)
+                expect(self.page).to_have_url(f"{self.base_url}/#{imported.value.json()['id']}")
+
+        with self.page.expect_response(
+            lambda res: res.request.method == "POST" and res.url.endswith("/api/projects")
+        ) as rejected:
+            self.page.locator("#import-file").set_input_files({
+                "name": "duplicate.json", "mimeType": "application/json",
+                "buffer": b'{"name": "First", "name": "Second", "agents": {}, "connections": []}',
+            })
+        self.assertEqual(rejected.value.status, 422)
+        expect(self.page.locator("#error")).to_be_visible()
+        expect(self.page.locator("#project-name")).to_have_value(expected["name"])
+
+    def test_editing_imported_role_preserves_fields_outside_the_inspector(self):
+        source = EXAMPLES / "experiment-analysis.json"
+        expected = json.loads(source.read_bytes())
+        expected["metadata"] = {"registration": "OSF draft", "tags": ["pilot", "repeat"]}
+        expected["agents"]["reviewer"]["annotations"] = {"notes": ["Retain full provenance"]}
+        with self.page.expect_response(
+            lambda res: res.request.method == "POST" and res.url.endswith("/api/projects")
+        ) as imported:
+            self.page.locator("#import-file").set_input_files({
+                "name": "annotated-experiment.json",
+                "mimeType": "application/json",
+                "buffer": json.dumps(expected).encode(),
+            })
+        self.assertEqual(imported.value.status, 201, imported.value.text())
+        self.selected_agent("reviewer")
+        role = "Review the published results and record the evidence for each conclusion."
+        self.page.locator("#role").fill(role)
+        expected["agents"]["reviewer"]["role"] = role
+        self.assertEqual(self.save_draft()["design"], expected)
+        self.page.reload()
+        self.selected_agent("reviewer")
+        expect(self.page.locator("#role")).to_have_value(role)
+        self.assertEqual(self.export_design(), expected)
+
+    def test_permission_inspector_displays_read_only_and_denied(self):
+        self.page.locator("#open").click()
+        self.page.locator('[data-example="experiment-analysis"]').click()
+        self.selected_agent("reviewer")
+        self.page.locator("#access").click()
+        expect(self.page.locator('[data-resource="analysis-notes"][data-mode="read"]')).to_be_visible()
+        expect(self.page.locator('[data-resource="experiment-results"][data-mode="read"]')).to_be_visible()
+        self.selected_agent("external-analyst")
+        self.page.locator("#access").click()
+        expect(self.page.locator('[data-resource="analysis-notes"][data-mode="none"]')).to_be_visible()
+
+    def test_connection_editor_rejects_duplicates_and_saves_only_confirmed_changes(self):
+        original = self.save_new()
+        self.page.locator("#add-edge").click()
+        self.page.locator("#source").select_option("search-planner")
+        self.page.locator("#target").select_option("evidence-reviewer")
+        self.page.locator("#create").click()
+        expect(self.page.locator("#error")).to_be_visible()
+        expect(self.page.locator("[data-edge]")).to_have_count(2)
+
+        self.page.locator("#target").select_option("review-writer")
+        self.page.locator("#create").click()
+        expect(self.page.locator("[data-edge]")).to_have_count(3)
+        self.page.locator("#undo").click()
+        expect(self.page.locator("[data-edge]")).to_have_count(2)
+        self.page.locator("#redo").click()
+        expect(self.page.locator("[data-edge]")).to_have_count(3)
+        project = self.save_draft()
+        self.assertEqual(project["design"]["connections"][:2], original["design"]["connections"])
+        self.assertEqual(project["design"]["connections"][2]["source"], "search-planner")
+        self.assertEqual(project["design"]["connections"][2]["target"], "review-writer")
+        self.page.reload()
+        expect(self.page.locator("[data-edge]")).to_have_count(3)
+
+    def test_virtual_runs_show_success_blocked_reason_and_history(self):
+        self.save_new()
+        self.page.locator("#run").click()
+        expect(self.page.locator(".run-step")).to_have_count(3)
+        prompt = "How does soil moisture affect seed germination?"
+        self.page.locator("#run-input").fill(prompt)
+        success = self.run_dialog("succeeded")
+        self.assertEqual([step["agent"] for step in success["steps"]], TASKFLOW_PATH)
+        expect(self.page.locator("#result")).to_contain_text(prompt)
+        expect(self.page.locator("#result")).to_contain_text(success["steps"][-1]["output"])
+        self.page.locator("#rerun").click()
+        expect(self.page.locator("#run-input")).to_have_value(prompt)
+        repeated = self.run_dialog("succeeded")
+        self.assertNotEqual(repeated["id"], success["id"])
+        self.assertEqual(repeated["steps"], success["steps"])
+        self.page.locator("#close").click()
+
+        self.page.locator("#run").click()
+        self.page.locator(".remove-step").nth(1).click()
+        blocked = self.run_dialog("blocked")
+        self.assertEqual(blocked["path"], ["search-planner", "review-writer"])
+        expect(self.page.locator("#result")).to_contain_text(blocked["error"])
+        self.page.locator("#close").click()
+        self.page.reload()
+        self.page.locator("#history").click()
+        self.page.locator(f'[data-run="{blocked["id"]}"]').click()
+        expect(self.page.locator("#result")).to_have_attribute("data-status", "blocked")
+        expect(self.page.locator("#result")).to_contain_text(blocked["error"])
+
+    def test_repeated_node_path_records_failure_without_executing_steps(self):
+        self.save_new()
+        self.page.locator("#run").click()
+        self.page.locator("#add-step").click()
+        self.page.locator(".run-step").last.select_option("search-planner")
+        failed = self.run_dialog("failed")
+        self.assertEqual(failed["path"], [*TASKFLOW_PATH, "search-planner"])
+        self.assertEqual(failed["steps"], [])
+        expect(self.page.locator("#result")).to_contain_text(failed["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

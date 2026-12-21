@@ -1,0 +1,32 @@
+const paths = {
+  server: 'M3 3h18v7H3ZM3 14h18v7H3ZM7 6.5h1m-1 11h1',
+  folder: 'M3 18V6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2ZM3 10h18',
+  bot: 'M5 7h14a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9a2 2 0 012-2ZM12 7V3H9m0 9v3m6-3v3M1 12v3m22-3v3',
+  channel: 'M6 18H5q-2 0-2-2V6q0-2 2-2h14q2 0 2 2v10q0 2-2 2h-8l-5 4ZM8 10h8m-8 3h4',
+  edge: 'M7 6a2.5 2.5 0 11-5 0 2.5 2.5 0 115 0ZM7 6h5a3 3 0 013 3v6a3 3 0 003 3h4m-4-4 4 4-4 4',
+  compare: 'M3 18h5q2 0 2-2V8q0-2 2-2h9M17 2l4 4-4 4M3 6h3m8 12h7m-4-4 4 4-4 4',
+  history: 'M3 11a9 9 0 119 10 9 9 0 01-8-5M3 5v6h6m3-4v6l3 2',
+  help: 'M21.5 12a9.5 9.5 0 11-19 0 9.5 9.5 0 1119 0ZM9 9a3 3 0 116 0c0 3-3 2-3 5m0 3v.2',
+  undo: 'M3 5v6h6m-6 0c5-9 18-6 18 5v2',
+  redo: 'M21 5v6h-6m6 0C16 2 3 5 3 16v2',
+  pointer: 'M4 3l16 8-7 2-2 7z',
+  hand: 'M8 13V5a1.5 1.5 0 013 0v5-7a1.5 1.5 0 013 0v7-5a1.5 1.5 0 013 0v6-3a1.5 1.5 0 013 0v7a7 7 0 01-13 4l-4-6c-1-2 1-3 3-2Z',
+  down: 'M6 9l6 6 6-6',
+  play: 'M6 4v16l14-8Z',
+  save: 'M5 3h11l5 5v11a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2ZM8 3v6h8V3m0 18v-7H8v7',
+  download: 'M12 3v12m-5-5 5 5 5-5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
+  upload: 'M12 15V3m-5 5 5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
+  fit: 'M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5',
+  plus: 'M5 12h14M12 5v14', minus: 'M5 12h14', x: 'M6 6l12 12M6 18 18 6',
+  panel: 'M3 4h18v16H3ZM14 4v16',
+  search: 'M17 10a7 7 0 11-14 0 7 7 0 1114 0Zm-2 5 6 6',
+  review: 'M9 5H6q-2 0-2 2v12q0 2 2 2h12q2 0 2-2V7q0-2-2-2h-3M9 3h6v4H9Zm0 11 2 2 5-5',
+  write: 'M15 5l4 4m-8 8-6 2 2-6L17 3a2.8 2.8 0 014 4ZM4 22h16',
+  trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 5v5m4-5v5',
+  check: 'M4 13l5 5L20 6',
+  lock: 'M5 10h14v11H5ZM8 10V7a4 4 0 118 0v3m-4 5v2',
+  grid: 'M4 4h6v6H4Zm10 0h6v6h-6ZM4 14h6v6H4Zm10 0h6v6h-6Z',
+};
+export function icon(name) {
+  return `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[name]}"/></svg>`;
+}

@@ -1,0 +1,78 @@
+{
+  "design": "Experiment to Analysis resource sharing",
+  "channel_routes": {},
+  "delegations": [],
+  "outbound_channels": [],
+  "channel_paths": {},
+  "agent_reachability": {
+    "analyst": [],
+    "experimenter": [],
+    "external-analyst": [],
+    "reviewer": []
+  },
+  "unrouted_channels": [],
+  "agents_unreachable_from_channels": [
+    "analyst",
+    "experimenter",
+    "external-analyst",
+    "reviewer"
+  ],
+  "resource_access": {
+    "analyst": {
+      "analysis-notes": {
+        "mode": "write",
+        "source": "Analysis default"
+      },
+      "experiment-raw": {
+        "mode": "none",
+        "source": "Outside the resource's groups"
+      },
+      "experiment-results": {
+        "mode": "read",
+        "source": "Published to Analysis"
+      }
+    },
+    "experimenter": {
+      "analysis-notes": {
+        "mode": "none",
+        "source": "Outside the resource's groups"
+      },
+      "experiment-raw": {
+        "mode": "write",
+        "source": "Experiment default"
+      },
+      "experiment-results": {
+        "mode": "write",
+        "source": "Experiment default"
+      }
+    },
+    "external-analyst": {
+      "analysis-notes": {
+        "mode": "none",
+        "source": "Outside the resource's groups"
+      },
+      "experiment-raw": {
+        "mode": "none",
+        "source": "Outside the resource's groups"
+      },
+      "experiment-results": {
+        "mode": "none",
+        "source": "Outside the resource's groups"
+      }
+    },
+    "reviewer": {
+      "analysis-notes": {
+        "mode": "read",
+        "source": "Agent override"
+      },
+      "experiment-raw": {
+        "mode": "none",
+        "source": "Outside the resource's groups"
+      },
+      "experiment-results": {
+        "mode": "read",
+        "source": "Published to Analysis"
+      }
+    }
+  }
+}

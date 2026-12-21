@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Agent Studio</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="33" height="33" viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="#2964f5" d="M15 1a2 2 0 012 0l13 7-14 8L2 8Z"/>
+        <path fill="#153fca" d="M2 12l14 8 14-8v5l-14 8-14-8Z"/>
+        <path fill="#739eff" d="M2 21l14 8 14-8v3l-14 8-14-8Z"/>
+      </svg>
+      <b>Research Agent <span>Studio</span></b>
+    </div>
+    <div class="project">
+      <input id="project-name" aria-label="프로젝트 이름" autocomplete="off" placeholder="프로젝트 이름">
+      <button id="open" title="프로젝트 열기" data-icon="down"></button>
+    </div>
+    <span id="status" role="status"></span>
+    <div class="actions">
+      <button id="download" title="JSON 다운로드" data-icon="download"></button>
+      <button id="save" class="outline" title="저장 (Ctrl+S)" data-icon="save"><span>저장</span></button>
+      <button id="run" class="primary" data-icon="play">가상 실행</button>
+    </div>
+  </header>
+  <main>
+    <nav aria-label="설계 도구">
+      <button id="projects" data-icon="folder" title="프로젝트 열기 및 가져오기">프로젝트</button>
+      <hr>
+      <button id="add-agent" data-icon="bot" title="에이전트 추가">에이전트</button>
+      <button id="add-channel" data-icon="channel" title="채널 추가">채널</button>
+      <button id="add-edge" data-icon="edge" title="연결 추가">연결</button>
+      <button id="manage" data-icon="panel" title="그룹, 리소스 및 스킬 편집">설계 관리</button>
+      <hr>
+      <button id="compare" data-icon="compare" title="저장본과 비교">비교</button>
+      <button id="history" data-icon="history" title="실행 기록">실행 기록</button>
+      <button id="openclaw" data-icon="server" title="OpenClaw 배포 및 실제 실행">OpenClaw</button>
+      <button id="help" data-icon="help" title="사용 안내 및 단축키">도움말</button>
+    </nav>
+    <section id="canvas" aria-label="설계 캔버스">
+      <div id="world">
+        <svg id="edges" width="1" height="1" aria-label="연결">
+          <defs>
+            <marker id="arrow" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+              <path fill="#8799b7" d="M0 0 8 4 0 8Z"/>
+            </marker>
+          </defs>
+          <g></g>
+        </svg>
+        <div id="nodes"></div>
+      </div>
+      <div id="empty" hidden>
+        <h2>첫 에이전트를 추가하세요</h2>
+        <button id="first" class="primary" data-icon="plus">에이전트 추가</button>
+      </div>
+      <div class="toolbar" id="tools">
+        <button id="select" title="선택 (V)" data-icon="pointer" aria-pressed="true"></button>
+        <button id="pan" title="화면 이동 (H)" data-icon="hand" aria-pressed="false"></button>
+        <i></i>
+        <button id="undo" title="실행 취소 (Ctrl+Z)" data-icon="undo"></button>
+        <button id="redo" title="다시 실행 (Ctrl+Shift+Z)" data-icon="redo"></button>
+      </div>
+      <div id="counts"></div>
+      <div class="toolbar" id="zoom">
+        <button id="out" title="축소" data-icon="minus"></button>
+        <button id="percent" title="원래 크기">100%</button>
+        <button id="in" title="확대" data-icon="plus"></button>
+        <i></i>
+        <button id="fit" title="화면에 맞추기 (F)" data-icon="fit"></button>
+      </div>
+      <svg id="minimap" width="148" height="94" aria-label="미니맵"></svg>
+      <button id="toggle" title="속성 패널 열기 또는 닫기" data-icon="panel"></button>
+    </section>
+    <aside aria-label="속성"></aside>
+  </main>
+  <input type="file" accept=".json,application/json" id="import-file" hidden>
+  <div id="notice" role="status" hidden></div>
+  <dialog aria-labelledby="title">
+    <div class="dialog-head"><h2 id="title"></h2><button id="close" title="닫기" data-icon="x"></button></div>
+    <div id="body"></div>
+  </dialog>
+  <div id="error" role="alert" hidden></div>
+</body>
+</html>

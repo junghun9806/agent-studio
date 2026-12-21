@@ -1,0 +1,179 @@
+"""Validate the selected graph and schedule direct handoffs in one job worker."""
+
+from concurrent.futures import ThreadPoolExecutor
+from graphlib import CycleError, TopologicalSorter
+import json
+from queue import Queue
+from threading import Event
+
+from . import designer
+from .openclaw_cli import RuntimeErrorResponse as Problem
+from design import resolve_access
+
+
+MAX_CALLS = 4
+
+
+def access(design, agents):
+    """Reserve effective group permissions, including inherited access and overrides."""
+    result = {}
+    for agent in agents:
+        modes = {key: resolve_access(design, agent, key)[0] for key in design["resources"]}
+        result[agent] = {key: mode for key, mode in modes.items() if mode != "none"}
+    return result
+
+
+def conflicts(left, right):
+    return any(left[k] == "write" or right[k] == "write" for k in left.keys() & right.keys())
+
+
+def valid_targets(targets, allowed):
+    return (isinstance(targets, list) and len(targets) <= len(allowed)
+            and all(target in allowed for target in targets) and len(set(targets)) == len(targets))
+
+
+class Workflow:
+    def __init__(self, design, path, mode, steps=()):
+        if mode not in ("sequential", "parallel", "delegate"):
+            raise Problem("실행 방식을 확인하세요.", 422)
+        if (not isinstance(path, list) or not 1 <= len(path) <= 32
+                or any(not isinstance(a, str) or a not in design["agents"] for a in path)
+                or len(set(path)) != len(path)):
+            raise Problem("1–32개 에이전트의 중복 없는 경로를 확인하세요.", 422)
+        self.mode = mode
+        self.path = path
+        edges = {(e["source"], e["target"]) for e in design["connections"]}
+        if mode == "sequential":
+            chain = set(zip(path, path[1:]))
+            if not chain <= edges:
+                raise Problem("위임할 수 없는 연결입니다.", 422)
+            edges = chain
+        self.children = {a: [b for b in path if (a, b) in edges] for a in path}
+        self.parents = {b: [a for a in path if (a, b) in edges] for b in path}
+        try:
+            self.order = list(TopologicalSorter(self.parents).static_order())
+        except CycleError:
+            raise Problem("선택한 경로에 순환 연결이 있습니다.", 422) from None
+        # In a DAG every node is reachable from a source. Require exactly one.
+        if [a for a in path if not self.parents[a]] != path[:1]:
+            raise Problem("시작 에이전트에서 도달할 수 없는 노드가 있습니다.", 422)
+        self.access = access(design, path)
+        self.done = {}
+        self.skipped = []
+        self.advance()
+        for step in steps:
+            self.record(step)
+
+    def advance(self):
+        """Wait for every possible parent to finish or be ruled out before joining."""
+        self.ready = {}
+        for agent in self.order:
+            if agent in self.done or agent in self.skipped:
+                continue
+            parents = self.parents[agent]
+            if any(p not in self.done and p not in self.skipped for p in parents):
+                continue
+            active = [p for p in parents if p in self.done and
+                      (self.mode != "delegate" or agent in self.done[p]["next"])]
+            if parents and not active:
+                self.skipped.append(agent)
+            else:
+                self.ready[agent] = active
+
+    def record(self, step):
+        agent = step.get("agent") if isinstance(step, dict) else None
+        if (not isinstance(agent, str) or agent not in self.ready
+                or not isinstance(step.get("output"), str) or not step["output"].strip()
+                or (self.mode == "delegate" and not valid_targets(step.get("next"), self.children[agent]))
+                or (self.mode != "delegate" and "next" in step)):
+            raise Problem("완료된 단계의 실행 순서와 위임 기록을 확인하세요.", 409)
+        self.done[agent] = step
+        self.advance()
+
+    def message(self, agent, initial):
+        inputs = {p: self.done[p]["output"] for p in self.ready[agent]}
+        text = (json.dumps(inputs, ensure_ascii=False) if len(inputs) > 1
+                else next(iter(inputs.values()), initial))
+        if self.mode == "delegate" and self.children[agent]:
+            text += ('\n\nReturn only a JSON object {"output":"your result","next":["agent-id"]}. '
+                     'Choose distinct direct recipients or [] to stop this branch.\nAllowed next: '
+                     + json.dumps(self.children[agent]))
+        return text
+
+    def decode(self, agent, step):
+        if step.get("agent") != agent:
+            raise Problem("응답 에이전트가 요청과 다릅니다.")
+        if self.mode != "delegate":
+            return step
+        allowed = self.children[agent]
+        if not allowed:
+            return dict(step, next=[])
+        try:
+            reply = designer.parse(step["output"].encode())
+            if (set(reply) != {"output", "next"} or not isinstance(reply["output"], str)
+                    or not reply["output"].strip() or not valid_targets(reply["next"], allowed)):
+                raise ValueError
+        except (ValueError, RecursionError):
+            raise Problem("위임 응답의 JSON 형식과 허용된 대상 ID를 확인하세요.") from None
+        return dict(step, **reply)
+
+    def run(self, job, invoke, stopped, save, *, account=None):
+        """Only this thread mutates the job. Drain completed siblings even after a failure."""
+        events = Queue()
+        abort = Event()
+        running = job["running_agents"]
+        failure = None
+
+        def cancel():
+            return abort.is_set() or stopped()
+
+        def call(agent, message):
+            def publish(text):
+                if not cancel():
+                    events.put((agent, "partial", text))
+            try:
+                if cancel():
+                    events.put((agent, "cancel", None))
+                    return
+                result = invoke(agent, message, cancel, publish)
+                events.put((agent, "step", result))
+            except Exception as error:
+                events.put((agent, "error", error))
+                abort.set()
+
+        with ThreadPoolExecutor(max_workers=MAX_CALLS) as pool:
+            try:
+                while True:
+                    for agent in self.ready:
+                        if cancel() or len(running) >= MAX_CALLS:
+                            break
+                        if agent in running or any(conflicts(self.access[agent], self.access[b]) for b in running):
+                            continue
+                        running.append(agent)
+                        save(agent + " 시작")
+                        pool.submit(call, agent, self.message(agent, job["input"]))
+                    if not running:
+                        break
+                    agent, kind, value = events.get()
+                    if kind == "partial":
+                        if not cancel():
+                            job["partial"][agent] = value
+                            save(None)
+                        continue
+                    running.remove(agent)
+                    job["partial"].pop(agent, None)
+                    if kind == "step":
+                        self.record(value)
+                        if account:
+                            account(job,value)
+                        job["steps"].append(value)
+                        job["skipped"] = self.skipped.copy()
+                        save(agent + " 완료")
+                    elif kind == "error":
+                        failure = failure or value
+                        abort.set()
+                        save(agent + " 실패")
+                if failure:
+                    raise failure
+            finally:
+                abort.set()
