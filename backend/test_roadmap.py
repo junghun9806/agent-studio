@@ -186,3 +186,84 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(roadmap.plan(self.root,"routing.1")["packet"]["goal"], "Route")
         with self.assertRaises(ValueError):
             roadmap.plan(self.root,"1.99")
+    def stopped(self):
+        job = self.reviewed()
+        job.update(loop=dict(self.cfg["loop"],max_tokens=80000), stop_reason="token_limit",
+                   tokens_used=103605,elapsed=189, reviews=[dict(reason="token_limit")],
+                   deployment="mock", stream=False)
+        job["steps"] = [s for s in job["steps"] if s["agent"] != "maintainer"]
+        for step in job["steps"]:
+            if step["agent"] in ("reviewer","qc"):
+                step["output"] = json.dumps(dict(verdict="needs_author",reason="Missing UI tests"))
+        return job
+
+    def test_repair_rechecks_git_and_reviews(self):
+        from .runtime import Runtime, write
+        job = self.stopped()
+        rt = Runtime(self.database)
+        rt.store(job)
+        write(rt.active,dict(project_id=job["project_id"],version=job["version"],generation="mock"))
+        (self.root/"integration").mkdir()
+        (self.root/roadmap.NAV_TEST).write_text("assert.ok(true);\n")
+        self.git("add", "integration")
+        self.git("commit","-qm","add harness")
+        calls = []
+        def turn(folder, agent, text, *args):
+            calls.append(agent)
+            self.assertIn("Groups",text)
+            self.assertIn("integration/navigation.test.mjs",text)
+            reply = dict(verdict="pass")
+            if agent == "developer":
+                if calls.count(agent) == 1:
+                    self.assertIn("Missing UI tests",text)
+                reply = dict(edits=self.edits)
+            if agent == "reviewer" and calls.count(agent) == 1:
+                reply = dict(verdict="revise",repair=dict(target="developer",issue="ui",feedback="Add cases"))
+            if agent == "maintainer":
+                reply = dict(decision="author_review", critical_errors=0,
+                             scores=dict(correctness=99, coverage=98), issues=[], targets=[], feedback="")
+            return dict(agent=agent, output=json.dumps(reply), usage=dict(total=10))
+
+        with patch.object(develop,"ROOT",self.root), patch.object(develop,"DATA",self.data), \
+                patch.dict("os.environ",{"STUDIO_OPENCLAW_ENABLED":"1"}), \
+                patch.object(develop,"preflight"), patch.object(develop,"provision"), \
+                patch.object(Runtime,"healthy",return_value=True), patch.object(Runtime,"launch") as start, \
+                patch("backend.runtime.alive",return_value=True), patch("backend.runtime.turn",side_effect=turn), \
+                redirect_stdout(io.StringIO()):
+            spec, child = develop.repair(self.db,self.cfg,job["id"],True)
+            self.assertEqual(spec["packet"]["base"], self.git("rev-parse","HEAD"))
+            self.assertEqual(child["round"],2)
+            self.assertEqual(len(child["steps"]),3)
+            self.assertEqual(child["rounds"][0],job["steps"])
+            self.assertEqual(child["resumed_from"],job["id"])
+            self.assertEqual(develop.repair(self.db,self.cfg,job["id"],True)[1]["id"],child["id"])
+            start.assert_called_once()
+            rt.work(child["id"])
+            result = rt.job(child["id"])
+            self.assertEqual(result["stop_reason"],"passed")
+            self.assertEqual(result["round"],3)
+            self.assertEqual(result["tokens_used"],103685)
+            self.assertEqual(calls.count("developer"),2)
+            self.assertNotIn("planner",calls)
+            cfg = roadmap.task_config(self.cfg,spec["packet"])
+            roadmap.materialize(spec,result,cfg)
+
+    def test_repair_refuses_changed_sources_and_approval(self):
+        job = self.stopped()
+        with self.assertRaises(ValueError):
+            develop.repair_checkpoint(self.root,self.cfg,dict(job, approved=True))
+        (self.root/"frontend/graph.js").write_text("export const count = 2;\n")
+        self.git("commit","-qam","change source")
+        with self.assertRaises(ValueError):
+            develop.repair_checkpoint(self.root,self.cfg,job)
+
+    def test_real_human_gate_survives_repair_suggestions(self):
+        job = self.reviewed()
+        for step in job["steps"]:
+            if step["agent"] == "reviewer":
+                step["output"] = json.dumps(dict(verdict="revise",repair=dict(
+                    target="developer",issue="fix",feedback="Rewrite")))
+            if step["agent"] == "qc":
+                step["output"] = json.dumps(dict(verdict="needs_author"))
+        graph = Workflow(roadmap.team(),job["path"],job["mode"],job["steps"])
+        self.assertEqual(quality.evaluate(job,graph)["reason"],"author_required")

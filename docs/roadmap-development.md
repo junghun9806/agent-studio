@@ -57,3 +57,18 @@ SHA=replace_with_reviewed_commit_id
 ```
 
 Sync fast-forwards clean main to the verified merge and previews the next item. The next paid cycle needs another explicit run. A proposed checkmark becomes part of main only on merge.
+
+## Rework a stopped proposal
+
+When both reviews are available and the team now has the missing evidence, inspect the checkpoint before requesting a paid repair.
+
+```sh
+./run-development --repair JOB
+./run-development --repair JOB --run
+```
+
+Use the original Studio language and deployment. Repair accepts a token stop or a request for human input on an unapproved job. It preserves the original record, elapsed time, reported usage and upstream steps. The developer receives the proposal and reviewer objections. Both reviewers and the maintainer must evaluate the revised proposal. Repeating the command rejoins the child job.
+
+If main advanced, the original commit must be an ancestor and both roadmaps and all previously selected source files must be unchanged. The new round uses the current commit and test fixtures. Changes to the original scope require a fresh review. Final Git checks still require an exact match.
+
+The shared brief distinguishes each checkbox from its milestone. For UI work, the editor harness imports a nested team fixture into temporary SQLite. Test interactions in `integration/navigation.test.mjs`. The DOM suite needs jsdom and cannot establish real viewport layout. A reviewer can supply a structured repair for a fixable issue. A human decision still pauses automation.

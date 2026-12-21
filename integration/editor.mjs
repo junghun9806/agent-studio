@@ -1,3 +1,4 @@
+import { verifyNavigation } from './navigation.test.mjs';
 // Run the actual editor modules with DOM events and a real temporary SQLite service.
 // Only layout, native dialogs, and the network transport are replaced.
 import { verifyEditorChanges } from './editor-extra.mjs';
@@ -166,5 +167,6 @@ await click('#save');
 const deleted = (await (await fetch('/api/projects/'+location.hash.slice(1))).json()).design;
 assert.deepEqual(deleted.agents['search-planner'].resource_access,{});
 assert.deepEqual(deleted.resources,{});
+await verifyNavigation({$, click, tick});
 console.log('DOM + SQLite checks passed');
 window.close();

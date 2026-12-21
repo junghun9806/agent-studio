@@ -1,6 +1,7 @@
 """Run one roadmap item through the Studio review and Git workflow."""
 import argparse
 from contextlib import closing
+from copy import deepcopy
 import fcntl
 import json
 import os
@@ -9,7 +10,9 @@ import subprocess
 import tempfile
 import time
 
-from backend import roadmap
+from backend import quality, roadmap
+from backend.runtime import Runtime, Problem
+from backend.workflow import Workflow
 from backend.git_cycle import require, sandbox
 from backend.i18n import tr
 from backend.improvement import ASTRA
@@ -75,6 +78,8 @@ def preflight(packet):
         probe = "python3 -c 'import sqlite3' && git --version"
         if any(p.startswith("frontend/") for p in packet["excerpts"]):
             probe += " && node --experimental-default-type=module -e 'void 0'"
+        if roadmap.NAV_TEST in packet["excerpts"]:
+            probe += """ && NODE_PATH=/usr/share/nodejs node -e 'require("jsdom")'"""
         test = subprocess.run(cmd+["/bin/sh", "-ec", probe], env=env, timeout=20,
                               stdout=subprocess.DEVNULL)
         require(test.returncode == 0, "Sandbox preflight failed. No model call submitted.",
@@ -97,7 +102,7 @@ def launch(db, cfg, spec, retry):
         require(not retry or prior, "No previous attempt.", "이전 시도가 없습니다.")
         preflight(packet)
         provision(db, cfg)
-        return call(db, "openclaw_review_loop", **cfg, mode="parallel", stream=False,
+        return call(db, "openclaw_review_loop", **roadmap.task_config(cfg,packet), mode="parallel", stream=False,
                     input=json.dumps(packet, ensure_ascii=False), seed_job="")
 
 
@@ -131,12 +136,91 @@ def extend(db, cfg, job_id, run):
     return spec, child
 
 
+def repair_checkpoint(root, cfg, job):
+    """Revalidate a stopped proposal and start a fresh developer round on current main."""
+    previous = json.loads(job["input"])
+    old = roadmap.plan(root, previous["task"], previous["base"])
+    spec = roadmap.plan(root, previous["task"])
+    packet = spec["packet"]
+    limit = cfg["loop"]["max_tokens"]
+    expected = dict(job["loop"], max_tokens=limit)
+    require(job["mode"] == "parallel" and job["status"] == "succeeded"
+            and job.get("stop_reason") in ("token_limit","author_required")
+            and not job.get("continued_by") and not job.get("approved")
+            and all(job.get(k) == cfg[k] for k in ("project_id","version","path"))
+            and job["loop"]["max_tokens"] <= limit
+            and expected in (cfg["loop"], roadmap.task_config(cfg, previous)["loop"])
+            and previous == old["packet"] and job["round"] < job["loop"]["max_rounds"],
+            "Check the stopped review and its budget.", "중단된 검토와 남은 예산을 확인하세요.")
+    subprocess.run(["git","--no-replace-objects","merge-base","--is-ancestor",previous["base"],packet["base"]],
+                   cwd=root, check=True)
+    require(old["docs"] == spec["docs"] and all(spec["sources"].get(k) == v for k,v in old["sources"].items())
+            and all(packet[k] == v for k,v in previous.items() if k not in ("base","excerpts")),
+            "Reviewed files or requirements changed. Start a new review.",
+            "검토 대상 파일 또는 요구사항이 변경되었습니다. 새 검토가 필요합니다.")
+    graph = Workflow(roadmap.team(), job["path"], job["mode"], job["steps"])
+    require(all(k in graph.done for k in ("developer","reviewer","qc")),
+            "Complete both reviews first.", "먼저 두 검토를 완료하세요.")
+    reports = {key:quality.read_output(graph.done[key]) for key in ("reviewer","qc")}
+    require(any(r.get("verdict") in ("needs_author","revise") for r in reports.values()),
+            "No review objections to repair.", "수정할 검토 의견이 없습니다.")
+    feedback = ("Address the prior reviews using the current checkbox and supplied test harness. "
+                "Keep valid prior edits. Return the full replacement set against current sources. "
+                "Report unresolved human decisions. Prior review data: " +
+                json.dumps(reports,ensure_ascii=False)[:2400])
+    data = dict(limits={"max_tokens":limit})
+    budget_stop = job["stop_reason"] == "token_limit"
+    if not budget_stop:
+        data.update(note=feedback, targets=["developer"])
+    checkpoint = quality.continuation(deepcopy(job),data,graph)
+    if budget_stop:
+        quality.advance(checkpoint,graph,dict(targets=["developer"],issues=["review-feedback"],feedback=feedback))
+    checkpoint.update(input=json.dumps(packet,ensure_ascii=False),loop=roadmap.task_config(cfg,packet)["loop"])
+    return spec, checkpoint
+
+
+def repair(db, cfg, job_id, run):
+    job = call(db,"openclaw_job",job_id=job_id)
+    if job.get("continued_by"):
+        child = call(db,"openclaw_job",job_id=job["continued_by"])
+        packet = json.loads(child["input"])
+        if not run:
+            display(dict(continued_by=child["id"], status=child["status"], paid=False))
+            return None
+        return roadmap.plan(ROOT,packet["task"],packet["base"]), child
+    spec, checkpoint = repair_checkpoint(ROOT,cfg,job)
+    packet = spec["packet"]
+    display(dict(task=packet["task"], previous_base=json.loads(job["input"])["base"],base=packet["base"],
+                 retained=[s["agent"] for s in checkpoint["steps"]],round=checkpoint["round"],
+                 tokens_used=checkpoint["tokens_used"], max_tokens=checkpoint["loop"]["max_tokens"],
+                 elapsed=checkpoint["elapsed"], files=list(packet["excerpts"])))
+    if not run:
+        return None
+    require(roadmap.git(ROOT,"symbolic-ref","HEAD").strip()=="refs/heads/main"
+            and not roadmap.git(ROOT,"status","--porcelain"),
+            "Start from clean main.", "변경 사항이 없는 main에서 시작하세요.")
+    preflight(packet)
+    provision(db,cfg)
+    rt = Runtime(db.db_path)
+    with (DATA/"roadmap.lock").open("a") as lock, rt.lock():
+        fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        require(rt.enabled and rt.job(job_id) == job and roadmap.git(ROOT,"rev-parse","HEAD").strip()==packet["base"]
+                and latest(db.db_path,packet) in (None,job_id),
+                "Job or base changed. Check current work.", "작업이나 기준 커밋이 바뀌었습니다. 현재 작업을 확인하세요.")
+        child = rt.start(checkpoint,resume=True)
+        job["continued_by"] = child["id"]
+        rt.store(job)
+        return spec, child
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=tr("Preview one roadmap item. Only --run starts paid work.",
                                                    "로드맵 한 항목을 미리 봅니다. --run만 유료 작업을 시작합니다."))
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--roadmap", action="store_true", help=tr("Select the next item", "다음 항목 선택"))
+    mode.add_argument("--repair", metavar="JOB", help=tr("Recheck inputs and request a revised proposal with --run",
+                                                          "기존 입력 재검증 후 --run으로 수정 요청"))
     mode.add_argument("--continue", dest="extend", metavar="JOB",
                       help=tr("Preview a token extension. Add --run to resume.",
                               "토큰 연장 미리보기. --run을 붙이면 이어서 실행합니다."))
@@ -150,7 +234,7 @@ def main():
     parser.add_argument("--confirm", metavar="SHA")
     args = parser.parse_args()
     if ((args.task or args.input or args.retry or args.check) and not args.roadmap
-            or args.run and not (args.extend or args.roadmap)
+            or args.run and not (args.extend or args.roadmap or args.repair)
             or args.retry and not args.run or sum((args.input, args.run, args.check)) > 1
             or args.confirm and (not args.git or args.git[0] != "merge")
             or args.git and args.git[0] not in ("status","prepare","pr","merge","sync")):
@@ -184,8 +268,9 @@ def main():
             return display({k:job.get(k) for k in ("id","status","round","tokens_used","stop_reason")})
     else:
         action = "prepare"
-        if args.extend:
-            result = extend(db, cfg, args.extend, args.run)
+        if args.extend or args.repair:
+            handler = repair if args.repair else extend
+            result = handler(db, cfg, args.repair or args.extend, args.run)
             if result is None:
                 return
             spec, child = result
@@ -194,6 +279,8 @@ def main():
             job = wait(db, launch(db, cfg, spec, args.retry))
         require(job.get("stop_reason") == "passed", "Review stopped. Inspect Jobs before retrying.",
                 "검토가 중단되었습니다. 작업 기록을 확인하세요.")
+    if job.get("loop") != cfg["loop"]:
+        cfg = roadmap.task_config(cfg, spec["packet"])
     cycle = roadmap.RoadmapCycle(ROOT, spec, job, cfg)
     display(cycle.execute(action, job.get("approved"), args.confirm))
     if action == "sync":
@@ -207,5 +294,5 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         raise SystemExit(tr("Detached. Repeat the command to rejoin.", "연결을 종료했습니다. 같은 명령으로 재연결하세요."))
-    except (ValueError, KeyError, TypeError, SyntaxError, OSError, sqlite3.Error, subprocess.SubprocessError) as error:
+    except (Problem, ValueError, KeyError, TypeError, SyntaxError, OSError, sqlite3.Error, subprocess.SubprocessError) as error:
         raise SystemExit(str(error))

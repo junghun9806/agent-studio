@@ -82,7 +82,7 @@ def prompt(job, plan, agent, message):
     def contract(text):
         return json.dumps({"review_instructions":text,"input":message},ensure_ascii=False)
     if agent in cfg["reviewers"]:
-        return contract('Include a top-level "verdict" field exactly "pass", "revise" or "needs_author" in your JSON. Use needs_author for missing evidence or author decisions.')
+        return contract('Include a top-level "verdict" field exactly "pass", "revise" or "needs_author" in your JSON. Use revise for issues the team can fix, including missing tests it can write. For revise include "repair":{"target":"agent id","issue":"stable ID","feedback":"specific fix"}. Use needs_author for unavailable external evidence, permissions or human decisions. Allowed targets: '+json.dumps(cfg["targets"]))
     if not plan.children[agent]:
         rules={k:cfg[k] for k in ("success_when","pause_when") if k in cfg}
         extra=""
@@ -93,8 +93,8 @@ def prompt(job, plan, agent, message):
                    ". Use supplied evidence only. Missing evidence warrants needs_author. Provide a repair plan if success_when fails.")
         return contract(extra+"""
 Final evaluation contract. Preserve your usual JSON fields. Also return these top-level fields:
-decision ("author_review" for pass, "revise" if fixable, "needs_author" for missing evidence,
-new experiments or author decisions), scores (integer 0-100 per metric), critical_errors
+decision ("author_review" for pass, "revise" if fixable, "needs_author" for unavailable external evidence,
+experiments outside the team or author decisions), scores (integer 0-100 per metric), critical_errors
 (nonnegative integer), issues (array of stable short IDs for unresolved objections, unchanged
 across rounds unless resolved), targets (minimal list of allowed agents to revise), feedback
 (concrete instructions as a single string, max 3000 chars). Cite evidence for scores in reasons.
@@ -126,7 +126,8 @@ def evaluate(job, plan):
     result = {"round":job["round"], "decision":"needs_author", "reason":"invalid_report"}
     try:
         report = read_output(plan.done[judge])
-        votes = {a:read_output(plan.done[a])["verdict"] for a in cfg["reviewers"]}
+        reports = {a:read_output(plan.done[a]) for a in cfg["reviewers"]}
+        votes = {a:r["verdict"] for a,r in reports.items()}
         checks={k:report["checks"][k] for k in check_names(cfg)}
         if any(type(v) is not bool for v in checks.values()):
             return result
@@ -144,6 +145,18 @@ def evaluate(job, plan):
             return result
     except (KeyError,TypeError,ValueError,RecursionError):
         return result
+    # A structured objection can supply a missing repair plan, never an approval.
+    if decision != "needs_author" and "needs_author" not in votes.values() and not (
+            targets and feedback.strip() and issues):
+        repairs = [r.get("repair") for r in reports.values() if r["verdict"] == "revise"]
+        if repairs and all(isinstance(r,dict) and r.get("target") in cfg["targets"]
+                           and isinstance(r.get("issue"),str) and 0 < len(r["issue"].strip()) <= 100
+                           and isinstance(r.get("feedback"),str) and r["feedback"].strip() for r in repairs):
+            merged = "\n".join([feedback] + [r["feedback"] for r in repairs]).strip()
+            if len(merged) <= 3000 and len(issues)+len(repairs) <= 100:
+                feedback = merged
+                targets = list(dict.fromkeys(targets+[r["target"] for r in repairs]))
+                issues = issues+[r["issue"] for r in repairs]
     gap = sum(max(0,t-scores[k]) for k,t in thresholds.items())
     issues = sorted(set(i.strip().casefold() for i in issues))
     result.update(scores=scores,critical_errors=errors,issues=issues,targets=targets,
