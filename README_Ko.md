@@ -210,6 +210,8 @@ OpenClaw 연동은 선택 사항입니다. 실제 실행에서는 입력과 단�
 
 [Studio로 자체 코드 개선하기](docs/improvement_ko.md)에서 에이전트 7명으로 구성한 프로젝트를 소개합니다. Astra는 기획·설계·최종 판단을 맡고 Sol은 구현·QA·코드 리뷰·QC를 담당합니다. `STUDIO_LANG=ko python3 scripts/improve.py`로 모델 호출 없이 규칙을 확인하세요.
 
+[Git 브랜치, 테스트, PR과 승인 후 병합](docs/git-workflow_ko.md)
+
 ## CLI와 MCP
 
 웹 편집기, CLI, MCP 도구는 기본적으로 `data/studio.sqlite3`를 공유합니다. 아래 명령은 웹 서버를 끈 상태에서도 동작합니다.

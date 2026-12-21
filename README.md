@@ -210,6 +210,8 @@ Access shown in the design is calculated from the project. Real folder mounts re
 
 [Use Studio to improve its own code](docs/improvement.md) with a seven-agent project. Astra plans, designs and makes the final recommendation. Sol handles implementation, QA, code review and QC. Run `python3 scripts/improve.py` to preview the rules without model calls.
 
+[Manage branches, tests, pull requests and approvals](docs/git-workflow.md)
+
 ## CLI and MCP
 
 The web editor, CLI and MCP tools use `data/studio.sqlite3` by default. These commands can run with the web server stopped.

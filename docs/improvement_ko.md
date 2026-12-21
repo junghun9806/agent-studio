@@ -2,6 +2,8 @@
 
 [English](improvement.md) · [처음으로](../README_Ko.md)
 
+[Git 브랜치, 테스트, PR과 승인 후 병합](git-workflow_ko.md)
+
 ## 계획
 
 1. 한 번에 작은 목표 하나와 커밋된 소스 파일 하나, 이전에 채택한 후속 과제를 제공합니다. 작업 기록은 Git에서 제외합니다.

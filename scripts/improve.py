@@ -45,9 +45,13 @@ def setup(db):
     return dict(**ref, **profile["config"])
 
 
-def source(name):
+def head():
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+
+
+def source(name, rev):
     request(name, "", "validate")
-    return subprocess.check_output(["git", "show", "HEAD:"+name], cwd=ROOT).decode("utf-8")
+    return subprocess.check_output(["git", "show", rev+":"+name], cwd=ROOT).decode("utf-8")
 
 
 def preview(db, cfg):
@@ -72,13 +76,22 @@ def main():
     mode.add_argument("--save", action="store_true", help=tr("Save the team and policy", "팀과 정책 저장"))
     mode.add_argument("--run", action="store_true", help=tr("Start one paid cycle", "유료 사이클 1회 시작"))
     mode.add_argument("--export", metavar="JOB", help=tr("Write a reviewed patch", "검토한 패치 저장"))
+    mode.add_argument("--git", nargs=2, metavar=("ACTION", "JOB"),
+                      help=tr("Manage a job (prepare, status, pr, merge, sync)",
+                              "작업 Git 관리 (prepare, status, pr, merge, sync)"))
+    parser.add_argument("--confirm", metavar="SHA", help=tr("Full commit ID for merge", "병합할 전체 커밋 ID"))
     parser.add_argument("--file")
     parser.add_argument("--goal")
     parser.add_argument("--next-from", metavar="JOB")
     args = parser.parse_args()
+    if args.git and (args.file or args.goal or args.next_from or
+                     args.git[0] not in ("prepare", "status", "pr", "merge", "sync")):
+        parser.error(tr("Check Git action and arguments.", "Git 작업과 인자를 확인하세요."))
+    if args.confirm and (not args.git or args.git[0] != "merge"):
+        parser.error("--confirm requires --git merge JOB")
     if args.next_from and (args.file or args.goal):
         parser.error("Use --next-from alone or --file and --goal.")
-    if not any((args.save, args.run, args.export, args.next_from, args.file, args.goal)):
+    if not any((args.git, args.save, args.run, args.export, args.next_from, args.file, args.goal)):
         with TemporaryDirectory() as tmp:
             db = Service(Path(tmp)/"demo.sqlite3")
             preview(db, setup(db))
@@ -89,15 +102,22 @@ def main():
         preview(db, cfg)
         print(tr("Saved project", "저장된 프로젝트"), cfg["project_id"])
         return
-    if args.export or args.next_from:
-        job = call(db, "openclaw_job", job_id=args.export or args.next_from)
+    if args.git or args.export or args.next_from:
+        job = call(db, "openclaw_job", job_id=args.git[1] if args.git else args.export or args.next_from)
         if any(job[k] != cfg[k] for k in ("project_id", "version", "path", "loop")):
             raise ValueError(tr("Job does not match this team.", "이 팀과 일치하지 않는 작업입니다."))
         packet = json.loads(job["input"])
-        if request(packet["file"], packet["source"], packet["goal"], packet.get("previous")) != packet:
+        if request(packet["file"], packet["source"], packet["goal"], packet.get("previous"), packet.get("base")) != packet:
             raise ValueError(tr("Unexpected input.", "입력 형식을 확인하세요."))
         result = candidate(packet, job)
-        current = source(packet["file"])
+        if args.git:
+            from backend.git_cycle import GitCycle
+            cycle = GitCycle(ROOT, packet, result)
+            state = cycle.execute(args.git[0], job.get("approved"), args.confirm)
+            print(json.dumps(state, indent=2))
+            return
+        rev = head()
+        current = source(packet["file"], rev)
         if args.export:
             if current != packet["source"]:
                 raise ValueError(tr("Source has changed.", "원문이 변경됐습니다."))
@@ -111,14 +131,15 @@ def main():
                     out.write(patch)
             print(dest)
             return
-        packet = follow_up(result, current, job.get("approved"))
+        packet = follow_up(result, current, job.get("approved"), base=rev)
         if not packet:
             print(tr("No follow-up proposed.", "후속 과제가 없습니다."))
             return
     else:
         if not args.file or not args.goal:
             parser.error("Supply --file and --goal or --next-from.")
-        packet = request(args.file, source(args.file), args.goal)
+        rev = head()
+        packet = request(args.file, source(args.file, rev), args.goal, base=rev)
     text = json.dumps(packet, ensure_ascii=False)
     if not args.run:
         print(text)
@@ -133,5 +154,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, TypeError, SyntaxError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, KeyError, TypeError, SyntaxError, OSError, subprocess.SubprocessError) as error:
         raise SystemExit(str(error))

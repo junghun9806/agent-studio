@@ -2,6 +2,8 @@
 
 [한국어](improvement_ko.md) · [Home](../README.md)
 
+[Manage branches, tests, pull requests and approvals](git-workflow.md)
+
 ## Plan
 
 1. Give the team one small goal, a committed source file and any previously accepted follow-up. Keep job data outside Git.

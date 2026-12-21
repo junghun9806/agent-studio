@@ -64,7 +64,7 @@ def policy():
                 pause_when=dict(field="critical_errors", op="gte", value=2))
 
 
-def request(file, source, goal, previous=None):
+def request(file, source, goal, previous=None, base=None):
     path = PurePosixPath(file)
     if not re.fullmatch(r"(?:backend|frontend|agent-designer|scripts)/[a-zA-Z0-9_-]+\.(?:py|js|css|html)|(?:agent_tools|studio)\.py", file):
         raise ValueError(tr("Select a Studio source file.", "Studio 소스 파일을 선택하세요."))
@@ -72,6 +72,10 @@ def request(file, source, goal, previous=None):
         raise ValueError(tr("Enter a goal of 1–600 characters.", "목표는 1~600자로 작성하세요."))
     packet = dict(file=str(path), source=source, sha256=sha256(source.encode()).hexdigest(),
                   goal=goal.strip(), previous=previous)
+    if base is not None:
+        if not re.fullmatch("[0-9a-f]{40}", base):
+            raise ValueError(tr("Invalid base commit.", "잘못된 기준 커밋입니다."))
+        packet["base"] = base
     if len(json.dumps(packet, ensure_ascii=False)) > 24000:
         raise ValueError(tr("Select a smaller source file.", "더 작은 소스 파일을 선택하세요."))
     return packet
@@ -105,10 +109,10 @@ def candidate(packet, job):
                 next_goal=next_goal.strip(), job_id=job["id"])
 
 
-def follow_up(previous, source, approved):
+def follow_up(previous, source, approved, base=None):
     if not approved or sha256(source.encode()).hexdigest() != previous["sha256"]:
         raise ValueError(tr("Approval and matching committed code required.",
                             "사람의 승인과 일치하는 커밋이 필요합니다."))
     if not previous["next_goal"]:
         return None
-    return request(previous["file"], source, previous["next_goal"], previous["job_id"])
+    return request(previous["file"], source, previous["next_goal"], previous["job_id"], base=base)
