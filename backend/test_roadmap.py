@@ -135,6 +135,34 @@ class RoadmapTests(unittest.TestCase):
             self.assertEqual(submit.call_args.args[1],"openclaw_review_loop")
             self.assertEqual(json.loads(submit.call_args.kwargs["input"]), self.spec["packet"])
 
+    def test_previous_budget_migration_and_extension(self):
+        old = dict(self.cfg["loop"], max_tokens=80_000)
+        saved = develop.call(self.db, "save_loop_profile", project_id=self.cfg["project_id"],
+                             version=self.cfg["version"], revision=1, path=self.cfg["path"], loop=old)
+        self.assertEqual(saved["revision"], 2)
+        cfg = develop.configure(self.db)
+        self.assertEqual(cfg["loop"]["max_tokens"], 1_000_000)
+        self.assertEqual(develop.configure(self.db), cfg)
+        self.assertEqual(develop.call(self.db, "get_loop_profile",
+                                     project_id=cfg["project_id"])["revision"], 3)
+        job = self.reviewed()
+        job.update(loop=old, stop_reason="token_limit", tokens_used=103605, elapsed=189,
+                   reviews=[dict(reason="token_limit")])
+        job["steps"] = [s for s in job["steps"] if s["agent"] != "maintainer"]
+        graph = Workflow(roadmap.team(),job["path"],job["mode"],job["steps"])
+        self.assertEqual(list(graph.ready), ["maintainer"])
+        with patch.object(develop,"call",side_effect=[job,job,{"id":"child"}]) as api, \
+                patch.object(develop, "preflight"), patch.object(develop, "provision"), \
+                patch.object(develop, "ROOT", self.root), redirect_stdout(io.StringIO()) as out:
+            develop.extend(self.db, cfg, job["id"], False)
+            self.assertEqual(json.loads(out.getvalue())["remaining"],896395)
+            self.assertEqual(api.call_count, 1)
+            develop.extend(self.db, cfg, job["id"], True)
+            self.assertEqual(api.call_args.args[1], "openclaw_continue")
+            child = quality.continuation(job,api.call_args.kwargs,graph)
+            self.assertEqual(child["loop"],cfg["loop"])
+            self.assertEqual((len(child["steps"]),child["round"],child["tokens_used"]),(6,1,103605))
+
     def test_provision_protects_other_deployment_and_reuses_gateway(self):
         status = dict(installed=True, authenticated=True, deployment={"project_id":"other"},
                       gateway={"healthy":True, "running":True})

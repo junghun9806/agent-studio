@@ -45,7 +45,7 @@ def team():
 
 
 def rules():
-    return dict(improvement.policy(), input_agents=["developer"],
+    return dict(improvement.policy(), max_tokens=1_000_000, input_agents=["developer"],
                 objective=tr("Deliver one complete roadmap checkbox with regression coverage. Review proposed behavior and tests. Execution follows review.",
                              "로드맵 한 항목과 회귀 검사를 완성한다. 제안된 동작과 검사를 검토한다. 실제 실행은 검토 후 진행한다."))
 

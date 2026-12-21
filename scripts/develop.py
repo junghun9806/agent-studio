@@ -101,12 +101,45 @@ def launch(db, cfg, spec, retry):
                     input=json.dumps(packet, ensure_ascii=False), seed_job="")
 
 
+def configure(db):
+    rules = roadmap.rules()
+    return setup(db, roadmap.team(), rules, previous_rules=dict(rules, max_tokens=80_000))
+
+
+def extend(db, cfg, job_id, run):
+    job = call(db, "openclaw_job", job_id=job_id)
+    packet = json.loads(job["input"])
+    spec = roadmap.plan(ROOT, packet["task"], packet["base"])
+    limit = cfg["loop"]["max_tokens"]
+    require(job.get("status") == "succeeded" and job.get("stop_reason") == "token_limit"
+            and job.get("mode") == "parallel" and packet == spec["packet"]
+            and job["loop"]["max_tokens"] < limit and job["tokens_used"] < limit
+            and all(job[k] == cfg[k] for k in ("project_id","version","path"))
+            and dict(job["loop"], max_tokens=limit) == cfg["loop"],
+            "Expected a compatible token-limited roadmap job.", "토큰 한도로 멈춘 호환 로드맵 작업이 필요합니다.")
+    if not run:
+        display(dict(task=packet["task"], job=job_id, completed=[s["agent"] for s in job["steps"]],
+                     tokens_used=job["tokens_used"], max_tokens=limit, remaining=limit-job["tokens_used"],
+                     continued_by=job.get("continued_by"), paid=False))
+        return None
+    if job.get("continued_by"):
+        child = call(db, "openclaw_job", job_id=job["continued_by"])
+    else:
+        preflight(packet)
+        provision(db, cfg)
+        child = call(db, "openclaw_continue", job_id=job_id, limits={"max_tokens":limit}, note="", targets=[])
+    return spec, child
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=tr("Preview one roadmap item. Only --run starts paid work.",
                                                    "로드맵 한 항목을 미리 봅니다. --run만 유료 작업을 시작합니다."))
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--roadmap", action="store_true", help=tr("Select the next item", "다음 항목 선택"))
+    mode.add_argument("--continue", dest="extend", metavar="JOB",
+                      help=tr("Preview a token extension. Add --run to resume.",
+                              "토큰 연장 미리보기. --run을 붙이면 이어서 실행합니다."))
     mode.add_argument("--deploy", action="store_true", help=tr("Set up the roadmap team and Gateway", "로드맵 팀 배포와 Gateway 시작"))
     mode.add_argument("--git", nargs=2, metavar=("ACTION","JOB"), help="status | prepare | pr | merge | sync")
     parser.add_argument("--task", help=tr("Override priority, e.g. agents.1", "우선 항목 지정, 예: agents.1"))
@@ -116,7 +149,8 @@ def main():
     parser.add_argument("--input", action="store_true", help=tr("Show the exact local packet", "로컬 입력 전체 표시"))
     parser.add_argument("--confirm", metavar="SHA")
     args = parser.parse_args()
-    if ((args.task or args.run or args.input or args.retry or args.check) and not args.roadmap
+    if ((args.task or args.input or args.retry or args.check) and not args.roadmap
+            or args.run and not (args.extend or args.roadmap)
             or args.retry and not args.run or sum((args.input, args.run, args.check)) > 1
             or args.confirm and (not args.git or args.git[0] != "merge")
             or args.git and args.git[0] not in ("status","prepare","pr","merge","sync")):
@@ -136,7 +170,7 @@ def main():
     if args.run or args.deploy:
         os.environ["STUDIO_OPENCLAW_ENABLED"] = "1"
     db = Service(DATA/"studio.sqlite3")
-    cfg = setup(db, roadmap.team(), roadmap.rules())
+    cfg = configure(db)
     if args.deploy:
         provision(db, cfg, replace=True)
         print(tr("Roadmap team ready.", "로드맵 팀 준비 완료"))
@@ -150,7 +184,14 @@ def main():
             return display({k:job.get(k) for k in ("id","status","round","tokens_used","stop_reason")})
     else:
         action = "prepare"
-        job = wait(db, launch(db, cfg, spec, args.retry))
+        if args.extend:
+            result = extend(db, cfg, args.extend, args.run)
+            if result is None:
+                return
+            spec, child = result
+            job = wait(db, child)
+        else:
+            job = wait(db, launch(db, cfg, spec, args.retry))
         require(job.get("stop_reason") == "passed", "Review stopped. Inspect Jobs before retrying.",
                 "검토가 중단되었습니다. 작업 기록을 확인하세요.")
     cycle = roadmap.RoadmapCycle(ROOT, spec, job, cfg)
