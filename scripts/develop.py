@@ -61,7 +61,7 @@ def latest(database, packet):
 def wait(db, job):
     last = None
     while True:
-        summary = {k:job.get(k) for k in ("id","status","round","running_agents","tokens_used","stop_reason")}
+        summary = {k:job.get(k) for k in ("id","status","round","running_agents","tokens_used","stop_reason","error")}
         if summary != last:
             display(summary)
             last = summary
@@ -138,7 +138,7 @@ def extend(db, cfg, job_id, run):
     return spec, child
 
 
-def repair_checkpoint(root, cfg, job):
+def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None):
     """Revalidate a stopped proposal and start a fresh developer round on current main."""
     previous = json.loads(job["input"])
     old = roadmap.plan(root, previous["task"], previous["base"])
@@ -146,13 +146,18 @@ def repair_checkpoint(root, cfg, job):
     packet = spec["packet"]
     limit = cfg["loop"]["max_tokens"]
     expected = dict(job["loop"], max_tokens=limit)
-    require(job["mode"] == "parallel" and job["status"] == "succeeded"
-            and job.get("stop_reason") in ("token_limit","author_required","repeated_objection")
+    prior_cfg = roadmap.task_config(cfg,previous)["loop"]
+    if resume and expected["max_seconds"] >= prior_cfg["max_seconds"]:
+        prior_cfg["max_seconds"] = expected["max_seconds"]
+    eligible = (job["status"] in ("failed","stopped") if resume else
+                job["status"] == "succeeded" and job.get("stop_reason") in
+                ("token_limit","author_required","repeated_objection") and job["round"] < job["loop"]["max_rounds"])
+    require(job["mode"] == "parallel" and eligible
             and not job.get("continued_by") and not job.get("approved")
             and all(job.get(k) == cfg[k] for k in ("project_id","version","path"))
             and job["loop"]["max_tokens"] <= limit
-            and expected in (cfg["loop"], roadmap.task_config(cfg, previous)["loop"])
-            and previous == old["packet"] and job["round"] < job["loop"]["max_rounds"],
+            and expected in (cfg["loop"], prior_cfg)
+            and previous == old["packet"],
             "Check the stopped review and its budget.", "중단된 검토와 남은 예산을 확인하세요.")
     subprocess.run(["git","--no-replace-objects","merge-base","--is-ancestor",previous["base"],packet["base"]],
                    cwd=root, check=True)
@@ -161,6 +166,21 @@ def repair_checkpoint(root, cfg, job):
             "Reviewed files or requirements changed. Start a new review.",
             "검토 대상 파일 또는 요구사항이 변경되었습니다. 새 검토가 필요합니다.")
     graph = Workflow(roadmap.team(), job["path"], job["mode"], job["steps"])
+    if resume:
+        from backend.agent_turn import validate
+        checkpoint = deepcopy(job)
+        checkpoint.update(input=json.dumps(packet,ensure_ascii=False),loop=roadmap.task_config(cfg,packet)["loop"])
+        seconds = job["loop"]["max_seconds"] if minutes is None else minutes*60
+        require(job["loop"]["max_seconds"] <= seconds <= 86400 and seconds > job["elapsed"]
+                and limit > job["tokens_used"] and not job.get("missing_usage"),
+                "Check remaining time and tokens.", "남은 시간과 토큰을 확인하세요.")
+        checkpoint["loop"]["max_seconds"] = seconds
+        for step in job["steps"]:
+            require(step.get("status") == "final" or (not previous.get("protocol")
+                    and step["agent"] in ("planner","architect","qa")),
+                    "Cannot reuse unconfirmed work.", "확인되지 않은 결과는 재사용할 수 없습니다.")
+            validate(step["agent"],quality.read_output(step),spec,job,[])
+        return spec, checkpoint
     require(all(k in graph.done for k in ("developer","reviewer","qc")),
             "Complete both reviews first.", "먼저 두 검토를 완료하세요.")
     reports = {key:quality.read_output(graph.done[key]) for key in ("reviewer","qc")}
@@ -195,7 +215,7 @@ def repair_checkpoint(root, cfg, job):
     return spec, checkpoint
 
 
-def repair(db, cfg, job_id, run):
+def repair(db, cfg, job_id, run, *, resume=False, minutes=None):
     job = call(db,"openclaw_job",job_id=job_id)
     if job.get("continued_by"):
         child = call(db,"openclaw_job",job_id=job["continued_by"])
@@ -204,12 +224,12 @@ def repair(db, cfg, job_id, run):
             display(dict(continued_by=child["id"], status=child["status"], paid=False))
             return None
         return roadmap.plan(ROOT,packet["task"],packet["base"]), child
-    spec, checkpoint = repair_checkpoint(ROOT,cfg,job)
+    spec, checkpoint = repair_checkpoint(ROOT,cfg,job,resume=resume,minutes=minutes)
     packet = spec["packet"]
     display(dict(task=packet["task"], previous_base=json.loads(job["input"])["base"],base=packet["base"],
                  retained=[s["agent"] for s in checkpoint["steps"]],round=checkpoint["round"],
                  tokens_used=checkpoint["tokens_used"], max_tokens=checkpoint["loop"]["max_tokens"],
-                 elapsed=checkpoint["elapsed"], files=list(packet["excerpts"])))
+                 elapsed=checkpoint["elapsed"], max_seconds=checkpoint["loop"]["max_seconds"], files=list(packet["excerpts"])))
     if not run:
         return None
     require(roadmap.git(ROOT,"symbolic-ref","HEAD").strip()=="refs/heads/main"
@@ -235,6 +255,9 @@ def main():
                                                    "로드맵 한 항목을 미리 봅니다. --run만 유료 작업을 시작합니다."))
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--roadmap", action="store_true", help=tr("Select the next item", "다음 항목 선택"))
+    mode.add_argument("--resume", metavar="JOB", help=tr("Resume a failed or stopped round with --run",
+                                                        "실패하거나 멈춘 회차를 --run으로 재개"))
+    parser.add_argument("--minutes", type=int, help=tr("Total minutes for --resume", "재개 시 누적 제한 시간(분)"))
     mode.add_argument("--repair", metavar="JOB", help=tr("Recheck inputs and request a revised proposal with --run",
                                                           "기존 입력 재검증 후 --run으로 수정 요청"))
     mode.add_argument("--continue", dest="extend", metavar="JOB",
@@ -250,7 +273,8 @@ def main():
     parser.add_argument("--confirm", metavar="SHA")
     args = parser.parse_args()
     if ((args.task or args.input or args.retry or args.check) and not args.roadmap
-            or args.run and not (args.extend or args.roadmap or args.repair)
+            or args.run and not (args.extend or args.roadmap or args.repair or args.resume)
+            or args.minutes is not None and not args.resume
             or args.retry and not args.run or sum((args.input, args.run, args.check)) > 1
             or args.confirm and (not args.git or args.git[0] != "merge")
             or args.git and args.git[0] not in ("status","prepare","pr","merge","sync")):
@@ -281,12 +305,15 @@ def main():
         packet = json.loads(job["input"])
         spec = roadmap.plan(ROOT, packet["task"], packet["base"])
         if action == "status" and job.get("stop_reason") != "passed":
-            return display({k:job.get(k) for k in ("id","status","round","tokens_used","stop_reason")})
+            return display({k:job.get(k) for k in ("id","status","round","tokens_used","stop_reason","error")})
     else:
         action = "prepare"
-        if args.extend or args.repair:
-            handler = repair if args.repair else extend
-            result = handler(db, cfg, args.repair or args.extend, args.run)
+        if args.extend or args.repair or args.resume:
+            if args.resume:
+                result = repair(db,cfg,args.resume,args.run,resume=True,minutes=args.minutes)
+            else:
+                handler = repair if args.repair else extend
+                result = handler(db, cfg, args.repair or args.extend, args.run)
             if result is None:
                 return
             spec, child = result
@@ -297,6 +324,8 @@ def main():
                 "검토가 중단되었습니다. 작업 기록을 확인하세요.")
     if job.get("loop") != cfg["loop"]:
         cfg = roadmap.task_config(cfg, spec["packet"])
+        if job.get("resumed_from") and cfg["loop"]["max_seconds"] <= job["loop"]["max_seconds"] <= 86400:
+            cfg["loop"]["max_seconds"] = job["loop"]["max_seconds"]
     cycle = roadmap.RoadmapCycle(ROOT, spec, job, cfg)
     display(cycle.execute(action, job.get("approved"), args.confirm))
     if action == "sync":

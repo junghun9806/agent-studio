@@ -136,6 +136,8 @@ def plan(root, task=None, base=None):
     milestone = next((s for s in tail.splitlines() if s.startswith("**Done when**")), "")
     packet = dict(base=base, task=task, goal=line[6:], milestone_context=milestone,
                   procedure={skill:PROCEDURES[skill]}, excerpts={})
+    if "backend/agent_turn.py" in tracked:
+        packet["protocol"] = "final-v1"
     full = {}
     for name in files:
         source = git(root, "show", base+":"+name)
@@ -178,7 +180,10 @@ def task_config(cfg, packet):
             "frontend/i18n.js saves agent-studio-language and reloads the saved project on #language. "
             "Review compatibility with these tests. Do not duplicate them in jsdom or claim execution. "
             "Keep separate stable issue IDs for distinct remaining problems.\n" + packet["browser_checks"])
-    return dict(cfg, loop=dict(cfg["loop"], context=context+json.dumps(brief,ensure_ascii=False)))
+    loop = dict(cfg["loop"], context=context+json.dumps(brief,ensure_ascii=False))
+    if packet.get("protocol") == "final-v1":
+        loop["final_answer"] = True
+    return dict(cfg, loop=loop)
 
 
 def materialize(spec, job, cfg):
@@ -190,7 +195,12 @@ def materialize(spec, job, cfg):
     outputs = {s["agent"]:read_output(s) for s in job["steps"] if s["agent"] in ("reviewer","qc","developer")}
     require(all(outputs[k]["verdict"] == "pass" for k in ("reviewer","qc")),
             "Both reviews must pass.", "두 검토 모두 통과해야 합니다.")
-    edits = outputs["developer"]["edits"]
+    return draft(spec, outputs["developer"]["edits"], job["id"])
+
+
+def draft(spec, edits, job_id):
+    """Validate and render candidate edits without asserting review or approval."""
+    packet = spec["packet"]
     require(isinstance(edits, list) and 1 <= len(edits) <= 12, "Expected 1–12 edits.", "수정은 1~12건이어야 합니다.")
     spans = defaultdict(list)
     for edit in edits:
@@ -228,7 +238,7 @@ def materialize(spec, job, cfg):
     patch = "".join("".join(difflib.unified_diff(originals[n].splitlines(True), value.splitlines(True),
                                                   "a/"+n, "b/"+n)) for n,value in changed.items())
     hashes = {n:sha256(v.encode()).hexdigest() for n,v in changed.items()}
-    change = dict(job_id=job["id"], file="roadmap "+packet["task"], patch=patch,
+    change = dict(job_id=job_id, file="roadmap "+packet["task"], patch=patch,
                   sha256=sha256(patch.encode()).hexdigest())
     return change, hashes
 
@@ -237,6 +247,13 @@ class RoadmapCycle(GitCycle):
     def __init__(self, root, spec, job, cfg):
         change, hashes = materialize(spec, job, cfg)
         self._init(root, spec["packet"]["base"], change, hashes)
+
+    @classmethod
+    def preview_draft(cls, root, spec, edits, job_id):
+        change, hashes = draft(spec, edits, job_id)
+        candidate = cls.__new__(cls)
+        candidate._init(root, spec["packet"]["base"], change, hashes)
+        return candidate
 
     def test(self, work, log):
         skipped = super().test(work, log)

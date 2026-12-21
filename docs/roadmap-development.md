@@ -76,3 +76,22 @@ The shared brief distinguishes each checkbox from its milestone. For UI work, th
 A repeated objection can be reopened for a developer revision when a new navigation browser test has become available since the previous attempt. Use the latest job ID with `--repair`. The prior usage, elapsed time and round limit still apply. The review uses specific issue IDs when an old job carried a generic feedback label.
 
 The browser probe looks for Playwright in `.venv/browser` at the repository root or its parent, and Chromium in the standard Playwright cache. Only the required packages and Chromium directories are mounted read-only. If missing, run `./scripts/check-browser.sh --install` on the host. The navigation candidate must pass keyboard and language-switch checks in Chromium.
+
+## Final handoff plan
+
+1. Keep tool calls and progress inside the assigned agent's session. Expose bounded reads and draft checks against a pinned checkout. Do not grant a host shell.
+2. Accept a handoff only after an explicit final answer satisfies the role contract. Preserve review votes separately from completion. Block on missing authority, cancellation or exhausted budgets.
+3. Record each call's usage before asking again. Reuse completed work on a failed round after checking the project, task, source files, deployment and cumulative limits.
+4. Test missing final messages, tool loops, timeout recovery and selective handoff with scripted responses and disposable repositories.
+
+### Agent turns and recovery
+
+For new roadmap packets, Studio requests one JSON envelope per call. Other review loops can opt into the envelope with `final_answer: true`. Only the exact roadmap project and verified source packet enable the scoped tools.
+
+- `{"status":"working","action":"continue"}` keeps the same agent and session. Up to six calls are allowed per assignment. Each reported usage counts immediately.
+- `{"status":"final","answer":{"verdict":"revise"}}` is a completed reviewer response. The vote still requires a revision. Only the answer goes downstream.
+- `{"status":"blocked","reason":"Permission required"}` stops the workflow. An invalid response cannot become a completed step.
+
+Agents can request line ranges from approved committed sources. The developer can stage individual replacements in memory and return `{"status":"final","answer":{"use_draft":true}}` to submit the full draft. The developer, reviewer and QC can each request one isolated draft test. Studio runs these tools. Direct host commands and writes to main remain unavailable. Intermediate drafts are temporary. A timeout can lose work from the unfinished agent.
+
+Use `./run-development --resume JOB` to preview recovery of a failed or stopped round. Add `--run` to submit it. If needed, `--minutes 40` sets the cumulative budget to 40 minutes. The default CLI timeout per model call is 300 seconds. Set `STUDIO_OPENCLAW_TURN_SECONDS` when starting the worker to override it. Recovery checks the original source and reuses validated completed steps, including pre-upgrade planning, architecture and QA records. Prior reported spend and elapsed time carry over. Timed-out calls may leave unreported usage.

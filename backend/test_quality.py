@@ -59,6 +59,32 @@ class LoopTest(unittest.TestCase):
         self.rt.work(j["id"])
         return self.rt.job(j["id"])
 
+    def test_explicit_final_only_and_shared_session(self):
+        sessions = []
+        def reply(folder,agent,text,session,*rest):
+            sessions.append((agent,session,text))
+            if len(sessions)==1:
+                body={"status":"working","action":"continue"}
+            else:
+                body={"status":"final","answer":answer() if agent=="d" else {"result":agent}}
+            return dict(agent=agent,output=json.dumps(body),usage={"total":10})
+        with patch("backend.runtime.turn",side_effect=reply):
+            job=self.start(loop={"final_answer":True})
+        self.assertEqual(job["stop_reason"],"passed")
+        self.assertEqual(job["tokens_used"],50)
+        self.assertEqual(sessions[0][:2],sessions[1][:2])
+        self.assertEqual(job["steps"][0]["calls"],2)
+        self.assertTrue(all(s["status"]=="final" for s in job["steps"]))
+        self.assertEqual(len(job["steps"]),4)
+
+    def test_intermediate_usage_blocks_further_calls(self):
+        with patch("backend.runtime.turn",return_value=dict(agent="a",usage={"total":10},
+                   output='{"status":"working","action":"continue"}')) as api:
+            job=self.start(loop={"final_answer":True,"max_tokens":10})
+        api.assert_called_once()
+        self.assertEqual(job["stop_reason"],"token_limit")
+        self.assertEqual(job["steps"],[])
+
     def test_progress_summary_and_final_round(self):
         j=self.start(answer(75,"fix"),answer(),loop={"share_progress":True,"max_rounds":2})
         self.assertEqual(j["stop_reason"],"passed")

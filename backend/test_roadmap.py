@@ -316,3 +316,22 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(result["reason"],"retry")
         job["reviews"][0]["issues"] = ["second"]
         self.assertEqual(quality.evaluate(job,graph)["reason"],"repeated_objection")
+
+    def test_resume_failed_developer_without_new_round(self):
+        job = self.stopped()
+        job.update(status="failed",round=4,elapsed=822,tokens_used=306295,loop=roadmap.task_config(
+            self.cfg,self.spec["packet"])["loop"],feedback={"previous":{"developer":job["steps"][3]["output"]}})
+        job["steps"] = [dict(agent=k,output=json.dumps({field:["done"]})) for k,field in
+                        (("planner","steps"),("architect","design"),("qa","acceptance_tests"))]
+        (self.root/"backend").mkdir()
+        (self.root/"backend/agent_turn.py").write_text("# protocol marker\n")
+        self.git("add","backend")
+        self.git("commit","-qm","enable explicit completion")
+        spec, child = develop.repair_checkpoint(self.root,self.cfg,job,resume=True,minutes=40)
+        self.assertTrue(child["loop"]["final_answer"])
+        self.assertEqual((child["round"],child["loop"]["max_seconds"],child["tokens_used"]),(4,2400,306295))
+        self.assertEqual(child["steps"],job["steps"])
+        self.assertEqual(child["feedback"],job["feedback"])
+        self.assertEqual(spec["packet"]["base"],self.git("rev-parse","HEAD"))
+        with self.assertRaises(ValueError):
+            develop.repair_checkpoint(self.root,self.cfg,job,resume=True,minutes=5)

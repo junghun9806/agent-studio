@@ -11,7 +11,7 @@ from .workflow import Problem, valid_targets
 def policy(raw, plan):
     if not isinstance(raw, dict) or plan.mode != "parallel" or set(raw) - {
             "thresholds", "max_rounds", "max_seconds", "max_tokens", "targets", "reviewers",
-            "objective","context","share_progress","input_agents","repeat_limit","stall_rounds","success_when","pause_when"}:
+            "objective","context","share_progress","input_agents","final_answer","repeat_limit","stall_rounds","success_when","pause_when"}:
         raise Problem(tr("Check the review settings for parallel execution.", "반복 검토는 병렬 실행의 검토 설정을 확인하세요."), 422)
     sinks = [a for a in plan.order if not plan.children[a]]
     if len(sinks) != 1 or len(plan.path) < 2:
@@ -26,6 +26,8 @@ def policy(raw, plan):
     if not valid_targets(options.get("input_agents", []), plan.children[plan.path[0]]):
         raise Problem(tr("Only direct recipients can receive the original input.",
                          "직접 연결된 수신자에게만 원본 입력을 공유할 수 있습니다."), 422)
+    if type(options.get("final_answer",False)) is not bool:
+        raise Problem(tr("Invalid final answer policy.", "최종 답변 설정 오류"),422)
     if type(options.get("share_progress",False)) is not bool:
         raise Problem(tr("share_progress must be true or false.", "share_progress는 true 또는 false입니다."),422)
     for key,limit in (("objective",1500),("context",6000)):

@@ -160,6 +160,28 @@ class GitCycle:
     def test(self, work, log):
         return run_tests(work, log)
 
+    def checkout_candidate(self, tmp):
+        patch = self.change["patch"].encode()
+        added = "\n".join(line[1:] for line in self.change["patch"].splitlines() if line.startswith("+"))
+        require(not PRIVATE.search(added), "Potential secret or personal data in changes.",
+                "추가된 내용에서 인증 정보 또는 개인정보가 감지되었습니다.")
+        index = {"GIT_INDEX_FILE": str(Path(tmp)/"index")}
+        self.git("read-tree", self.base, env=index)
+        self.git("apply", "--cached", "--whitespace=error", "-", data=patch, env=index)
+        require(set(self.git("diff", "--cached", "--name-only", self.base, env=index).splitlines())
+                == self.digests.keys(),
+                "Unexpected change scope.", "요청 범위를 벗어난 변경입니다.")
+        require(all(row.startswith(("100644 ", "100755 ")) for row in
+                    self.git("ls-files", "-s", env=index).splitlines()),
+                "Only regular files supported.", "일반 파일만 지원합니다.")
+        tree = self.git("write-tree", env=index)
+        require(self.matches(tree),
+                "Candidate content mismatch.", "수정안 내용이 일치하지 않습니다.")
+        work = Path(tmp)/"candidate"
+        work.mkdir()
+        self.git("checkout-index", "--all", "--prefix="+str(work)+"/", env=index)
+        return tree, work
+
     def prepare(self):
         if self.state.get("commit"):
             if self.state.get("stage") == "committing":
@@ -168,26 +190,8 @@ class GitCycle:
             return
         require(self.git("rev-parse", "refs/heads/main") == self.base,
                 "Local main changed. Start a new review.", "로컬 main이 변경됐습니다. 다시 검토하세요.")
-        patch = self.change["patch"].encode()
-        added = "\n".join(line[1:] for line in self.change["patch"].splitlines() if line.startswith("+"))
-        require(not PRIVATE.search(added), "Potential secret or personal data in changes.",
-                "추가된 내용에서 인증 정보 또는 개인정보가 감지되었습니다.")
         with tempfile.TemporaryDirectory() as tmp:
-            index = {"GIT_INDEX_FILE": str(Path(tmp)/"index")}
-            self.git("read-tree", self.base, env=index)
-            self.git("apply", "--cached", "--whitespace=error", "-", data=patch, env=index)
-            require(set(self.git("diff", "--cached", "--name-only", self.base, env=index).splitlines())
-                    == self.digests.keys(),
-                    "Unexpected change scope.", "요청 범위를 벗어난 변경입니다.")
-            require(all(row.startswith(("100644 ", "100755 ")) for row in
-                        self.git("ls-files", "-s", env=index).splitlines()),
-                    "Only regular files supported.", "일반 파일만 지원합니다.")
-            tree = self.git("write-tree", env=index)
-            require(self.matches(tree),
-                    "Candidate content mismatch.", "수정안 내용이 일치하지 않습니다.")
-            work = Path(tmp)/"candidate"
-            work.mkdir()
-            self.git("checkout-index", "--all", "--prefix="+str(work)+"/", env=index)
+            tree, work = self.checkout_candidate(tmp)
             self.save(stage="testing", tree=tree)
             try:
                 skipped = self.test(work, self.folder/"tests.log")

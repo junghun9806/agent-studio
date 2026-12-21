@@ -442,6 +442,9 @@ class Runtime:
                     job["logs"].append(now() + " " + line)
                 self.store(job)
 
+        strict = looping and job["loop"].get("final_answer",False)
+        spec = None
+
         def invoke(agent, message, cancel, publish):
             if not self.healthy():
                 raise Problem(tr("Gateway disconnected.", "Gateway 연결이 끊어졌습니다."))
@@ -449,12 +452,27 @@ class Runtime:
                 raise Problem(tr("Stop requested.", "중지 요청을 받았습니다."), 409)
             if looping:
                 message = quality.prompt(job,plan,agent,message)
-            args = (folder, agent, message, str(uuid4()), cancel)
-            if job["stream"]:
-                from .streaming import stream_turn
-                step = stream_turn(*args, publish)
+            session = str(uuid4())
+
+            def request(text):
+                if job["stream"]:
+                    from .streaming import stream_turn
+                    return stream_turn(folder,agent,text,session,cancel,publish)
+                return turn(folder,agent,text,session,cancel)
+
+            if strict:
+                from .agent_turn import conversation
+
+                def progress(usage, number):
+                    with self.lock():
+                        quality.account(job, {"usage":usage})
+                        job["logs"].append(now()+f" {agent} call {number}")
+                        job["elapsed"] = elapsed + time.monotonic() - started
+                        self.store(job)
+
+                step = conversation(agent,message,job,request,progress,cancel,folder,root=ROOT,spec=spec)
             else:
-                step = turn(*args)
+                step = request(message)
             step = plan.decode(agent, step)
             # JSON escapes in a routing reply can hide credentials until decoded.
             step["output"] = redact(step["output"], folder)
@@ -462,6 +480,14 @@ class Runtime:
 
         try:
             design = self.project(job)
+            if strict:
+                from . import roadmap
+                if design == roadmap.team() and job["path"] == roadmap.improvement.PATH:
+                    packet = json.loads(job["input"])
+                    spec = roadmap.plan(ROOT,packet["task"],packet["base"])
+                    if (not spec or spec["packet"] != packet or packet.get("protocol") != "final-v1"
+                            or packet["base"] != roadmap.git(ROOT,"rev-parse","refs/heads/main").strip()):
+                        raise Problem(tr("Roadmap input changed.", "로드맵 입력이 변경되었습니다."))
             while True:
                 plan = workflow.Workflow(design, job["path"], job["mode"], job["steps"])
                 if not looping:
@@ -470,7 +496,7 @@ class Runtime:
                 def cancelled():
                     return stop.exists() or bool(quality.budget(job,deadline))
                 try:
-                    plan.run(job, invoke, cancelled, save, account=quality.account)
+                    plan.run(job, invoke, cancelled, save, account=None if strict else quality.account)
                 except Problem:
                     if not quality.budget(job,deadline):
                         raise
@@ -491,6 +517,8 @@ class Runtime:
         except Exception as error:
             job["status"] = "failed"
             job["error"] = str(error) if isinstance(error, Problem) else tr("Failed to process OpenClaw response", "OpenClaw 응답 처리 실패")
+            if isinstance(error, Problem) and error.status == 504:
+                job["stop_reason"] = "turn_timeout"
         finally:
             with self.lock():
                 if stop.exists():

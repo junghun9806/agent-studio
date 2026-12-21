@@ -127,7 +127,12 @@ def turn(folder, agent, message, session, cancel):
     if (data.get("status") in ("error", "failed", "aborted", "timeout") or data.get("error") or
             meta.get("error") or meta.get("aborted") or any(pick.get("isError") for pick in payloads)):
         raise RuntimeErrorResponse(tr("OpenClaw reported a failed step.", "OpenClaw가 단계 실패를 보고했습니다."))
-    output = "\n".join(p["text"] for p in payloads if isinstance(p.get("text"), str)).strip()
+    if (meta.get("stopReason") or result.get("stopReason")) in ("length","max_tokens","tool_calls","toolUse","cancelled","aborted"):
+        raise RuntimeErrorResponse(tr("Incomplete agent response.", "에이전트 응답이 완료되지 않았습니다."))
+    texts = [p["text"].strip() for p in payloads if isinstance(p.get("text"),str)
+             and p["text"].strip() and p.get("phase") not in ("commentary","progress","tool","thinking")
+             and p.get("type") not in ("tool_call","tool_result","thinking")]
+    output = "\n".join(texts)
     if not output:
         raise RuntimeErrorResponse(tr("The agent returned no text.", "에이전트가 텍스트 응답을 반환하지 않았습니다."))
     info = meta.get("agentMeta") or {}
