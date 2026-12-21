@@ -119,6 +119,21 @@ def read_output(step):
     return obj
 
 
+def issue_ids(issues, reports):
+    # Older checkpoints supplied a generic feedback label as the previous issue ID.
+    concrete = [i for i in issues if i.strip().casefold() != "review-feedback"]
+    if len(concrete) == len(issues):
+        return issues
+    for report in reports.values():
+        if report.get("verdict") == "pass":
+            continue
+        repair = report.get("repair")
+        key = repair.get("issue") if isinstance(repair, dict) else None
+        if isinstance(key,str) and 0 < len(key.strip()) <= 100:
+            concrete.append(key.strip())
+    return concrete[:100] or issues
+
+
 def evaluate(job, plan):
     cfg = job["loop"]
     thresholds = cfg["thresholds"]
@@ -157,6 +172,7 @@ def evaluate(job, plan):
                 feedback = merged
                 targets = list(dict.fromkeys(targets+[r["target"] for r in repairs]))
                 issues = issues+[r["issue"] for r in repairs]
+    issues = issue_ids(issues, reports)
     gap = sum(max(0,t-scores[k]) for k,t in thresholds.items())
     issues = sorted(set(i.strip().casefold() for i in issues))
     result.update(scores=scores,critical_errors=errors,issues=issues,targets=targets,

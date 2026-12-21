@@ -267,3 +267,52 @@ class RoadmapTests(unittest.TestCase):
                 step["output"] = json.dumps(dict(verdict="needs_author"))
         graph = Workflow(roadmap.team(),job["path"],job["mode"],job["steps"])
         self.assertEqual(quality.evaluate(job,graph)["reason"],"author_required")
+
+    def test_repeated_objection_requires_new_browser_evidence(self):
+        (self.root/"integration").mkdir()
+        (self.root/roadmap.NAV_TEST).write_text("assert.ok(true);\n")
+        self.git("add","integration")
+        self.git("commit","-qm","DOM fixture")
+        self.spec = roadmap.plan(self.root)
+        job = self.stopped()
+        job.update(round=3,stop_reason="repeated_objection",tokens_used=278218,elapsed=443,
+                   loop=roadmap.task_config(self.cfg,self.spec["packet"])["loop"],
+                   reviews=[dict(reason="repeated_objection",targets=["qa","developer"],
+                                 issues=["review-feedback"])])
+        for step in job["steps"]:
+            if step["agent"] in ("reviewer","qc"):
+                step["output"] = json.dumps(dict(verdict="revise",repair=dict(
+                    target="developer",issue="locale" if step["agent"]=="reviewer" else "keyboard",
+                    feedback="Browser tests required")))
+        with self.assertRaises(ValueError):
+            develop.repair_checkpoint(self.root,self.cfg,job)
+        (self.root/"tests/e2e").mkdir(parents=True)
+        (self.root/roadmap.BROWSER_CHECKS).write_text('page.keyboard.press("Tab")\n')
+        self.git("add","tests")
+        self.git("commit","-qm","browser tests")
+        spec, child = develop.repair_checkpoint(self.root,self.cfg,job)
+        self.assertEqual(child["round"],4)
+        self.assertEqual(child["tokens_used"],278218)
+        self.assertEqual(child["elapsed"],443)
+        self.assertEqual(child["feedback"]["targets"],["qa","developer"])
+        self.assertEqual(child["feedback"]["issues"],["locale","keyboard"])
+        self.assertEqual([s["agent"] for s in child["steps"]],["planner","architect"])
+        self.assertIn("page.keyboard.press",child["loop"]["context"])
+        self.assertNotIn(roadmap.BROWSER_CHECKS, spec["packet"]["excerpts"])
+
+    def test_different_reviewer_ids_do_not_count_as_same_objection(self):
+        job = self.reviewed()
+        job.update(round=2,reviews=[dict(round=1, gap=2, issues=["first"])])
+        for s in job["steps"]:
+            if s["agent"] == "maintainer":
+                report = json.loads(s["output"])
+                report.update(decision="revise",issues=["review-feedback"],targets=["developer"],feedback="Fix")
+                s["output"] = json.dumps(report)
+            if s["agent"] == "reviewer":
+                s["output"] = json.dumps(dict(verdict="revise",repair=dict(issue="second")))
+        graph = Workflow(roadmap.team(),job["path"],job["mode"],job["steps"])
+        result = quality.evaluate(job,graph)
+        self.assertEqual(result["issues"],["second"])
+        self.assertEqual(result["reason"],"retry")
+        job["reviews"][0]["issues"] = ["second"]
+        self.assertEqual(quality.evaluate(job,graph)["reason"],"repeated_objection")

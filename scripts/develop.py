@@ -74,12 +74,14 @@ def wait(db, job):
 def preflight(packet):
     # Probe the actual isolated environment before starting a billable job.
     with tempfile.TemporaryDirectory() as tmp:
-        cmd, env = sandbox(tmp)
+        cmd, env = sandbox(tmp, browser="browser_checks" in packet)
         probe = "python3 -c 'import sqlite3' && git --version"
         if any(p.startswith("frontend/") for p in packet["excerpts"]):
             probe += " && node --experimental-default-type=module -e 'void 0'"
         if roadmap.NAV_TEST in packet["excerpts"]:
             probe += """ && NODE_PATH=/usr/share/nodejs node -e 'require("jsdom")'"""
+        if "browser_checks" in packet:
+            probe += """ && python3 -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(); b.close(); p.stop()'"""
         test = subprocess.run(cmd+["/bin/sh", "-ec", probe], env=env, timeout=20,
                               stdout=subprocess.DEVNULL)
         require(test.returncode == 0, "Sandbox preflight failed. No model call submitted.",
@@ -145,7 +147,7 @@ def repair_checkpoint(root, cfg, job):
     limit = cfg["loop"]["max_tokens"]
     expected = dict(job["loop"], max_tokens=limit)
     require(job["mode"] == "parallel" and job["status"] == "succeeded"
-            and job.get("stop_reason") in ("token_limit","author_required")
+            and job.get("stop_reason") in ("token_limit","author_required","repeated_objection")
             and not job.get("continued_by") and not job.get("approved")
             and all(job.get(k) == cfg[k] for k in ("project_id","version","path"))
             and job["loop"]["max_tokens"] <= limit
@@ -170,11 +172,25 @@ def repair_checkpoint(root, cfg, job):
                 json.dumps(reports,ensure_ascii=False)[:2400])
     data = dict(limits={"max_tokens":limit})
     budget_stop = job["stop_reason"] == "token_limit"
+    targets = ["developer"]
+    if job["stop_reason"] == "repeated_objection":
+        last = job["reviews"][-1]
+        require(last.get("reason") == "repeated_objection" and "browser_checks" in packet
+                and "browser_checks" not in previous,
+                "New evidence required before retrying a repeated objection.",
+                "같은 이의를 다시 검토하려면 새 근거가 필요합니다.")
+        targets = [k for k in ("qa", "developer") if k in last["targets"]]
+        require("developer" in targets, "Check revision targets.", "수정 담당자를 확인하세요.")
+        feedback = ("Review the newly supplied Playwright assertions in the shared brief. "
+                    "Resolve remaining gaps against existing tests. " + feedback)
     if not budget_stop:
-        data.update(note=feedback, targets=["developer"])
+        data.update(note=feedback, targets=targets)
     checkpoint = quality.continuation(deepcopy(job),data,graph)
     if budget_stop:
-        quality.advance(checkpoint,graph,dict(targets=["developer"],issues=["review-feedback"],feedback=feedback))
+        issues = quality.issue_ids(["review-feedback"],reports)
+        quality.advance(checkpoint,graph,dict(targets=targets,issues=[] if issues == ["review-feedback"] else issues,
+                                              feedback=feedback))
+    checkpoint["feedback"]["issues"] = quality.issue_ids(checkpoint["feedback"]["issues"], reports)
     checkpoint.update(input=json.dumps(packet,ensure_ascii=False),loop=roadmap.task_config(cfg,packet)["loop"])
     return spec, checkpoint
 

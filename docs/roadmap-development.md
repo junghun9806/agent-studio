@@ -72,3 +72,7 @@ Use the original Studio language and deployment. Repair accepts a token stop or 
 If main advanced, the original commit must be an ancestor and both roadmaps and all previously selected source files must be unchanged. The new round uses the current commit and test fixtures. Changes to the original scope require a fresh review. Final Git checks still require an exact match.
 
 The shared brief distinguishes each checkbox from its milestone. For UI work, the editor harness imports a nested team fixture into temporary SQLite. Test interactions in `integration/navigation.test.mjs`. The DOM suite needs jsdom and cannot establish real viewport layout. A reviewer can supply a structured repair for a fixable issue. A human decision still pauses automation.
+
+A repeated objection can be reopened for a developer revision when a new navigation browser test has become available since the previous attempt. Use the latest job ID with `--repair`. The prior usage, elapsed time and round limit still apply. The review uses specific issue IDs when an old job carried a generic feedback label.
+
+The browser probe looks for Playwright in `.venv/browser` at the repository root or its parent, and Chromium in the standard Playwright cache. Only the required packages and Chromium directories are mounted read-only. If missing, run `./scripts/check-browser.sh --install` on the host. The navigation candidate must pass keyboard and language-switch checks in Chromium.

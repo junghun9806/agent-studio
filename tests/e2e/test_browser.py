@@ -111,6 +111,22 @@ class StudioBrowserTests(unittest.TestCase):
         expect(page.locator("html")).to_have_attribute("lang", "en")
         expect(page.locator('[data-node="manager"]')).to_contain_text("검토 책임자")
 
+    if 'id="tree"' in (ROOT / "frontend/index.html").read_text(encoding="utf8"):
+        def test_navigation_keyboard_and_language(self):
+            if __package__:
+                from .navigation_checks import check_navigation
+            else:
+                from navigation_checks import check_navigation
+            page = self.page
+            page.locator("#manage").click()
+            page.locator("#new-item").click()
+            page.locator("#item-id").fill("review-team")
+            page.locator("#item-name").fill("Review team")
+            page.locator('[data-member="search-planner"]').select_option("member")
+            page.locator("#apply-item").click()
+            self.save_new()
+            check_navigation(page, expect)
+
     def test_small_screen_management_and_korean_group_name(self):
         page = self.page
         page.set_viewport_size({"width": 390, "height": 660})

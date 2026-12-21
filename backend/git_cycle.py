@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from .i18n import tr
@@ -26,7 +27,7 @@ def require(condition, en, ko):
         raise ValueError(tr(en, ko))
 
 
-def sandbox(folder):
+def sandbox(folder, *, browser=False):
     bwrap = shutil.which("bwrap")
     require(bwrap, "Install bubblewrap to test candidates.", "후보 검사에 bubblewrap이 필요합니다.")
     cmd = [bwrap, "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
@@ -42,13 +43,32 @@ def sandbox(folder):
         binary = shutil.which(name)
         if binary:
             cmd += ["--ro-bind", str(Path(binary).resolve()), "/tools/" + name]
-    return cmd, {"PATH": "/tools:/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8",
-                 "STUDIO_OPENCLAW_ENABLED": "0", "STUDIO_LANG": "en"}
+    env = {"PATH": "/tools:/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8",
+           "STUDIO_OPENCLAW_ENABLED": "0", "STUDIO_LANG": "en"}
+    if browser:
+        # Expose individual browser dependencies read-only, never the operator's home or profiles.
+        root = Path(__file__).resolve().parents[1]
+        for base in (root, root.parent):
+            site = base / ".venv/browser/lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+            if (site/"playwright").is_dir():
+                for package in ("playwright", "greenlet", "pyee", "typing_extensions.py"):
+                    path = site/package
+                    if path.exists() and not path.is_symlink():
+                        cmd += ["--ro-bind", str(path), "/browser/python/"+package]
+                env["PYTHONPATH"] = "/browser/python"
+                break
+        for path in (Path.home()/".cache/ms-playwright").glob("chromium*"):
+            if path.is_dir() and not path.is_symlink() and re.fullmatch(r"chromium(?:_headless_shell)?-\d+",path.name):
+                cmd += ["--ro-bind",str(path),"/browser/bin/"+path.name]
+        env["PLAYWRIGHT_BROWSERS_PATH"] = "/browser/bin"
+    return cmd, env
 
 
 def run_tests(folder, log):
     """Run the committed suite without the checkout's .git, credentials or network."""
-    cmd, env = sandbox(folder)
+    browser = (folder/"tests/e2e/navigation_checks.py").is_file() and 'id="tree"' in (
+        folder/"frontend/index.html").read_text(encoding="utf8")
+    cmd, env = sandbox(folder, browser=browser)
     cmd += ["/bin/sh", "scripts/test.sh"]
     with log.open("wb") as output:
         test = subprocess.run(cmd, stdout=output, stderr=subprocess.STDOUT, timeout=600,

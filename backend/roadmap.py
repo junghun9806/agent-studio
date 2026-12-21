@@ -12,6 +12,7 @@ from .git_cycle import GitCycle, OID, PRIVATE, require
 from .i18n import tr
 from .quality import read_output
 
+BROWSER_CHECKS = "tests/e2e/navigation_checks.py"
 NAV_TEST = "integration/navigation.test.mjs"
 DOCS = ("docs/ROADMAP.md", "docs/ROADMAP_Ko.md")
 # Ranked candidates, never arbitrary paths supplied by the model.
@@ -144,6 +145,9 @@ def plan(root, task=None, base=None):
         chunks = excerpt(source, line, budget)
         if chunks:
             packet["excerpts"][name] = chunks
+    if NAV_TEST in packet["excerpts"] and BROWSER_CHECKS in tracked:
+        # Trusted browser assertions are visible to reviewers, outside the edit scope.
+        packet["browser_checks"] = git(root, "show", base+":"+BROWSER_CHECKS)
     text = json.dumps(packet, ensure_ascii=False)
     require(len(text) <= 32000 and not PRIVATE.search(text),
             "Oversized input or possible private material. Check the scope.", "입력 크기 또는 민감 정보 후보를 확인하세요.")
@@ -167,6 +171,13 @@ def task_config(cfg, packet):
             "Research/Analysis and Structure both contain evidence-reviewer (Result Analyst). "
             "Structure/Icons contains search-planner (Icon Designer). review-writer is ungrouped. "
             "jsdom tests interactions, not layout. Flag viewport checks separately.")
+    if "browser_checks" in packet:
+        brief["playwright"] = (
+            "tests/e2e/test_browser.py runs the following existing read-only test when index.html "
+            "declares id=\"tree\". It creates review-team with search-planner and saves it. "
+            "frontend/i18n.js saves agent-studio-language and reloads the saved project on #language. "
+            "Review compatibility with these tests. Do not duplicate them in jsdom or claim execution. "
+            "Keep separate stable issue IDs for distinct remaining problems.\n" + packet["browser_checks"])
     return dict(cfg, loop=dict(cfg["loop"], context=context+json.dumps(brief,ensure_ascii=False)))
 
 
@@ -232,6 +243,10 @@ class RoadmapCycle(GitCycle):
         results = log.read_text(errors="replace")
         if any(name.startswith("frontend/") for name in self.digests):
             require("SKIP • JS checks" not in results, "JavaScript tests required.", "JavaScript 검사가 필요합니다.")
+        if NAV_TEST in self.digests and (work/BROWSER_CHECKS).is_file() and 'id="tree"' in (
+                work/"frontend/index.html").read_text(encoding="utf8"):
+            require(re.search(r"(?m)^test_navigation_keyboard_and_language .*\.\.\. ok$", results),
+                    "Browser checks missing. Inspect the test log.", "브라우저 검사 누락. 로그를 확인하세요.")
         if NAV_TEST in self.digests:
             require("DOM + SQLite checks passed" in results, "Editor tests did not run.", "편집기 검사가 실행되지 않았습니다.")
         if "frontend/openclaw.test.mjs" in self.digests:
