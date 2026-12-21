@@ -1,19 +1,21 @@
+import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
 import { openClaw } from './openclaw.js';
 import { agent, bounds, camera, clamp, edgePath, height, nodes, removeNode, route, suggestedPath, width, zoomAt } from './graph.js';
 
 const $ = s => document.querySelector(s);
+setupLanguage(discard);
 const canvas = $('#canvas'), panel = $('aside'), modal = $('dialog'), body = $('#body');
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const projects = '/api/projects';
-const examples = {'task-review':'업무 리뷰','experiment-analysis':'실험 분석','parallel-review':'병렬 검토'};
+const examples = {'task-review':t("Task review"),'experiment-analysis':t("Experiment analysis"),'parallel-review':t("Parallel review")};
 const item = id => agent(d,id) ? d.agents[id] : d.channels[id];
 const label = id => item(id)?.name || id;
-const types = {agents:'에이전트', channels:'채널', groups:'그룹', resources:'리소스'};
-const mode = {read:'읽기 전용',write:'읽기 및 쓰기',none:'접근 불가'};
-const status = {succeeded:'성공',blocked:'차단',failed:'실패'};
-const fields = {name:'이름',role:'역할',input:'입력',output:'예상 출력',model:'모델',account:'계정',recipient:'수신자',x:'X',y:'Y'};
+const types = {agents:t("Agent"), channels:t("Channel"), groups:t("Group"), resources:t("Resource")};
+const mode = {read:t("Read only"),write:t("Read and write"),none:t("No access")};
+const status = {succeeded:t("Succeeded"),blocked:t("Blocked"),failed:t("Failed")};
+const fields = {name:t("Name"),role:t("Role"),input:t("Input"),output:t("Expected output"),model:t("Model"),account:t("Account"),recipient:t("Recipient"),x:'X',y:'Y'};
 let d, baseline, project, selection, view, drag, tab, pending, busy = false, dirty = false;
 let undo = [], redo = [];
 let messageTimer;
@@ -54,6 +56,7 @@ if (location.hash.startsWith('#access=')) {
 async function request(url, payload, method = 'POST') {
   const access = url.startsWith('/api/') && window.sessionStorage.getItem('studioAccess');
   const headers = access ? {Authorization:'Bearer '+access} : {};
+  headers["X-Studio-Language"] = language;
   const res = await fetch(url,payload === undefined ? {headers} : {
     method, headers:{...headers,'Content-Type':'application/json'},
     body:typeof payload === 'string' ? payload : JSON.stringify(payload)
@@ -79,11 +82,11 @@ async function action(fn) {
 function updateStatus() {
   dirty = JSON.stringify(d) !== baseline;
   $('#status').className = dirty ? 'dirty' : '';
-  $('#status').innerHTML = dirty ? '저장 안 됨' : project ? icon('check')+'저장됨 · v'+project.version : '새 설계';
+  $('#status').innerHTML = dirty ? t("Unsaved") : project ? icon('check')+t("Saved · v")+project.version : t("New design");
   $('#undo').disabled = !undo.length;
   $('#redo').disabled = !redo.length;
   $('#project-name').style.width = Math.max(70, Math.min(320, 22 + Array.from(d.name).reduce((n,c) => n+(c.charCodeAt(0)>127 ? 16 : 8.7),0)))+'px';
-  document.title = (dirty ? '* ' : '')+(d.name || '새 설계')+' · Agent Studio';
+  document.title = (dirty ? '* ' : '')+(d.name || t("New design"))+' · Agent Studio';
 }
 function remember() {
   undo.push({design:JSON.stringify(d),selection});
@@ -131,21 +134,21 @@ function openProject(id) {
   });
 }
 function discard() {
-  return !dirty || confirm('저장하지 않은 변경 사항을 버리고 계속할까요?');
+  return !dirty || confirm(t("Discard unsaved changes and continue?"));
 }
 function library() {
   action(async () => {
     const list = (await request(projects)).projects;
-    dialog('프로젝트 열기',`
-      <div class="row"><button class="outline" id="new">${icon('plus')}새 프로젝트</button>
-      <button class="outline" id="import">${icon('upload')}JSON 가져오기</button></div>
-      <h3>예제</h3>
+    dialog(t("Open project"),`
+      <div class="row"><button class="outline" id="new">${icon('plus')}${t("New project")}</button>
+      <button class="outline" id="import">${icon('upload')}${t("Import JSON")}</button></div>
+      <h3>${t("Examples")}</h3>
       ${Object.entries(examples).map(([key,name])=>`<button class="entry" data-example="${key}">${icon('grid')}${name}</button>`).join('')}
-      <h3>저장된 프로젝트</h3>
-      ${list.map(p=>`<button class="entry" data-project="${esc(p.id)}">${icon('folder')}${esc(p.name || '이름 없음')}<small>v${p.version} · ${esc(p.id.slice(0,8))}</small></button>`).join('') || '<p>저장된 프로젝트가 없습니다.</p>'}`);
+      <h3>${t("Saved projects")}</h3>
+      ${list.map(p=>`<button class="entry" data-project="${esc(p.id)}">${icon('folder')}${esc(p.name || t("Untitled"))}<small>v${p.version} · ${esc(p.id.slice(0,8))}</small></button>`).join('') || t("<p>No saved projects.</p>")}`);
     $('#new').onclick = () => {
       if (discard()) {
-        load({name:'새 프로젝트',agents:{},channels:{},connections:[],resources:{},groups:{}});
+        load({name:t("New project"),agents:{},channels:{},connections:[],resources:{},groups:{}});
         $('#project-name').select();
       }
     };
@@ -166,7 +169,7 @@ $('#import-file').onchange = e => {
   action(async () => {
     const p = await request(projects,await file.text());
     load(p.design,p);
-    message('새 프로젝트로 가져왔습니다.');
+    message(t("Imported as a new project."));
   });
 };
 async function save() {
@@ -175,7 +178,7 @@ async function save() {
   setProject(p);
   baseline = JSON.stringify(p.design);
   updateStatus();
-  message('프로젝트를 저장했습니다.');
+  message(t("Project saved."));
 }
 $('#save').onclick = () => action(save);
 function runtimeDialog(model) {
@@ -198,9 +201,9 @@ function download() {
 }
 $('#download').onclick = download;
 function conflict(detail) {
-  dialog('저장 버전이 변경되었습니다',`<p id="conflict">${esc(detail)}</p><p>편집 내용은 유지됩니다. 최신 버전을 열면 현재 변경 내용이 사라집니다.</p>
-    <div class="row"><button class="outline" id="copy">JSON 사본 다운로드</button>
-    <button class="primary" id="reload">최신 버전 열기</button></div>`);
+  dialog(t("Saved version changed"),`<p id="conflict">${esc(detail)}</p><p>${t("Your edits are still here. Opening the latest version discards them.")}</p>
+    <div class="row"><button class="outline" id="copy">${t("Download JSON copy")}</button>
+    <button class="primary" id="reload">${t("Open latest version")}</button></div>`);
   $('#copy').onclick = download;
   $('#reload').onclick = () => openProject(project.id);
 }
@@ -218,7 +221,7 @@ function badge(id) {
 function drawNodes() {
   const entries = Object.entries(nodes(d));
   $('#empty').hidden = !!entries.length;
-  $('#counts').innerHTML = `${icon('bot')}에이전트 ${Object.keys(d.agents).length} <b>·</b> 채널 ${Object.keys(d.channels).length} <b>·</b> 연결 ${d.connections.length}`;
+  $('#counts').innerHTML = `${icon('bot')}${t("Agent")} ${Object.keys(d.agents).length} <b>·</b> ${t("Channel")} ${Object.keys(d.channels).length} <b>·</b> ${t("Link")} ${d.connections.length}`;
   $('#nodes').innerHTML = entries.map(([id,n],i) => `
     <div class="card" data-node="${id}">
       <button class="node" aria-label="${esc(label(id))}" aria-pressed="${selection === id}">
@@ -227,7 +230,7 @@ function drawNodes() {
         <span class="description">${esc((agent(d,id) ? n.role : n.account) || id)}</span>
       </button>
       <span class="port left"></span>
-      <button class="port right" title="연결 추가" aria-label="${esc(label(id))}에서 연결 추가"></button>
+      <button class="port right" title="${t("Add link")}" aria-label="${esc(label(id))}${t(" · Add connection")}"></button>
     </div>`).join('');
   document.querySelectorAll('[data-node]').forEach(element => {
     const id = element.dataset.node;
@@ -408,7 +411,7 @@ function bindField(control, object, key) {
     pending = null;
     if (numeric && !control.validity.valid) {
       control.value = object[key];
-      message('좌표는 0부터 100000 사이의 숫자로 입력하세요.',true);
+      message(t("Enter coordinates between 0 and 100000."),true);
     }
   };
 }
@@ -424,17 +427,17 @@ function field(key) {
 function inspect() {
   const edge = typeof selection === 'number';
   const isAgent = typeof selection === 'string' && agent(d,selection);
-  panel.innerHTML = `<div class="panel-head row"><h2>${edge?'연결':isAgent?'에이전트':selection?'채널':'설계'} 속성</h2>
-    <button id="hide" title="패널 닫기" aria-label="패널 닫기">${icon('x')}</button></div>
+  panel.innerHTML = `<div class="panel-head row"><h2>${edge?t("Link"):isAgent?t("Agent"):selection?t("Channel"):t("Design")} ${t("Properties")}</h2>
+    <button id="hide" title="${t("Close panel")}" aria-label="${t("Close panel")}">${icon('x')}</button></div>
     ${selection !== null ? `<div class="tabs">
-      <button id="edit" aria-selected="${tab === 'edit'}">기본 설정</button>
-      <button id="access" aria-selected="${tab === 'access'}">${isAgent?'권한 및 경로':'경로 분석'}</button>
+      <button id="edit" aria-selected="${tab === 'edit'}">${t("Settings")}</button>
+      <button id="access" aria-selected="${tab === 'access'}">${isAgent?t("Access & paths"):t("Path analysis")}</button>
     </div>` : ''}
     <div class="panel-body"></div>`;
   $('#hide').onclick = () => showPanel(false);
   const box = $('.panel-body');
   if (selection === null) {
-    box.innerHTML = '<p>에이전트나 채널을 추가하고 설정을 편집하세요.</p>';
+    box.innerHTML = t("<p>Add an agent or channel to edit its settings.</p>");
     return;
   }
   $('#edit').onclick = () => { tab='edit'; inspect(); };
@@ -456,9 +459,9 @@ function inspect() {
   }).join('');
   box.insertAdjacentHTML('beforeend',`
     ${keys.map(field).join('')}
-    ${edge ? '' : `<div class="row">${field('x')}${field('y')}</div><h3>연결</h3>${links}`}
-    <button class="outline" id="link">${icon(edge?'edge':'plus')}${edge?'연결 변경':'연결 추가'}</button>
-    <button class="danger" id="delete">${icon('trash')}${edge?'연결':isAgent?'에이전트':'채널'} 삭제</button>`);
+    ${edge ? '' : `<div class="row">${field('x')}${field('y')}</div><h3>${t("Link")}</h3>${links}`}
+    <button class="outline" id="link">${icon(edge?'edge':'plus')}${edge?t("Edit connection"):t("Add link")}</button>
+    <button class="danger" id="delete">${icon('trash')}${edge?t("Link"):isAgent?t("Agent"):t("Channel")} ${t("Delete")}</button>`);
   if (!edge) keys.push('x','y');
   keys.forEach(key => bindField($('#'+key),n,key));
   box.querySelectorAll('[data-link]').forEach(el => el.onclick = () => choose(Number(el.dataset.link)));
@@ -467,7 +470,7 @@ function inspect() {
 }
 
 async function analyze(box,id) {
-  box.insertAdjacentHTML('beforeend','<p>분석 중…</p>');
+  box.insertAdjacentHTML('beforeend',t("<p>Analyzing…</p>"));
   try {
     const report = await request('/api/designs/analyze',d);
     if (!box.isConnected) return;
@@ -478,14 +481,14 @@ async function analyze(box,id) {
           <strong>${esc(d.resources[key].name)}</strong><span>${mode[access.mode]}</span>
           <small>${key} · ${esc(access.source)}</small></div>`).join('');
       const groups = Object.values(d.groups).filter(g=>g.agents.includes(id)).map(g=>esc(g.name));
-      box.insertAdjacentHTML('beforeend',`<h3>소속 그룹</h3><p>${groups.join(', ') || '없음'}</p>
-        <h3>리소스 권한</h3>${permissions || '<p>등록된 리소스가 없습니다.</p>'}
-        <p>설계에 따라 계산한 권한입니다. 실제 파일에는 접근하지 않습니다.</p>`);
+      box.insertAdjacentHTML('beforeend',`<h3>${t("Group membership")}</h3><p>${groups.join(', ') || t("None")}</p>
+        <h3>${t("Resource access")}</h3>${permissions || t("<p>No resources defined.</p>")}
+        <p>${t("Calculated from this design. No files are accessed.")}</p>`);
     }
     const paths = agent(d,id) ? report.agent_reachability[id].map(label)
       : Object.values(report.channel_paths[id]).map(path=>path.map(label).join(' → '));
-    box.insertAdjacentHTML('beforeend',`<h3>${esc(label(id))}에서 도달 가능</h3>
-      ${paths.map(p=>`<p>${esc(p)}</p>`).join('') || '<p>도달 가능한 에이전트가 없습니다.</p>'}`);
+    box.insertAdjacentHTML('beforeend',`<h3>${esc(label(id))}${t(" · Reachable agents")}</h3>
+      ${paths.map(p=>`<p>${esc(p)}</p>`).join('') || t("<p>No reachable agents.</p>")}`);
   } catch (error) {
     if (box.isConnected) box.lastElementChild.textContent = error.message;
   }
@@ -495,7 +498,7 @@ function removeSelected() {
   if (selection === null) return;
   const index = selection;
   const edge = typeof index === 'number';
-  if (!confirm(edge ? '연결을 삭제할까요?' : label(index)+' 및 관련 연결을 삭제할까요?')) return;
+  if (!confirm(edge ? t("Delete this connection?") : label(index)+t(" and its connections will be deleted. Continue?"))) return;
   change(() => {
     if (edge) d.connections.splice(index,1);
     else removeNode(d,index);
@@ -507,22 +510,22 @@ function choices(id, keys=Object.keys(nodes(d))) {
   return keys.map(k=>`<option value="${k}" ${k===id?'selected':''}>${esc(label(k))} (${k})</option>`).join('');
 }
 function endpoints(source,target) {
-  return `<label>출발<select id="source">${choices(source)}</select></label>
-    <label>도착<select id="target">${choices(target)}</select></label>`;
+  return `<label>${t("From")}<select id="source">${choices(source)}</select></label>
+    <label>${t("To")}<select id="target">${choices(target)}</select></label>`;
 }
 function nodeDialog(person) {
-  const name = person?'에이전트':'채널';
-  dialog(name+' 추가',`<form>
+  const name = person?t("Agent"):t("Channel");
+  dialog(person?t("Add agent"):t("Add channel"),`<form>
     <label>ID<input required id="node-id" maxlength="48" placeholder="${person?'operator':'telegram'}" autocomplete="off"></label>
-    <p>영문 소문자 또는 숫자로 시작하고 하이픈${person?'과 밑줄':''}을 사용할 수 있습니다.</p>
-    <label>이름<input id="node-name" placeholder="비워 두면 ID 사용"></label>
-    <button id="create" class="primary">추가</button></form>`);
+    <p>${t("Start with a lowercase letter or digit. Hyphens")}${person?t("and underscores"):''}${t("are allowed.")}</p>
+    <label>${t("Name")}<input id="node-name" placeholder="${t("Leave blank to use ID")}"></label>
+    <button id="create" class="primary">${t("Add")}</button></form>`);
   $('form').onsubmit = e => {
     e.preventDefault();
     const id = $('#node-id').value.trim();
     if (!(person ? /^[a-z0-9][a-z0-9_-]{0,47}$/ : /^[a-z0-9][a-z0-9-]{0,47}$/).test(id))
-      return message('ID 형식을 확인하세요.',true);
-    if (Object.hasOwn(nodes(d),id) || Object.hasOwn(d.groups,id)) return message('이미 사용 중인 ID입니다.',true);
+      return message(t("Check the ID format."),true);
+    if (Object.hasOwn(nodes(d),id) || Object.hasOwn(d.groups,id)) return message(t("ID already in use."),true);
     const all = Object.values(nodes(d));
     const n = {name:$('#node-name').value.trim() || id,x:125,y:170};
     while (all.some(p=>Math.abs(p.x-n.x)<width+24 && Math.abs(p.y-n.y)<height+24)) {
@@ -544,10 +547,10 @@ $('#first').onclick = $('#add-agent').onclick = () => nodeDialog(true);
 $('#add-channel').onclick = () => nodeDialog(false);
 function edgeDialog(source,target,index = -1) {
   const ids = Object.keys(nodes(d));
-  if (ids.length < 2) return message('연결할 노드를 두 개 이상 추가하세요.',true);
+  if (ids.length < 2) return message(t("Add at least two nodes to connect them."),true);
   source ??= ids[0];
   target ??= ids.find(id=>!route(d,source,id)) || ids.find(id=>id!==source);
-  const title = index < 0 ? '연결 추가' : '연결 변경';
+  const title = index < 0 ? t("Add link") : t("Edit connection");
   dialog(title,endpoints(source,target)+`<button class="primary" id="create">${title}</button>`);
   $('#create').onclick = () => {
     source = $('#source').value;
@@ -574,38 +577,38 @@ $('#compare').onclick = () => action(async () => {
   const before = JSON.parse(baseline);
   const diff = await request('/api/designs/compare',{before,after:d});
   const rows = [];
-  if (before.name !== d.name) rows.push('프로젝트 이름 변경');
+  if (before.name !== d.name) rows.push(t("Project renamed"));
   for (const [key,v] of Object.entries(diff.structure)) {
-    v.added.forEach(id=>rows.push(types[key]+' 추가 · '+id));
-    v.removed.forEach(id=>rows.push(types[key]+' 삭제 · '+id));
-    v.modified.forEach(m=>rows.push(m.id+' · '+(fields[m.field] || m.field)+' 변경'));
+    v.added.forEach(id=>rows.push(types[key]+t(" added · ")+id));
+    v.removed.forEach(id=>rows.push(types[key]+t(" removed · ")+id));
+    v.modified.forEach(m=>rows.push(m.id+' · '+(fields[m.field] || m.field)+t(" changed")));
   }
   const original = nodes(before);
   for (const [id,n] of Object.entries(nodes(d))) {
     if (Object.hasOwn(original,id) && (n.x!==original[id].x || n.y!==original[id].y))
-      rows.push(id+' · 위치 변경');
+      rows.push(id+t(" · Position changed"));
   }
-  for (const [key,title] of Object.entries({connections_added:'연결 추가',connections_removed:'연결 삭제',
-    connection_data_changed:'연결 데이터 변경',newly_reachable:'도달 가능',no_longer_reachable:'도달 불가'})) {
+  for (const [key,title] of Object.entries({connections_added:t("Add link"),connections_removed:t("Connection removed"),
+    connection_data_changed:t("Connection data changed"),newly_reachable:t("Reachable"),no_longer_reachable:t("Unreachable")})) {
     diff[key].forEach(e=>rows.push(title+' · '+e.source+' → '+e.target));
   }
   diff.resource_access_changed.forEach(r=>rows.push(r.agent+' · '+r.resource+' · '+mode[r.before.mode]+' → '+mode[r.after.mode]));
-  dialog(project?'저장본과 비교 · v'+project.version:'처음 연 설계와 비교',
-    rows.map(r=>`<p>${esc(r)}</p>`).join('') || '<p>변경된 항목이 없습니다.</p>');
+  dialog(project?t("Compare with saved version · v")+project.version:t("Compare with initial design"),
+    rows.map(r=>`<p>${esc(r)}</p>`).join('') || t("<p>No changes.</p>"));
 });
 
 function runDialog(path=suggestedPath(d), input='') {
-  if (!Object.keys(d.agents).length) return message('에이전트를 먼저 추가하세요.',true);
-  dialog('가상 실행',`<p>지정한 순서로 위임 가능 여부를 확인합니다. 실제 모델이나 채널을 호출하지 않습니다.</p>
-    <h3>실행 경로</h3><div id="path"></div>
-    <button class="outline" id="add-step">${icon('plus')}단계 추가</button>
-    <label>가상 입력<textarea id="run-input" rows="3" placeholder="작업 내용를 입력하세요"></textarea></label>
-    <button id="execute" class="primary">${icon('play')}${dirty || !project?'저장 후 ':''}실행</button>`);
+  if (!Object.keys(d.agents).length) return message(t("Add an agent first."),true);
+  dialog(t("Simulate"),`<p>${t("Check delegation in the selected order. No model calls or messages.")}</p>
+    <h3>${t("Run path")}</h3><div id="path"></div>
+    <button class="outline" id="add-step">${icon('plus')}${t("Add step")}</button>
+    <label>${t("Sample input")}<textarea id="run-input" rows="3" placeholder="${t("Describe the task")}"></textarea></label>
+    <button id="execute" class="primary">${icon('play')}${dirty || !project?t("Save and "):''}${t("Run")}</button>`);
   $('#run-input').value = input;
   function steps() {
     $('#path').innerHTML = path.map((id,i)=>`<div class="row step"><span>${i+1}</span>
-      <select class="run-step" aria-label="${i+1}단계">${choices(id,i?Object.keys(d.agents):undefined)}</select>
-      <button class="remove-step" aria-label="${i+1}단계 삭제" ${path.length===1?'disabled':''}>${icon('x')}</button></div>`).join('');
+      <select class="run-step" aria-label="${i+1}${t(" step")}">${choices(id,i?Object.keys(d.agents):undefined)}</select>
+      <button class="remove-step" aria-label="${i+1}${t(" remove step")}" ${path.length===1?'disabled':''}>${icon('x')}</button></div>`).join('');
     document.querySelectorAll('.run-step').forEach((el,i)=>el.onchange=()=>path[i]=el.value);
     document.querySelectorAll('.remove-step').forEach((el,i)=>el.onclick=()=>{ path.splice(i,1); steps(); });
   }
@@ -622,32 +625,32 @@ function runDialog(path=suggestedPath(d), input='') {
 }
 $('#run').onclick = () => runDialog();
 function result(run) {
-  dialog('가상 실행 결과',`<div id="result" data-status="${run.status}">
+  dialog(t("Simulation result"),`<div id="result" data-status="${run.status}">
     <b>${status[run.status]} · v${run.version}</b>
     <p>${esc(run.path.join(' → '))}</p>
     ${run.error?`<p class="fail">${esc(run.error)}</p>`:''}
-    <h3>가상 입력</h3><pre>${esc(run.input)}</pre>
+    <h3>${t("Sample input")}</h3><pre>${esc(run.input)}</pre>
     ${run.steps.map((s,i)=>`<article><strong>${i+1}. ${esc(s.agent)}</strong>
-      <h4>입력</h4><pre>${esc(s.input)}</pre><h4>결과</h4><pre>${esc(s.output)}</pre></article>`).join('')}
-    <button id="rerun" class="outline">현재 설계에서 다시 실행</button>
+      <h4>${t("Input")}</h4><pre>${esc(s.input)}</pre><h4>${t("Output")}</h4><pre>${esc(s.output)}</pre></article>`).join('')}
+    <button id="rerun" class="outline">${t("Run again on current design")}</button>
     </div>`);
   $('#rerun').onclick = () => {
     const current = nodes(d);
     if (!run.path.every(id=>Object.hasOwn(current,id) && agent(d,id)===agent(run.design,id)))
-      return message('현재 설계에서 실행 경로의 노드가 삭제되었거나 종류가 변경되었습니다.',true);
+      return message(t("A node in this path was removed or changed type."),true);
     runDialog([...run.path],run.input);
   };
 }
 $('#history').onclick = () => action(async () => {
   const runs = project ? (await request(projects+'/'+project.id+'/runs')).runs : [];
-  dialog('가상 실행 기록',runs.map(r=>`<button class="entry" data-run="${esc(r.id)}"><b>${status[r.status]}</b>
-    ${esc(r.path.join(' → '))}<small>v${r.version}</small></button>`).join('') || '<p>이 프로젝트에 실행 기록이 없습니다.</p>');
+  dialog(t("Simulation history"),runs.map(r=>`<button class="entry" data-run="${esc(r.id)}"><b>${status[r.status]}</b>
+    ${esc(r.path.join(' → '))}<small>v${r.version}</small></button>`).join('') || t("<p>No runs for this project.</p>"));
   body.querySelectorAll('[data-run]').forEach(el=>el.onclick=()=>action(async()=>result(await request('/api/runs/'+el.dataset.run))));
 });
-$('#help').onclick = () => dialog('사용 안내',`<h3>캔버스</h3><p>노드를 끌어 이동하거나 속성의 X, Y를 편집하세요. 오른쪽 연결점을 클릭하거나 다른 노드로 끌어 연결합니다. 화살표를 선택하면 연결의 입출력을 편집할 수 있습니다.</p>
-  <p>빈 공간을 끌어 화면을 이동하고 휠로 확대합니다. 미니맵을 클릭하면 해당 위치로 이동합니다.</p>
-  <h3>단축키</h3><p>V 선택 · H 이동 · F 화면에 맞추기 · Delete 삭제</p><p>Ctrl + S 저장 · Ctrl + Z 실행 취소 · Ctrl + Shift + Z 다시 실행</p>
-  <h3>프로젝트</h3><p>프로젝트 메뉴에서 JSON을 가져오면 새 저장본이 만들어집니다. 상단 다운로드 버튼으로 현재 편집본을 받으세요.</p>`);
+$('#help').onclick = () => dialog(t("Guide"),`<h3>${t("Canvas")}</h3><p>${t("Drag a node or edit its X and Y coordinates. Click its right port or drag it to another node to connect them. Select an arrow to edit its input and output.")}</p>
+  <p>${t("Drag empty space to pan. Scroll to zoom. Click the minimap to jump to a location.")}</p>
+  <h3>${t("Shortcuts")}</h3><p>${t("V Select · H Pan · F Fit · Delete Remove")}</p><p>${t("Ctrl + S Save · Ctrl + Z Undo · Ctrl + Shift + Z Redo")}</p>
+  <h3>${t("Projects")}</h3><p>${t("Import JSON from Projects to create a new copy. Use the download button to export your current edits.")}</p>`);
 document.onkeydown = e => {
   if (modal.open || busy || !d || e.isComposing || drag) return;
   const key = e.key.toLowerCase();
@@ -665,18 +668,18 @@ action(async () => {
   let loadError;
   if (id) {
     try {
-      if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('프로젝트 주소가 올바르지 않습니다.');
+      if (!/^[0-9a-f]{32}$/.test(id)) throw new Error(t("Invalid project URL."));
       const p = await request(projects+'/'+encodeURIComponent(id));
       load(p.design,p);
       return;
     } catch (e) { loadError = e.message; }
   }
   load(await request('/examples/task-review.json'));
-  if (loadError) message(loadError+' 업무 리뷰 예제를 열었습니다.',true);
+  if (loadError) message(loadError+t(" Opened the task review example."),true);
 });
 
 
 $('#manage').onclick = () => manageDesign({
   d, selection, esc, dialog, action, request, mode,
-  apply(next) { change(() => { d = next; }); close(); message('변경을 적용했습니다. 프로젝트를 저장하세요.'); }
+  apply(next) { change(() => { d = next; }); close(); message(t("Changes applied. Save the project.")); }
 });

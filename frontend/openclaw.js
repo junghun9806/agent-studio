@@ -1,16 +1,17 @@
+import { t } from './i18n.js';
 import { options as loopOptions, bindPolicy, reviewActions, reasonLabel } from './loop.js';
 import { icon } from './icons.js';
 import { agent, suggestedPath } from './graph.js';
 
-const modes = {sequential:'순차 실행', parallel:'병렬 실행', delegate:'선택 위임'};
-const states = {running:'실행 중', stopping:'중지 중', stopped:'중지됨', succeeded:'성공', failed:'실패'};
+const modes = {sequential:t("Sequential"), parallel:t("Parallel"), delegate:t("Selective delegation")};
+const states = {running:t("Running"), stopping:t("Stopping"), stopped:t("Stopped"), succeeded:t("Succeeded"), failed:t("Failed")};
 function jobState(job) {
   if (job.status!=='succeeded') return states[job.status];
-  return ({approved:'승인 완료',author_review:'승인 대기',needs_author:'판단 대기'})[job.outcome] || states[job.status];
+  return ({approved:t("Approved"),author_review:t("Awaiting approval"),needs_author:t("Decision needed")})[job.outcome] || states[job.status];
 }
-const tabs = {setup:'설정 및 배포', run:'실제 실행', jobs:'작업 기록'};
-const controls = {start:'시작', stop:'중지', restart:'재시작'};
-const tokens = {input:'입력',output:'출력',total:'합계',cacheRead:'캐시 읽기',cacheWrite:'캐시 쓰기'};
+const tabs = {setup:t("Setup & deployment"), run:t("Live run"), jobs:t("Jobs")};
+const controls = {start:t("Start"), stop:t("Stop"), restart:t("Restart")};
+const tokens = {input:t("Input"),output:t("Output"),total:t("Total"),cacheRead:t("Cache read"),cacheWrite:t("Cache write")};
 
 export function openClaw({d, project, dirty, model, request, dialog, esc, discard, load, choices, assignModel, saveProject}) {
   if (!d) return;
@@ -54,7 +55,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
         const result = await fetchUpdate();
         if (visible() && key === generation) apply(result);
       } catch (error) {
-        if (visible() && key === generation) report(error.message+' · 탭을 다시 눌러 새로고침하세요.', true);
+        if (visible() && key === generation) report(error.message+t(" · Click the tab again to refresh."), true);
       }
     },ms);
   }
@@ -85,8 +86,8 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     root.parentElement.scrollTop = 0;
     content.replaceChildren();
     delete content.dataset.status;
-    if (key === 'jobs') return perform('기록을 불러오는 중…', () => api('jobs'), history);
-    perform('상태를 확인하는 중…', () => api('status'), data => {
+    if (key === 'jobs') return perform(t("Loading jobs…"), () => api('jobs'), history);
+    perform(t("Checking status…"), () => api('status'), data => {
       status = data;
       if (key === 'setup') setup();
       else run();
@@ -97,53 +98,53 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
   function setup() {
     model ??= status.model || '';
     content.innerHTML = `
-      <div class="row"><strong>연결 상태</strong><button id="oc-refresh">새로고침</button></div>
+      <div class="row"><strong>${t("Connection status")}</strong><button id="oc-refresh">${t("Refresh")}</button></div>
       <div id="oc-health"></div>
       <div id="oc-help"></div>
       <div class="row oc-controls">${Object.entries(controls).map(([key,name]) =>
         `<button class="outline" data-gateway="${key}">${name}</button>`).join('')}</div>
-      <details><summary>Gateway 로그</summary><pre class="oc-log" id="oc-logs"></pre></details>
-      <h3>배포할 프로젝트</h3>
-      <div class="row"><strong>${esc(d.name)} · ${saved?'v'+esc(project.version):'저장 필요'}</strong>
-        ${saved?'':'<button class="outline" id="oc-save">프로젝트 저장</button>'}</div>
+      <details><summary>${t("Gateway logs")}</summary><pre class="oc-log" id="oc-logs"></pre></details>
+      <h3>${t("Project to deploy")}</h3>
+      <div class="row"><strong>${esc(d.name)} · ${saved?'v'+esc(project.version):t("Save required")}</strong>
+        ${saved?'':t("<button class=\"outline\" id=\"oc-save\">Save project</button>")}</div>
       <p id="oc-deployed"></p><div id="oc-installed"></div>
       <div id="oc-warnings" class="fail"></div>
-      <label>기본 모델<input id="oc-model" placeholder="provider/model" autocomplete="off"></label>
-      <div class="row oc-options"><button id="oc-models">모델 조회</button><button id="oc-skills">스킬 조회</button>
-        <button class="primary" id="oc-deploy">${icon('upload')}배포</button></div>
+      <label>${t("Default model")}<input id="oc-model" placeholder="provider/model" autocomplete="off"></label>
+      <div class="row oc-options"><button id="oc-models">${t("List models")}</button><button id="oc-skills">${t("List skills")}</button>
+        <button class="primary" id="oc-deploy">${icon('upload')}${t("Deploy")}</button></div>
       <div id="oc-catalog"></div>
-      <details><summary>OpenClaw 설정 가져오기</summary>
-        <p>서버의 <code>STUDIO_OPENCLAW_IMPORT</code>에 지정한 JSON 파일의 절대 경로를 사용합니다. 경로가 없으면 현재 배포에서 새 초안을 만듭니다.</p>
-        <button id="oc-import" class="outline">${icon('download')}초안으로 가져오기</button>
+      <details><summary>${t("Import OpenClaw settings")}</summary>
+        <p>${t("Use")} <code>STUDIO_OPENCLAW_IMPORT</code>${t("on the server to specify an absolute JSON path. Leave it unset to draft from the current deployment.")}</p>
+        <button id="oc-import" class="outline">${icon('download')}${t("Import as draft")}</button>
       </details>`;
     $('#oc-refresh').onclick = () => page('setup');
     if (!saved) $('#oc-save').onclick = () => saveProject(model);
     $('#oc-model').value = model;
     $('#oc-model').oninput = e => { model = e.target.value; updateDeploy(); };
     $('#oc-import').onclick = () => {
-      if (discard()) perform('설정을 가져오는 중…', () => api('import',{}), design => load(design));
+      if (discard()) perform(t("Importing settings…"), () => api('import',{}), design => load(design));
     };
     for (const key of ['models','skills']) {
-      $('#oc-'+key).onclick = () => perform('목록을 불러오는 중…', () => api(key), data => {
+      $('#oc-'+key).onclick = () => perform(t("Loading list…"), () => api(key), data => {
         if (key === 'models') showModels(data.models);
-        else $('#oc-catalog').innerHTML = `<h4>스킬 · ${data.skills.length}</h4>` +
-          (data.skills.map(name => `<p>${esc(name)}</p>`).join('') || '<p>조회된 항목이 없습니다.</p>');
+        else $('#oc-catalog').innerHTML = `<h4>${t("Skills ·")} ${data.skills.length}</h4>` +
+          (data.skills.map(name => `<p>${esc(name)}</p>`).join('') || t("<p>No entries found.</p>"));
         monitor();
       });
     }
     $('#oc-deploy').onclick = () => {
-      if (!confirm(`${d.name} v${project.version}을(를) ${model.trim()} 모델로 배포할까요? 기존 배포가 있으면 교체합니다.`)) return;
-      perform('설정을 검증하고 배포하는 중…', () => api('deploy',{...revision,model:model.trim()}), data => {
+      if (!confirm(`${d.name} v${project.version}${t("using")} ${model.trim()} ${t("as the model? This replaces any existing deployment.")}`)) return;
+      perform(t("Validating and deploying…"), () => api('deploy',{...revision,model:model.trim()}), data => {
         status = data;
         model = status.model || model.trim();
         setup();
-        report('배포했습니다. Gateway를 시작한 후 실제 실행 탭을 여세요.');
+        report(t("Deployed. Start the Gateway and open Live run."));
       });
     };
     root.querySelectorAll('[data-gateway]').forEach(b => b.onclick = () => {
       const action = b.dataset.gateway;
-      if (action !== 'start' && !confirm(`현재 배포의 Gateway를 ${controls[action]}할까요?`)) return;
-      perform('Gateway '+controls[action]+' 중…', () => api('gateway',{action}), updateHealth);
+      if (action !== 'start' && !confirm(`${t("Gateway action for this deployment")} ${controls[action]}${t("?")}`)) return;
+      perform('Gateway '+controls[action]+t(" in progress…"), () => api('gateway',{action}), updateHealth);
     });
     updateHealth(status);
   }
@@ -151,18 +152,18 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     const provider = name => name.split('/')[0];
     const providers = [...new Set(list.map(provider))].sort();
     $('#oc-catalog').innerHTML = `
-      <label>적용 대상<select id="oc-target"><option value="">배포 기본 모델</option>${choices('',agents)}</select></label>
+      <label>${t("Apply to")}<select id="oc-target"><option value="">${t("Deployment default")}</option>${choices('',agents)}</select></label>
       <p id="oc-assignment"></p>
-      <button id="oc-inherit" class="outline" hidden>기본 모델 사용</button>
-      <label>공급자<select id="oc-provider"><option value="">전체</option>
+      <button id="oc-inherit" class="outline" hidden>${t("Use default model")}</button>
+      <label>${t("Provider")}<select id="oc-provider"><option value="">${t("All")}</option>
         ${providers.map(p => `<option>${esc(p)}</option>`).join('')}</select></label>
       <div id="oc-model-list"></div>`;
     const target = $('#oc-target');
     target.onchange = () => {
       $('#oc-inherit').hidden = !target.value;
       $('#oc-assignment').textContent = target.value ?
-        '현재 모델 · '+(d.agents[target.value].model || '기본 모델')+' · 변경 후 설계를 저장하고 다시 배포하세요.' :
-        '개별 모델이 지정되지 않은 에이전트에 적용합니다.';
+        t("Current model · ")+(d.agents[target.value].model || t("Default model"))+t(" · Save the design and redeploy after changes.") :
+        t("Applies to agents without a model override.");
     };
     target.onchange();
     $('#oc-inherit').onclick = () => assignModel(target.value,'',model);
@@ -170,7 +171,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     filter.onchange = () => {
       $('#oc-model-list').innerHTML = list.map((name,i) =>
         !filter.value || filter.value === provider(name) ? `<button class="entry" data-model="${i}">${esc(name)}</button>` : ''
-      ).join('') || '<p>조회된 항목이 없습니다.</p>';
+      ).join('') || t("<p>No entries found.</p>");
       root.querySelectorAll('[data-model]').forEach(b => b.onclick = () => {
         const value = list[b.dataset.model];
         if (target.value) return assignModel(target.value,value,model);
@@ -190,40 +191,40 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
   function updateHealth(data) {
     status = data;
     const {enabled,installed,version,authenticated,gateway:g,deployment:dep,logs} = data;
-    const health = g.healthy ? '정상' : g.running ? '연결 대기' : '중지됨';
+    const health = g.healthy ? t("Healthy") : g.running ? t("Waiting for connection") : t("Stopped");
     $('#oc-health').innerHTML = `
-      <div>CLI<strong>${installed ? esc(version || '설치됨') : '미설치'}</strong></div>
-      <div>${dep?.auth_scope === 'user' ? '사용자 ChatGPT 인증' : '모델 인증'}<strong>${authenticated == null?'미확인':authenticated?'설정 감지':'필요'}</strong></div>
+      <div>CLI<strong>${installed ? esc(version || t("Installed")) : t("Not installed")}</strong></div>
+      <div>${dep?.auth_scope === 'user' ? t("User ChatGPT sign-in") : t("Model authentication")}<strong>${authenticated == null?t("Unknown"):authenticated?t("Detected"):t("Required")}</strong></div>
       <div>Gateway${g.port?' · '+esc(g.port):''}<strong>${health}</strong></div>`;
     const tips = [];
-    if (!installed) tips.push('서버 터미널에서 <code>scripts/install-openclaw.sh</code>를 실행하세요.');
-    if (!enabled) tips.push('실제 실행이 꺼져 있습니다. <code>STUDIO_OPENCLAW_ENABLED=1 python3 studio.py serve</code>로 서버를 시작하세요.');
+    if (!installed) tips.push(t("Run <code>scripts/install-openclaw.sh</code> in the server terminal."));
+    if (!enabled) tips.push(t("Live runs are disabled. Start the server with <code>STUDIO_OPENCLAW_ENABLED=1 python3 studio.py serve</code>."));
     if (dep?.auth_method === 'siwc' && authenticated !== true) {
-      tips.push('사용자 계정으로 한 번 로그인하면 다른 에이전트와 재배포에도 적용됩니다. 서버 터미널에서 <code>./scripts/openclaw-operator.sh login-chatgpt</code>를 실행하세요.');
+      tips.push(t("Sign in once per user across agents and deployments. Run <code>./scripts/openclaw-operator.sh login-chatgpt</code> in the server terminal."));
     } else if (authenticated !== true && dep) {
       const provider = data.model.split('/')[0];
       const method = provider === 'openai' ? ' --method siwc' : '';
-      tips.push('배포한 에이전트의 인증을 서버 터미널에서 진행하세요. <code>scripts/openclaw-operator.sh models auth login --provider '+esc(provider)+method+' --agent '+esc(dep.agents[0])+'</code>');
+      tips.push(t("Authenticate the deployed agent in the server terminal. <code>scripts/openclaw-operator.sh models auth login --provider ")+esc(provider)+method+' --agent '+esc(dep.agents[0])+'</code>');
     }
-    if (authenticated !== true) tips.push('이 화면에 API 키를 입력하지 마세요.');
+    if (authenticated !== true) tips.push(t("Never enter API keys here."));
     $('#oc-help').innerHTML = tips.map(text => `<p>${text}</p>`).join('');
     $('[data-gateway=start]').disabled = !(ready() && dep && !g.running);
     $('[data-gateway=stop]').disabled = !enabled || !g.running;
     $('[data-gateway=restart]').disabled = !(ready() && g.running);
     $('#oc-deployed').textContent = dep ?
-      `현재 배포 · ${dep.project_id===project?.id?'이 프로젝트':dep.project_id.slice(0,8)} v${dep.version} · ${data.model} · 에이전트 ${dep.agents.length}개` :
-      '아직 배포된 프로젝트가 없습니다.';
-    if (dep) $('#oc-deployed').textContent += dep.sandbox ? ' · Docker 샌드박스 설정됨' : ' · 샌드박스 미설정';
+      `${t("Active deployment ·")} ${dep.project_id===project?.id?t("This project"):dep.project_id.slice(0,8)} v${dep.version} · ${data.model} ${t("· Agents")} ${dep.agents.length}${t("")}` :
+      t("No project deployed yet.");
+    if (dep) $('#oc-deployed').textContent += dep.sandbox ? t(" · Docker sandbox configured") : t(" · No sandbox configured");
     const skills = Object.entries(dep?.installed_skills || {}).filter(([,ids]) => ids.length);
     $('#oc-installed').innerHTML = dep?.installed_skills ?
-      '<strong>승인 후 설치된 스킬</strong>' + (skills.map(([id,ids]) =>
-        `<p>${esc(id)} · ${esc(ids.join(', '))}</p>`).join('') || ' · 없음') : '';
+      t("<strong>Approved skills installed</strong>") + (skills.map(([id,ids]) =>
+        `<p>${esc(id)} · ${esc(ids.join(', '))}</p>`).join('') || t(" · None")) : '';
     $('#oc-warnings').textContent = (dep?.warnings || []).join(' ');
     if (dep && (dep.inbound || dep.outbound)) {
-      $('#oc-deployed').textContent += ` · 채널 수신 경로 ${dep.inbound || 0}개 · 발신 승인 ${dep.approved_outbound || 0}/${dep.outbound || 0}개 (자동 발송 안 함)`;
+      $('#oc-deployed').textContent += ` ${t("· Inbound routes")} ${dep.inbound || 0}${t(" · Outbound approvals")} ${dep.approved_outbound || 0}/${dep.outbound || 0}${t(" (no automatic delivery)")}`;
     }
-    if (g.running) $('#oc-deployed').textContent += ' 다시 배포하려면 작업과 Gateway를 중지하세요.';
-    if (!agents.length) $('#oc-deployed').textContent += ' 에이전트를 추가하세요.';
+    if (g.running) $('#oc-deployed').textContent += t(" Stop jobs and the Gateway before redeploying.");
+    if (!agents.length) $('#oc-deployed').textContent += t(" Add an agent.");
     showLogs(logs);
     updateDeploy();
     monitor();
@@ -231,20 +232,20 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
   function showLogs(lines) {
     const log = $('#oc-logs');
     const atEnd = log.scrollHeight - log.scrollTop <= log.clientHeight + 8;
-    const text = lines.join('\n') || '로그가 없습니다.';
+    const text = lines.join('\n') || t("No logs.");
     if (text !== log.textContent) log.textContent = text;
     if (atEnd) log.scrollTop = log.scrollHeight;
   }
 
-  function confirmCall(ids, action = '실제로', mode = 'sequential', loop) {
-    if (loop) action += ` 최대 ${loop.max_rounds}회 검토로 (최대 ${loop.max_seconds}초 · 보고된 ${loop.max_tokens}토큰 기준)`;
+  function confirmCall(ids, action = t("Start a live run"), mode = 'sequential', loop) {
+    if (loop) action += ` ${t("for up to")} ${loop.max_rounds}${t("rounds (up to")} ${loop.max_seconds}${t("seconds ·")} ${loop.max_tokens}${t("reported tokens)")}`;
     const calls = ids.map(id => id+' · '+(d.agents[id].model || status.model));
-    return confirm(`${d.name} v${project.version} · ${modes[mode]}\n${calls.join('\n')}\n\n입력과 단계별 응답이 모델 제공자에게 전송되며 비용이 발생할 수 있습니다. ${action} 실행할까요?`);
+    return confirm(`${d.name} v${project.version} · ${modes[mode]}\n${calls.join('\n')}${t("\n\nInputs and step responses are sent to the model provider and may incur charges.")} ${action} ${t("Proceed?")}`);
   }
   function run() {
     if (!saved || !path.length) {
-      const reason = !saved ? '현재 설계를 먼저 저장하세요.' : '에이전트를 먼저 추가하세요.';
-      content.innerHTML = `<p>${reason}</p><button class="outline">설정 및 배포 열기</button>`;
+      const reason = !saved ? t("Save your design first.") : t("Add an agent first.");
+      content.innerHTML = `<p>${reason}</p><button class="outline">${t("Open setup")}</button>`;
       content.querySelector('button').onclick = () => page('setup');
       return;
     }
@@ -252,43 +253,43 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     const first = roots.includes(path[0]) ? path[0] : roots[0] || path[0];
     content.innerHTML = `
       <h3>${esc(d.name)} · v${esc(project.version)} · ${esc(status.model)}</h3>
-      ${canRun()?'':'<p>검토 설정과 미리보기만 사용할 수 있습니다. 실제 실행은 배포 및 Gateway 연결이 필요합니다.</p>'}
-      <label>실행 방식<select id="oc-mode">${Object.entries(modes).map(([key,title]) =>
+      ${canRun()?'':t("<p>Review settings and previews are available. Live runs require a deployment and Gateway connection.</p>")}
+      <label>${t("Execution mode")}<select id="oc-mode">${Object.entries(modes).map(([key,title]) =>
         `<option value="${key}">${title}</option>`).join('')}</select></label>
       <p id="oc-guide"></p>
       <div id="oc-graph" hidden>
-        <label>시작 에이전트<select id="oc-start">${choices(first,agents)}</select></label>
-        <p>실행할 분기를 선택하세요. 합류 지점에서는 앞선 결과를 모아 한 번 실행합니다.</p>
+        <label>${t("Starting agent")}<select id="oc-start">${choices(first,agents)}</select></label>
+        <p>${t("Select branches. A join collects incoming results and runs once.")}</p>
         <div id="oc-branches"></div>
         <p id="oc-validation" class="fail" role="status"></p>
       </div>
       <div id="oc-loop-options" hidden>
-        <label class="oc-check"><input type="checkbox" id="oc-loop">품질 기준에 따라 반복 검토</label>
+        <label class="oc-check"><input type="checkbox" id="oc-loop">${t("Repeat review until criteria are met")}</label>
         <div id="oc-bounds" hidden>
-          <p>마지막 평가자가 한 명이어야 합니다. 기준 미달 시 지정된 수정 담당자와 그 이후 단계만 다시 실행합니다. 이미 요청한 호출은 토큰 한도를 넘을 수 있습니다.</p>
+          <p>${t("Choose one final judge. Only revision targets and their downstream steps rerun. Calls in flight may exceed the token limit.")}</p>
           <div class="row">
-            <label>최대 회차<input id="oc-rounds" type="number" min="1" max="50" value="5"></label>
-            <label>제한 시간(분)<input id="oc-minutes" type="number" min="1" max="1440" value="120"></label>
-            <label>보고 토큰 한도<input id="oc-tokens" type="number" min="1" max="10000000" value="1000000"></label>
+            <label>${t("Max rounds")}<input id="oc-rounds" type="number" min="1" max="50" value="5"></label>
+            <label>${t("Time limit (minutes)")}<input id="oc-minutes" type="number" min="1" max="1440" value="120"></label>
+            <label>${t("Reported token limit")}<input id="oc-tokens" type="number" min="1" max="10000000" value="1000000"></label>
           </div>
-          <label>항목별 최저 점수 (1–100)<input id="oc-thresholds" value="quality=90"></label>
-          <small>여러 항목은 쉼표로 구분합니다. 예시 accuracy=95, clarity=85</small>
+          <label>${t("Minimum scores (1–100)")}<input id="oc-thresholds" value="quality=90"></label>
+          <small>${t("Separate metrics with commas. Example accuracy=95, clarity=85")}</small>
           ${loopOptions}
         </div>
       </div>
       <div id="oc-path"></div>
-      <button class="outline" id="oc-add">${icon('plus')}단계 추가</button>
-      <label>실제 입력<textarea id="oc-input" rows="4" maxlength="32000" placeholder="작업 내용를 입력하세요"></textarea></label>
+      <button class="outline" id="oc-add">${icon('plus')}${t("Add step")}</button>
+      <label>${t("Live input")}<textarea id="oc-input" rows="4" maxlength="32000" placeholder="${t("Describe the task")}"></textarea></label>
       <label class="oc-check"><input type="checkbox" id="oc-stream" ${disabled(status.deployment?.streaming)}>
-        실시간 응답 보기${status.deployment?.streaming ? '' : ' · 사용하려면 다시 배포하세요'}</label>
-      <p>채널에 자동 발송하지 않습니다. 모델 제공자에게 데이터가 전송되며 비용이 발생할 수 있습니다. 입력과 응답은 작업 기록에 저장됩니다.</p>
-      <button class="primary" id="oc-execute" ${disabled(input.trim())}>${icon('play')}실제 실행</button>`;
+        ${t("Stream responses")}${status.deployment?.streaming ? '' : t(" · Redeploy to enable")}</label>
+      <p>${t("No automatic channel delivery. Data is sent to the model provider and may incur charges. Jobs retain inputs and responses.")}</p>
+      <button class="primary" id="oc-execute" ${disabled(input.trim())}>${icon('play')}${t("Live run")}</button>`;
     const next = prefix => prefix.length ? d.connections.filter(e => e.source === prefix.at(-1) &&
       agent(d,e.target) && !prefix.includes(e.target)).map(e => e.target) : agents;
     function steps() {
       $('#oc-path').innerHTML = path.map((id,i) => `<div class="row step"><span>${i+1}</span>
-        <select aria-label="${i+1}단계">${choices(id,next(path.slice(0,i)))}</select>
-        <button aria-label="${i+1}단계부터 삭제" ${disabled(i)}>${icon('x')}</button></div>`).join('');
+        <select aria-label="${i+1}${t(" step")}">${choices(id,next(path.slice(0,i)))}</select>
+        <button aria-label="${i+1}${t("Remove from step")}" ${disabled(i)}>${icon('x')}</button></div>`).join('');
       root.querySelectorAll('.step').forEach((el,i) => {
         el.querySelector('select').onchange = e => { path.splice(i,path.length,e.target.value); steps(); };
         el.querySelector('button').onclick = () => { path.splice(i); steps(); };
@@ -309,9 +310,9 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       $('#oc-path').hidden = $('#oc-add').hidden = !sequential;
       $('#oc-graph').hidden = sequential;
       $('#oc-guide').textContent = {
-        sequential:'선택한 에이전트의 응답이 다음 단계의 입력이 됩니다.',
-        parallel:'연결된 분기를 모두 실행합니다. 독립적인 작업은 동시에 진행합니다.',
-        delegate:'각 에이전트가 응답에 따라 다음 대상을 선택합니다. 대상을 선택하지 않으면 해당 분기가 종료됩니다.'
+        sequential:t("Each response becomes the next step’s input."),
+        parallel:t("Run all connected branches. Independent tasks can run concurrently."),
+        delegate:t("Agents select recipients based on results. Selecting none ends the branch.")
       }[mode.value];
       $('#oc-validation').textContent = '';
       selected = path;
@@ -332,18 +333,18 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
           return `<label class="oc-check"><input type="checkbox" value="${esc(id)}"
             ${selected.includes(id)?'checked':''} ${disabled(id!==start.value)}>
             ${esc(id)} · ${esc(d.agents[id].model || status.model)}
-            <small>${parents.length?'← '+esc(parents.join(', ')):'시작'}</small></label>`;
+            <small>${parents.length?'← '+esc(parents.join(', ')):t("Start")}</small></label>`;
         }).join('');
         const remaining = new Set(selected);
         while (remaining.size) {
           const source = [...remaining].find(id => !edges.some(e => e.target===id && remaining.has(e.source)));
           if (!source) {
-            $('#oc-validation').textContent = '순환 연결이 있습니다. 분기를 해제하거나 설계를 수정하세요.';
+            $('#oc-validation').textContent = t("Cycle detected. Deselect a branch or edit the design.");
             break;
           }
           remaining.delete(source);
         }
-        if (selected.length > 32) $('#oc-validation').textContent = '최대 32개까지 선택하세요.';
+        if (selected.length > 32) $('#oc-validation').textContent = t("Select up to 32 agents.");
       }
       validate();
     }
@@ -360,12 +361,12 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     $('#oc-input').oninput = e => { input = e.target.value; validate(); };
     const collectPolicy=bindPolicy({$,request,revision,selection:()=>selected,perform,report,api,
       restore:ids=>{
-        if (!ids.every(id=>agents.includes(id))) throw Error('설계에서 삭제된 담당자가 있습니다.');
+        if (!ids.every(id=>agents.includes(id))) throw Error(t("One or more assigned agents were removed from the design."));
         start.value=ids[0];
         excluded.clear();
         agents.filter(a=>!ids.includes(a)).forEach(a=>excluded.add(a));
         branches();
-        if (ids.length!==selected.length || ids.some(a=>!selected.includes(a))) throw Error('저장한 연결을 확인하세요.');
+        if (ids.length!==selected.length || ids.some(a=>!selected.includes(a))) throw Error(t("Check saved connections."));
       }});
     $('#oc-execute').onclick = () => {
       const data = {...revision,path:selected,input,mode:mode.value,stream:$('#oc-stream').checked};
@@ -373,34 +374,34 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
         try { data.loop=collectPolicy(); }
         catch (error) { report(error.message,true); return; }
       }
-      if (confirmCall(selected,'실제로',data.mode,data.loop)) perform('작업을 시작하는 중…', () => api('run',data), showJob);
+      if (confirmCall(selected,t("Start a live run"),data.mode,data.loop)) perform(t("Starting job…"), () => api('run',data), showJob);
     };
   }
   function route(job) {
     const mode = job.mode || 'sequential';
-    return esc(modes[mode]+' · '+job.path.join(mode==='sequential'?' → ':', ')+(job.stream?' · 실시간':''));
+    return esc(modes[mode]+' · '+job.path.join(mode==='sequential'?' → ':', ')+(job.stream?t(" · Live"):''));
   }
   function history({jobs}) {
-    content.innerHTML = `<h3>전체 프로젝트 · 최근 ${jobs.length}건</h3>` + (jobs.map(job =>
+    content.innerHTML = `<h3>${t("All projects · Last")} ${jobs.length}${t(" jobs")}</h3>` + (jobs.map(job =>
       `<button class="entry" data-job="${esc(job.id)}" data-status="${esc(job.status)}">
         <b>${esc(jobState(job))}</b>${route(job)}
-        <small>${job.project_id===project?.id?'현재 프로젝트':esc(job.project_id.slice(0,8))} · v${esc(job.version)}<br>${esc(job.id.slice(0,8))}</small>
-      </button>`).join('') || '<p>실제 실행 기록이 없습니다.</p>');
+        <small>${job.project_id===project?.id?t("Current project"):esc(job.project_id.slice(0,8))} · v${esc(job.version)}<br>${esc(job.id.slice(0,8))}</small>
+      </button>`).join('') || t("<p>No live jobs yet.</p>"));
     root.querySelectorAll('[data-job]').forEach(b => b.onclick = () =>
-      perform('작업을 불러오는 중…', () => api('jobs/'+encodeURIComponent(b.dataset.job)), showJob));
+      perform(t("Loading job…"), () => api('jobs/'+encodeURIComponent(b.dataset.job)), showJob));
   }
   function showJob(job) {
     root.parentElement.scrollTop = 0;
     content.innerHTML = `
-      <div class="row"><button id="oc-back">‹ 작업 목록</button><b role="status" id="oc-state"></b>
-        <button class="primary" id="oc-resume" hidden>이어서 실행</button>
+      <div class="row"><button id="oc-back">${t("‹ Jobs")}</button><b role="status" id="oc-state"></b>
+        <button class="primary" id="oc-resume" hidden>${t("Resume")}</button>
         <button class="outline" id="oc-control"></button></div>
-      <small>작업 ${esc(job.id)} · v${esc(job.version)}</small>
-      ${job.resumed_from ? `<p>이전 작업 ${esc(job.resumed_from)}에서 이어서 실행</p>` : ''}
+      <small>${t("Job")} ${esc(job.id)} · v${esc(job.version)}</small>
+      ${job.resumed_from ? `<p>${t("Previous job")} ${esc(job.resumed_from)}${t(" · Continued")}</p>` : ''}
       <p>${route(job)}</p>
       <div id="oc-error" class="fail"></div>
-      <pre class="oc-log" id="oc-logs" aria-label="작업 로그"></pre>
-      <details><summary>실제 입력</summary><pre>${esc(job.input)}</pre></details>
+      <pre class="oc-log" id="oc-logs" aria-label="${t("Job log")}"></pre>
+      <details><summary>${t("Live input")}</summary><pre>${esc(job.input)}</pre></details>
       <div id="oc-review"></div><div id="oc-action"></div><div id="oc-progress"></div><div id="oc-partial"></div><div id="oc-results"></div>`;
     $('#oc-back').onclick = () => page('jobs');
     updateJob(job);
@@ -411,46 +412,46 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     const control = $('#oc-control');
     content.dataset.status = job.status;
     const skipped = job.skipped || [];
-    $('#oc-state').textContent = `${jobState(job)} · 완료 ${job.steps.length}/${job.path.length - skipped.length}`;
+    $('#oc-state').textContent = `${jobState(job)} ${t("· Completed")} ${job.steps.length}/${job.path.length - skipped.length}`;
     if (job.loop) {
       const review = $('#oc-review');
       if (review.dataset.round !== String(job.round)) {
         $('#oc-results').replaceChildren();
         review.dataset.round = String(job.round);
       }
-      const summary = [job.round+'/'+job.loop.max_rounds+'차 검토',job.tokens_used+' 토큰',
-        job.outcome==='author_review'?'사용자 승인 대기':job.outcome==='needs_author'?'검토 대기':'',reasonLabel(job.stop_reason)].filter(Boolean);
+      const summary = [job.round+'/'+job.loop.max_rounds+t(" review round"),job.tokens_used+t(" tokens"),
+        job.outcome==='author_review'?t("Awaiting user approval"):job.outcome==='needs_author'?t("Awaiting review"):'',reasonLabel(job.stop_reason)].filter(Boolean);
       review.innerHTML = '<p>'+esc(summary.join(' · '))+'</p>'+(job.reviews||[]).map((r,i)=>
-        `<details><summary>${esc(r.round)}차 · ${esc(reasonLabel(r.reason))}</summary><pre>${esc(JSON.stringify(r,null,2))}</pre></details>`).join('');
+        `<details><summary>${esc(r.round)}${t(" ·")} ${esc(reasonLabel(r.reason))}</summary><pre>${esc(JSON.stringify(r,null,2))}</pre></details>`).join('');
     }
     if (job.loop && !active) {
       $('#oc-review').insertAdjacentHTML('beforeend',
-        '<details><summary>공통 목표와 검토 설정</summary><pre>'+esc(JSON.stringify({loop:job.loop,notes:job.notes},null,2))+'</pre></details>'+
-        (job.rounds||[]).map((steps,i)=>`<details><summary>${i+1}차 산출물</summary>${steps.map(s=>`<b>${esc(s.agent)}</b><pre>${esc(s.output)}</pre>`).join('')}</details>`).join(''));
+        t("<details><summary>Shared goal and review settings</summary><pre>")+esc(JSON.stringify({loop:job.loop,notes:job.notes},null,2))+'</pre></details>'+
+        (job.rounds||[]).map((steps,i)=>`<details><summary>${i+1}${t(" · Round output")}</summary>${steps.map(s=>`<b>${esc(s.agent)}</b><pre>${esc(s.output)}</pre>`).join('')}</details>`).join(''));
       reviewActions({$,job,url,api,perform,showJob,esc,confirmCall,
         canContinue:current(job)&&canRun()&&job.deployment===status.deployment?.generation});
     }
     $('#oc-progress').textContent = [
-      job.running_agents?.length && '실행 중 · '+job.running_agents.join(', '),
-      skipped.length && '생략 · '+skipped.join(', ')
+      job.running_agents?.length && t("Running · ")+job.running_agents.join(', '),
+      skipped.length && t("Skipped · ")+skipped.join(', ')
     ].filter(Boolean).join(' / ');
     $('#oc-partial').innerHTML = Object.entries(job.partial || {}).map(([id,text]) =>
-      `<article><strong>${esc(id)} · 부분 응답</strong><pre>${esc(text)}</pre></article>`).join('');
+      `<article><strong>${esc(id)} ${t("· Partial response")}</strong><pre>${esc(text)}</pre></article>`).join('');
     $('#oc-error').textContent = job.error || '';
-    control.textContent = active ? '작업 중지' : '처음부터 다시 실행';
+    control.textContent = active ? t("Stop job") : t("Restart from scratch");
     control.disabled = active ? job.status === 'stopping' : !current(job) || !canRun() || (job.deployment && job.deployment !== status.deployment.generation);
     const resume = $('#oc-resume');
     resume.hidden = !['failed','stopped'].includes(job.status);
     resume.disabled = control.disabled;
     resume.onclick = () => {
       const remaining = job.path.filter(id => !job.steps.some(step => step.agent === id) && !skipped.includes(id));
-      if (confirmCall(job.loop?job.path:remaining,'완료한 단계를 재사용하고 이어서',job.mode,job.loop))
-        perform('이어서 실행하는 중…', () => api(url+'/resume',{}), showJob);
+      if (confirmCall(job.loop?job.path:remaining,t("Reuse completed steps and resume"),job.mode,job.loop))
+        perform(t("Resuming…"), () => api(url+'/resume',{}), showJob);
     };
-    if (!active && control.disabled) report('원래 배포와 Gateway가 필요합니다. 배포가 바뀌었다면 실제 실행 탭에서 새 작업을 시작하세요.');
+    if (!active && control.disabled) report(t("The original deployment and Gateway are required. If the deployment changed, start a new job in Live run."));
     control.onclick = () => {
-      if (active) perform('중지를 요청하는 중…', () => api(url+'/stop',{}), updateJob);
-      else if (confirmCall(job.path,'같은 입력으로 처음부터 다시',job.mode,job.loop)) perform('다시 시작하는 중…', () => api(url+'/restart',{}), showJob);
+      if (active) perform(t("Requesting stop…"), () => api(url+'/stop',{}), updateJob);
+      else if (confirmCall(job.path,t("Restart with the same input"),job.mode,job.loop)) perform(t("Restarting…"), () => api(url+'/restart',{}), showJob);
     };
     showLogs(job.logs);
     const results = $('#oc-results');
@@ -459,8 +460,8 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       const usage = Object.entries(step.usage || {}).map(([key,n]) => (tokens[key] || key)+' '+n).join(' · ');
       results.insertAdjacentHTML('beforeend',`<article><strong>${i+1}. ${esc(step.agent)}</strong>
         <pre>${esc(step.output)}</pre>
-        ${Array.isArray(step.next)?`<p>위임 대상 · ${esc(step.next.join(', ') || '없음 (종료)')}</p>`:''}
-        <small>토큰 사용량 · ${esc(usage || '미제공')}</small></article>`);
+        ${Array.isArray(step.next)?`<p>${t("Delegated to ·")} ${esc(step.next.join(', ') || t("None (end)"))}</p>`:''}
+        <small>${t("Token usage ·")} ${esc(usage || t("Unavailable"))}</small></article>`);
     }
     if (active) poll(job.stream ? 600 : 1500, () => api(url), updateJob);
   }

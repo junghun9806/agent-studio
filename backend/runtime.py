@@ -1,4 +1,5 @@
 """Linux OpenClaw lifecycle shared across HTTP, MCP and one-shot CLI processes."""
+from .i18n import tr, korean
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import fcntl
@@ -125,26 +126,26 @@ class Runtime:
 
     def project(self, data):
         if not isinstance(data.get("project_id"), str) or type(data.get("version")) is not int:
-            raise Problem("프로젝트 ID와 저장 버전이 필요합니다.", 422)
+            raise Problem(tr("Provide a project ID and saved version.", "프로젝트 ID와 저장 버전이 필요합니다."), 422)
         with closing(sqlite3.connect(self.db)) as db:
             row = db.execute("SELECT version,design FROM projects WHERE id=?", (data["project_id"],)).fetchone()
         if not row:
-            raise Problem("프로젝트를 찾을 수 없습니다.", 404)
+            raise Problem(tr("Project not found.", "프로젝트를 찾을 수 없습니다."), 404)
         if row[0] != data["version"]:
-            raise Problem("최신 저장 버전을 확인하세요.", 409)
+            raise Problem(tr("Check the latest saved version.", "최신 저장 버전을 확인하세요."), 409)
         return designer.validate(json.loads(row[1]))
 
     def deploy(self, data):
         from .deployment import build_deployment
         design = self.project(data)
         if self.running() or self.current():
-            raise Problem("기존 작업과 Gateway를 먼저 중지하세요.", 409)
+            raise Problem(tr("Stop existing jobs and the Gateway first.", "기존 작업과 Gateway를 먼저 중지하세요."), 409)
         model = data.get("model", "") or default_model()
         if not isinstance(model, str):
-            raise Problem("모델을 확인하세요.", 422)
+            raise Problem(tr("Check the model.", "모델을 확인하세요."), 422)
         port = int(os.getenv("STUDIO_OPENCLAW_PORT", "18799"))
         if not 1024 <= port <= 65535:
-            raise Problem("Gateway 포트 범위는 1024–65535입니다.", 422)
+            raise Problem(tr("Gateway port must be 1024–65535.", "Gateway 포트 범위는 1024–65535입니다."), 422)
         folder = self.root / uuid4().hex
         try:
             summary = build_deployment(design, folder, port, secrets.token_hex(32), model)
@@ -153,21 +154,21 @@ class Runtime:
                 summary["auth_method"] = "siwc"
             check = execute(folder, "config", "validate", "--json")
             if not isinstance(check, dict) or check.get("valid") is not True:
-                raise Problem("OpenClaw 설정 검증 실패", 422)
+                raise Problem(tr("OpenClaw configuration validation failed", "OpenClaw 설정 검증 실패"), 422)
             self.project(data)
             write(self.active, {**summary, "generation": folder.name, "project_id": data["project_id"],
                                 "version": data["version"], "model": model, "port": port})
         except Exception:
             shutil.rmtree(folder, ignore_errors=True)
             raise
-        self.event(f"배포 완료 v{data['version']}")
+        self.event((f"배포 완료 v{data['version']}" if korean() else f"Deployed v{data['version']}"))
         return self.status()
 
     def control(self, action):
         if action not in ("start", "stop", "restart"):
-            raise Problem("지원하지 않는 Gateway 동작입니다.", 422)
+            raise Problem(tr("Unsupported Gateway action.", "지원하지 않는 Gateway 동작입니다."), 422)
         if self.current():
-            raise Problem("실행 중인 작업을 먼저 중지하세요.", 409)
+            raise Problem(tr("Stop running jobs first.", "실행 중인 작업을 먼저 중지하세요."), 409)
         current = read(self.gateway)
         if self.running() and action in ("stop", "restart"):
             (self.root / (current["marker"] + ".stop")).touch()
@@ -176,14 +177,14 @@ class Runtime:
                     break
                 time.sleep(.1)
             else:
-                raise Problem("Gateway 중지 확인 시간 초과", 504)
-            self.event("Gateway 중지")
+                raise Problem(tr("Timed out waiting for Gateway shutdown", "Gateway 중지 확인 시간 초과"), 504)
+            self.event(tr("Gateway stopped", "Gateway 중지"))
         if action != "stop" and not self.running():
             dep = read(self.active)
             if not dep:
-                raise Problem("배포를 먼저 완료하세요.", 409)
+                raise Problem(tr("Complete deployment first.", "배포를 먼저 완료하세요."), 409)
             if dep.get("sandbox") and not shutil.which("docker"):
-                raise Problem("리소스가 있는 배포에는 Docker가 필요합니다.")
+                raise Problem(tr("Deployments with resources require Docker.", "리소스가 있는 배포에는 Docker가 필요합니다."))
             (self.root / "gateway-error.json").unlink(missing_ok=True)
             self.launch("gateway")
             deadline = time.monotonic() + 90
@@ -192,12 +193,12 @@ class Runtime:
                 if not self.running():
                     break
                 if self.healthy():
-                    self.event("Gateway 연결 확인")
+                    self.event(tr("Gateway connected", "Gateway 연결 확인"))
                     return self.status()
             if self.running():
                 (self.root / (read(self.gateway)["marker"] + ".stop")).touch()
             reason = read(self.root / "gateway-error.json").get("message",
-                       "Gateway 상태를 확인하지 못했습니다. 포트와 설정을 확인하세요.")
+                       tr("Cannot verify Gateway health. Check its port and configuration.", "Gateway 상태를 확인하지 못했습니다. 포트와 설정을 확인하세요."))
             self.event(reason)
             raise Problem(reason)
         return self.status()
@@ -205,7 +206,7 @@ class Runtime:
     def launch(self, target):
         marker = uuid4().hex
         proc = spawn(sys.executable, "-m", "backend.runtime", str(self.db), target, marker,
-                     cwd=ROOT, env={**os.environ, "STUDIO_WORKER": marker})
+                     cwd=ROOT, env={**os.environ, "STUDIO_WORKER": marker, "STUDIO_LANG": "ko" if korean() else "en"})
         write(self.gateway if target == "gateway" else self.root / (target + ".worker"),
               {"marker": marker, "pid": proc.pid})
 
@@ -213,7 +214,7 @@ class Runtime:
         with closing(sqlite3.connect(self.db)) as db:
             row = db.execute("SELECT record FROM openclaw_jobs WHERE id=?", (job_id,)).fetchone()
         if not row:
-            raise Problem("작업이 없습니다.", 404)
+            raise Problem(tr("Job not found.", "작업이 없습니다."), 404)
         job = json.loads(row[0])
         for field, default in (("mode", "sequential"), ("stream", False), ("running_agents", []),
                                ("partial", {}), ("skipped", [])):
@@ -221,7 +222,7 @@ class Runtime:
         if job["status"] in ("running", "stopping"):
             worker = read(self.root / (job_id + ".worker"))
             if not alive(worker.get("pid"), worker.get("marker")):
-                job["status"], job["error"] = "failed", "작업 프로세스가 종료되었습니다."
+                job["status"], job["error"] = "failed", tr("The worker process exited.", "작업 프로세스가 종료되었습니다.")
                 job.update(running_agents=[], partial={})
                 self.store(job)
         return job
@@ -245,19 +246,19 @@ class Runtime:
         design = self.project(data)
         dep = read(self.active)
         if any(dep.get(k) != data[k] for k in ("project_id", "version")):
-            raise Problem("해당 저장 버전을 먼저 배포하세요.", 409)
+            raise Problem(tr("Deploy this saved version first.", "해당 저장 버전을 먼저 배포하세요."), 409)
         path, text = data.get("path"), data.get("input")
         mode, stream = data.get("mode", "sequential"), data.get("stream", False)
         if not isinstance(text, str) or not text.strip() or len(text) > 32000 or type(stream) is not bool:
-            raise Problem("1–32000자 입력과 스트리밍 여부를 확인하세요.", 422)
+            raise Problem(tr("Check input length (1–32000 characters) and the streaming flag.", "1–32000자 입력과 스트리밍 여부를 확인하세요."), 422)
         if data.get("deployment", None if resume else dep["generation"]) != dep["generation"]:
-            raise Problem("배포가 교체되었습니다. 새 작업을 요청하세요.", 409)
+            raise Problem(tr("Deployment replaced. Start a new job.", "배포가 교체되었습니다. 새 작업을 요청하세요."), 409)
         if stream and dep.get("streaming") is not True:
-            raise Problem("스트리밍을 사용하려면 프로젝트를 다시 배포하세요.", 409)
+            raise Problem(tr("Redeploy the project to enable streaming.", "스트리밍을 사용하려면 프로젝트를 다시 배포하세요."), 409)
         steps = []
         if resume:
             if data["status"] not in ("failed", "stopped") or not isinstance(data.get("steps"), list):
-                raise Problem("실패하거나 중지된 작업만 재개할 수 있습니다.", 409)
+                raise Problem(tr("Only failed or stopped jobs can resume.", "실패하거나 중지된 작업만 재개할 수 있습니다."), 409)
             steps = data["steps"].copy()
         plan = workflow.Workflow(design, path, mode, steps)
         extra = {}
@@ -270,11 +271,11 @@ class Runtime:
                         extra[field] = data[field]
             elif data.get("seed_job") and "id" not in data:
                 if not isinstance(data["seed_job"],str) or not re.fullmatch(r"[a-f0-9]{32}",data["seed_job"]):
-                    raise Problem("이전 작업 ID를 확인하세요.",422)
+                    raise Problem(tr("Check the previous job ID.", "이전 작업 ID를 확인하세요."),422)
                 seed = self.job(data["seed_job"])
                 if (seed["status"] not in ("succeeded","failed","stopped") or seed.get("loop") or seed.get("mode")!="parallel"
                         or seed["deployment"]!=dep["generation"] or seed["input"]!=text or seed["path"]!=path):
-                    raise Problem("같은 배포와 입력으로 종료된 단일 병렬 작업만 재사용할 수 있습니다.",422)
+                    raise Problem(tr("Reuse requires a finished single-pass parallel job with matching deployment and input.", "같은 배포와 입력으로 종료된 단일 병렬 작업만 재사용할 수 있습니다."),422)
                 refreshed = set(cfg["reviewers"]) | {a for a in path if not plan.children[a]}
                 for a in plan.order:
                     if a in refreshed:
@@ -284,23 +285,23 @@ class Runtime:
                 extra["seed_job"] = seed["id"]
         active = self.active_jobs()
         if len(active) >= 3:
-            raise Problem("동시에 최대 3개 작업을 실행할 수 있습니다.", 409)
+            raise Problem(tr("At most three jobs can run at once.", "동시에 최대 3개 작업을 실행할 수 있습니다."), 409)
         for other in active:
             held = workflow.access(design, other["path"])
             if any(workflow.conflicts(a, b) for a in plan.access.values() for b in held.values()):
-                raise Problem("다른 작업과 쓰기 리소스가 겹칩니다.", 409)
+                raise Problem(tr("Another job is using a conflicting writable resource.", "다른 작업과 쓰기 리소스가 겹칩니다."), 409)
         # The worker probes health again before every call. Avoid holding up
         # other workers' checkpoints and stop requests during a CLI probe.
         if not (self.running() if active else self.healthy()):
-            raise Problem("관리 중인 Gateway에 연결되지 않았습니다.", 409)
+            raise Problem(tr("Managed Gateway is disconnected.", "관리 중인 Gateway에 연결되지 않았습니다."), 409)
         job = {"id": uuid4().hex, "project_id": dep["project_id"], "version": dep["version"],
                "deployment": dep["generation"], "path": path, "input": text, "steps": steps,
                "mode": mode, "stream": stream, "running_agents": [], "partial": {}, "skipped": plan.skipped,
-               "logs": [now()+" 실행 요청"], "status": "running", "error": None}
+               "logs": [now()+tr(" execution requested", " 실행 요청")], "status": "running", "error": None}
         job.update(extra)
         if resume:
             job["resumed_from"] = data["id"]
-            job["logs"].append(f"{now()} 완료된 {len(steps)}단계 재사용")
+            job["logs"].append((f"{now()} 완료된 {len(steps)}단계 재사용" if korean() else f"{now()} reused {len(steps)} completed steps"))
         self.store(job)
         self.launch(job["id"])
         return job
@@ -319,7 +320,7 @@ class Runtime:
                 result = execute(self.folder(), "models", "list", *self.inspection_args(), "--json", timeout=60)
                 rows = result if isinstance(result, list) else result.get("models", [])
             if not isinstance(rows, list):
-                raise Problem("CLI 목록 응답 형식을 확인하세요.")
+                raise Problem(tr("Check the CLI list response format.", "CLI 목록 응답 형식을 확인하세요."))
             field = "key" if key == "models" else "name"
             return {key: [row[field] for row in rows if isinstance(row, dict) and isinstance(row.get(field), str)]}
         if method=="POST" and path=="/preview":
@@ -329,9 +330,9 @@ class Runtime:
             from .deployment import import_config
             source = os.getenv("STUDIO_OPENCLAW_IMPORT")
             if source and not Path(source).is_absolute():
-                raise Problem("STUDIO_OPENCLAW_IMPORT에는 절대 경로가 필요합니다.", 422)
+                raise Problem(tr("STUDIO_OPENCLAW_IMPORT requires an absolute path.", "STUDIO_OPENCLAW_IMPORT에는 절대 경로가 필요합니다."), 422)
             if not source and not self.active.exists():
-                raise Problem("STUDIO_OPENCLAW_IMPORT에 가져올 설정 경로를 지정하세요.", 422)
+                raise Problem(tr("Set STUDIO_OPENCLAW_IMPORT to the configuration path to import.", "STUDIO_OPENCLAW_IMPORT에 가져올 설정 경로를 지정하세요."), 422)
             return import_config(Path(source) if source else self.folder() / "openclaw.json")
         if method == "GET" and path == "/jobs":
             with closing(sqlite3.connect(self.db)) as db:
@@ -342,9 +343,9 @@ class Runtime:
         if match and method == "GET" and not match[2]:
             return self.job(match[1])
         if method != "POST":
-            raise Problem("API를 찾을 수 없습니다.", 404)
+            raise Problem(tr("API not found.", "API를 찾을 수 없습니다."), 404)
         if not self.enabled:
-            raise Problem("실제 실행이 꺼져 있습니다. STUDIO_OPENCLAW_ENABLED=1 설정이 필요합니다.", 403)
+            raise Problem(tr("Live execution is off. Set STUDIO_OPENCLAW_ENABLED=1.", "실제 실행이 꺼져 있습니다. STUDIO_OPENCLAW_ENABLED=1 설정이 필요합니다."), 403)
         if path == "/deploy":
             return self.deploy(data)
         if path == "/gateway":
@@ -356,14 +357,14 @@ class Runtime:
             if match[2]=="approve":
                 if (job["status"]!="succeeded" or job.get("stop_reason")!="passed"
                         or not job.get("loop") or job.get("continued_by") or job.get("approved")):
-                    raise Problem("통과한 최신 작업만 승인할 수 있습니다.",409)
+                    raise Problem(tr("Only the most recent passing job can be approved.", "통과한 최신 작업만 승인할 수 있습니다."),409)
                 job.update(approved=now(),outcome="approved")
-                job["logs"].append(now()+" 사용자 승인")
+                job["logs"].append(now()+tr(" approved by user", " 사용자 승인"))
                 self.store(job)
                 return job
             if match[2]=="continue":
                 if not job.get("loop"):
-                    raise Problem("반복 검토 작업이 아닙니다.",409)
+                    raise Problem(tr("This job has no review loop.", "반복 검토 작업이 아닙니다."),409)
                 plan=workflow.Workflow(self.project(job),job["path"],job["mode"],job["steps"])
                 checkpoint=quality.continuation(json.loads(json.dumps(job)),data,plan)
                 child=self.start(checkpoint,resume=True)
@@ -377,7 +378,7 @@ class Runtime:
                 job["status"] = "stopping"
                 self.store(job)
             return job
-        raise Problem("API를 찾을 수 없습니다.", 404)
+        raise Problem(tr("API not found.", "API를 찾을 수 없습니다."), 404)
 
     def request(self, method, path, body):
         try:
@@ -389,7 +390,7 @@ class Runtime:
         except Problem as error:
             return error.status, {"error": str(error)}
         except OSError:
-            return 503, {"error": "실행 파일 또는 배포 디렉터리에 접근할 수 없습니다."}
+            return 503, {"error": tr("Cannot access the executable or deployment directory.", "실행 파일 또는 배포 디렉터리에 접근할 수 없습니다.")}
 
     def supervise_gateway(self, marker):
         stop = self.root / (marker + ".stop")
@@ -403,9 +404,9 @@ class Runtime:
             def consume():
                 for line in proc.stderr:
                     if b"listen EPERM" in line or b"listen EACCES" in line:
-                        errors[:] = ["Gateway 포트 열기 권한이 없습니다. 로컬 소켓을 허용하는 터미널에서 실행하세요."]
+                        errors[:] = [tr("Cannot open the Gateway port. Use a terminal that allows local sockets.", "Gateway 포트 열기 권한이 없습니다. 로컬 소켓을 허용하는 터미널에서 실행하세요.")]
                     elif b"EADDRINUSE" in line:
-                        errors[:] = ["다른 프로세스가 Gateway 포트를 사용 중입니다."]
+                        errors[:] = [tr("Another process is using the Gateway port.", "다른 프로세스가 Gateway 포트를 사용 중입니다.")]
             reader = threading.Thread(target=consume, daemon=True)
             reader.start()
             try:
@@ -443,9 +444,9 @@ class Runtime:
 
         def invoke(agent, message, cancel, publish):
             if not self.healthy():
-                raise Problem("Gateway 연결이 끊어졌습니다.")
+                raise Problem(tr("Gateway disconnected.", "Gateway 연결이 끊어졌습니다."))
             if cancel():
-                raise Problem("중지 요청을 받았습니다.", 409)
+                raise Problem(tr("Stop requested.", "중지 요청을 받았습니다."), 409)
             if looping:
                 message = quality.prompt(job,plan,agent,message)
             args = (folder, agent, message, str(uuid4()), cancel)
@@ -485,11 +486,11 @@ class Runtime:
                     job["logs"].append(now()+" "+result["reason"])
                     break
                 quality.advance(job,plan,result)
-                save(f'{job["round"]}차 검토 시작 · 수정 담당 ' + ", ".join(result["targets"]))
+                save((f'{job["round"]}차 검토 시작 · 수정 담당 ' if korean() else f'Starting review round {job["round"]} · revision targets ') + ", ".join(result["targets"]))
             job["status"] = "succeeded"
         except Exception as error:
             job["status"] = "failed"
-            job["error"] = str(error) if isinstance(error, Problem) else "OpenClaw 응답 처리 실패"
+            job["error"] = str(error) if isinstance(error, Problem) else tr("Failed to process OpenClaw response", "OpenClaw 응답 처리 실패")
         finally:
             with self.lock():
                 if stop.exists():

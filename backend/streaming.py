@@ -1,4 +1,5 @@
 """Read an authenticated local Gateway stream. Never retry an incomplete model turn."""
+from .i18n import tr, korean
 from http.client import HTTPConnection, HTTPException
 import json
 import socket
@@ -16,10 +17,10 @@ def _events(response):
     while True:
         line = response.readline(MAX_BYTES + 1)
         if not line:
-            raise Problem("Gateway 스트림이 완료 전에 닫혔습니다.")
+            raise Problem(tr("Gateway stream closed before completion.", "Gateway 스트림이 완료 전에 닫혔습니다."))
         size += len(line)
         if size > MAX_BYTES:
-            raise Problem("Gateway 스트림 크기 제한을 넘었습니다.")
+            raise Problem(tr("Gateway stream exceeded its size limit.", "Gateway 스트림 크기 제한을 넘었습니다."))
         line = line.rstrip(b"\r\n")
         if line.startswith(b"data:"):
             lines.append(line[5:].lstrip())
@@ -35,11 +36,11 @@ def stream_turn(folder, agent, message, session, cancel, publish):
     config = json.loads((folder / "openclaw.json").read_bytes())
     gateway = config["gateway"]
     if not gateway.get("http", {}).get("endpoints", {}).get("chatCompletions", {}).get("enabled"):
-        raise Problem("스트리밍을 사용하려면 새 설정으로 재배포하세요.", 409)
+        raise Problem(tr("Redeploy with the new settings to use streaming.", "스트리밍을 사용하려면 새 설정으로 재배포하세요."), 409)
     if agent not in config["agents"]["entries"] or gateway["bind"] != "loopback":
-        raise Problem("로컬 Gateway와 배포된 에이전트를 확인하세요.")
+        raise Problem(tr("Check the local Gateway and deployed agents.", "로컬 Gateway와 배포된 에이전트를 확인하세요."))
     if cancel():
-        raise Problem("실행 중지", 409)
+        raise Problem(tr("Run stopped", "실행 중지"), 409)
     # No proxy, redirects or user-supplied host. Bind each request to a fresh session.
     conn = HTTPConnection("127.0.0.1", gateway["port"], timeout=330)
     finished = threading.Event()
@@ -68,19 +69,19 @@ def stream_turn(folder, agent, message, session, cancel, publish):
         output, usage, last = "", {}, 0
         with conn.getresponse() as response:
             if response.status != 200 or response.headers.get_content_type() != "text/event-stream":
-                raise Problem(f"Gateway 스트리밍 요청 실패 (HTTP {response.status})")
+                raise Problem((f"Gateway 스트리밍 요청 실패 (HTTP {response.status})" if korean() else f"Gateway streaming request failed (HTTP {response.status})"))
             for event in _events(response):
                 if cancel():
-                    raise Problem("실행 중지", 409)
+                    raise Problem(tr("Run stopped", "실행 중지"), 409)
                 if event.get("error"):
-                    raise Problem("Gateway가 응답 생성 실패를 보고했습니다.")
+                    raise Problem(tr("Gateway reported a generation failure.", "Gateway가 응답 생성 실패를 보고했습니다."))
                 counts = event.get("usage") or {}
                 for src, dst in (("prompt_tokens", "input"), ("completion_tokens", "output"), ("total_tokens", "total")):
                     if type(counts.get(src)) is int:
                         usage[dst] = counts[src]
                 for choice in event.get("choices", []):
                     if choice.get("finish_reason") not in (None, "stop"):
-                        raise Problem("모델 응답이 비정상 종료되었습니다.")
+                        raise Problem(tr("The model response ended unexpectedly.", "모델 응답이 비정상 종료되었습니다."))
                     piece = (choice.get("delta") or {}).get("content")
                     if isinstance(piece, str) and piece:
                         output += piece
@@ -94,10 +95,10 @@ def stream_turn(folder, agent, message, session, cancel, publish):
                                 publish(safe)
                             last = time.monotonic()
         if not output.strip():
-            raise Problem("에이전트가 텍스트 응답을 반환하지 않았습니다.")
+            raise Problem(tr("The agent returned no text.", "에이전트가 텍스트 응답을 반환하지 않았습니다."))
         return {"agent": agent, "session_id": session, "output": redact(output.strip(), folder), "usage": usage}
     except (OSError, HTTPException, ValueError, TypeError, AttributeError, IndexError):
-        raise Problem("Gateway 스트림 수신 실패") from None
+        raise Problem(tr("Failed to receive Gateway stream", "Gateway 스트림 수신 실패")) from None
     finally:
         finished.set()
         conn.close()

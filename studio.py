@@ -1,4 +1,5 @@
 """Local Agent Studio launchers. No third-party runtime dependencies."""
+from backend.i18n import language, korean, tr
 import argparse
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,7 +23,7 @@ TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".j
 
 def asset(path):
     if path in ("/examples/task-review.json", "/examples/experiment-analysis.json", "/examples/parallel-review.json"):
-        return ROOT / "agent-designer" / path[1:]
+        return ROOT / "agent-designer" / "examples" / ("ko" if korean() else "") / Path(path).name
     if path == "/":
         path = "/index.html"
     if re.fullmatch(r"/[a-zA-Z0-9_-]+\.(?:js|css|html)", path):
@@ -46,6 +47,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def handle_request(self):
+        lang = self.headers.get("X-Studio-Language")
+        token = language.set(lang if lang in ("ko", "en") else None)
+        try:
+            return self._handle_request()
+        finally:
+            language.reset(token)
+
+    def _handle_request(self):
         host = self.headers.get("Host")
         port = self.server.server_port
         allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
@@ -55,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
         access = getattr(self.server, "access", None)
         if access and path.startswith("/api/") and not secrets.compare_digest(
                 self.headers.get("Authorization", "").encode(), ("Bearer " + access).encode()):
-            return self.reply(401, {"error": "서버 터미널에 표시된 전용 주소를 열어 주세요."})
+            return self.reply(401, {"error": tr("Open the private URL printed in the server terminal.", "서버 터미널에 표시된 전용 주소를 열어 주세요.")})
         body = b""
         if self.command != "GET":
             if self.headers.get_content_type() != "application/json":

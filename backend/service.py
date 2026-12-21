@@ -1,5 +1,6 @@
 """JSON endpoints and SQLite persistence, independent of the HTTP transport."""
 
+from .i18n import tr
 from contextlib import closing
 import json
 from pathlib import Path
@@ -43,7 +44,7 @@ PRAGMA user_version = 1;
 def _version(data):
     version = data.get("version")
     if type(version) is not int or version < 1:
-        raise ValueError("저장 버전을 양의 정수로 지정하세요.")
+        raise ValueError(tr("Use a positive integer for the saved version.", "저장 버전을 양의 정수로 지정하세요."))
     return version
 
 
@@ -60,7 +61,7 @@ class Service:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db:
             if db.execute("PRAGMA user_version").fetchone()[0] > 1:
-                raise ValueError("새 버전에서 만든 데이터베이스입니다.")
+                raise ValueError(tr("This database was created with a newer version.", "새 버전에서 만든 데이터베이스입니다."))
             db.executescript(_SCHEMA)
 
     def _connect(self):
@@ -88,7 +89,7 @@ class Service:
             message = str(exc).encode("utf-8", "replace").decode("utf-8")
             return 422, {"error": message}
         except sqlite3.Error:
-            return 503, {"error": "데이터베이스에 접근하지 못했습니다. 잠시 후 다시 시도하세요."}
+            return 503, {"error": tr("Cannot access the database. Try again later.", "데이터베이스에 접근하지 못했습니다. 잠시 후 다시 시도하세요.")}
 
     def _dispatch(self, db, method, path, body):
         if path == "/api/projects":
@@ -118,9 +119,9 @@ class Service:
         if match and method == "GET":
             row = db.execute("SELECT * FROM runs WHERE id = ?", (match[1],)).fetchone()
             if row is None:
-                return 404, {"error": "실행 기록을 찾을 수 없습니다."}
+                return 404, {"error": tr("Run not found.", "실행 기록을 찾을 수 없습니다.")}
             return 200, _read_run(row)
-        return 404, {"error": "요청한 API를 찾을 수 없습니다."}
+        return 404, {"error": tr("Requested API not found.", "요청한 API를 찾을 수 없습니다.")}
 
     def _loop_profile(self,db,pid,method,body):
         from . import workflow, quality
@@ -128,7 +129,7 @@ class Service:
             db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT version,design FROM projects WHERE id=?",(pid,)).fetchone()
         if not row:
-            return 404,{"error":"프로젝트를 찾을 수 없습니다."}
+            return 404,{"error":tr("Project not found.", "프로젝트를 찾을 수 없습니다.")}
         saved=db.execute("SELECT version,revision,config FROM loop_profiles WHERE project_id=?",(pid,)).fetchone()
         revision=saved["revision"] if saved else 0
         if method=="GET":
@@ -137,7 +138,7 @@ class Service:
         data=designer.parse(body)
         if (_version(data)!=row["version"] or type(data.get("revision")) is not int
                 or data["revision"]!=revision):
-            return 409,{"error":"프로젝트나 검토 설정이 변경되었습니다. 다시 불러오세요."}
+            return 409,{"error":tr("Project or review settings changed. Reload them.", "프로젝트나 검토 설정이 변경되었습니다. 다시 불러오세요.")}
         try:
             plan=workflow.Workflow(json.loads(row["design"]),data.get("path"),"parallel")
             config=dict(path=plan.path,loop=quality.policy(data.get("loop"),plan))
@@ -158,7 +159,7 @@ class Service:
             "SELECT version, design FROM projects WHERE id = ?", (project_id,)
         ).fetchone()
         if row is None:
-            return 404, {"error": "프로젝트를 찾을 수 없습니다."}
+            return 404, {"error": tr("Project not found.", "프로젝트를 찾을 수 없습니다.")}
         if method == "GET":
             if runs:
                 rows = db.execute(
@@ -167,7 +168,7 @@ class Service:
                 return 200, {"runs": [_read_run(item) for item in rows]}
             return 200, {"id": project_id, "version": row["version"], "design": json.loads(row["design"])}
         if row["version"] != version:
-            return 409, {"error": "저장된 버전이 변경되었습니다. 최신 버전을 다시 불러오세요."}
+            return 409, {"error": tr("The saved version changed. Reload the latest version.", "저장된 버전이 변경되었습니다. 최신 버전을 다시 불러오세요.")}
         if runs:
             return self._create_run(db, project_id, row, data)
 

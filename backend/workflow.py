@@ -1,5 +1,6 @@
 """Validate the selected graph and schedule direct handoffs in one job worker."""
 
+from .i18n import tr
 from concurrent.futures import ThreadPoolExecutor
 from graphlib import CycleError, TopologicalSorter
 import json
@@ -35,28 +36,28 @@ def valid_targets(targets, allowed):
 class Workflow:
     def __init__(self, design, path, mode, steps=()):
         if mode not in ("sequential", "parallel", "delegate"):
-            raise Problem("실행 방식을 확인하세요.", 422)
+            raise Problem(tr("Check the execution mode.", "실행 방식을 확인하세요."), 422)
         if (not isinstance(path, list) or not 1 <= len(path) <= 32
                 or any(not isinstance(a, str) or a not in design["agents"] for a in path)
                 or len(set(path)) != len(path)):
-            raise Problem("1–32개 에이전트의 중복 없는 경로를 확인하세요.", 422)
+            raise Problem(tr("Select 1–32 distinct agents.", "1–32개 에이전트의 중복 없는 경로를 확인하세요."), 422)
         self.mode = mode
         self.path = path
         edges = {(e["source"], e["target"]) for e in design["connections"]}
         if mode == "sequential":
             chain = set(zip(path, path[1:]))
             if not chain <= edges:
-                raise Problem("위임할 수 없는 연결입니다.", 422)
+                raise Problem(tr("Delegation is not allowed on this connection.", "위임할 수 없는 연결입니다."), 422)
             edges = chain
         self.children = {a: [b for b in path if (a, b) in edges] for a in path}
         self.parents = {b: [a for a in path if (a, b) in edges] for b in path}
         try:
             self.order = list(TopologicalSorter(self.parents).static_order())
         except CycleError:
-            raise Problem("선택한 경로에 순환 연결이 있습니다.", 422) from None
+            raise Problem(tr("The selected path contains a cycle.", "선택한 경로에 순환 연결이 있습니다."), 422) from None
         # In a DAG every node is reachable from a source. Require exactly one.
         if [a for a in path if not self.parents[a]] != path[:1]:
-            raise Problem("시작 에이전트에서 도달할 수 없는 노드가 있습니다.", 422)
+            raise Problem(tr("Some nodes cannot be reached from the starting agent.", "시작 에이전트에서 도달할 수 없는 노드가 있습니다."), 422)
         self.access = access(design, path)
         self.done = {}
         self.skipped = []
@@ -86,7 +87,7 @@ class Workflow:
                 or not isinstance(step.get("output"), str) or not step["output"].strip()
                 or (self.mode == "delegate" and not valid_targets(step.get("next"), self.children[agent]))
                 or (self.mode != "delegate" and "next" in step)):
-            raise Problem("완료된 단계의 실행 순서와 위임 기록을 확인하세요.", 409)
+            raise Problem(tr("Check the order and delegation records of completed steps.", "완료된 단계의 실행 순서와 위임 기록을 확인하세요."), 409)
         self.done[agent] = step
         self.advance()
 
@@ -102,7 +103,7 @@ class Workflow:
 
     def decode(self, agent, step):
         if step.get("agent") != agent:
-            raise Problem("응답 에이전트가 요청과 다릅니다.")
+            raise Problem(tr("The responding agent differs from the requested agent.", "응답 에이전트가 요청과 다릅니다."))
         if self.mode != "delegate":
             return step
         allowed = self.children[agent]
@@ -114,7 +115,7 @@ class Workflow:
                     or not reply["output"].strip() or not valid_targets(reply["next"], allowed)):
                 raise ValueError
         except (ValueError, RecursionError):
-            raise Problem("위임 응답의 JSON 형식과 허용된 대상 ID를 확인하세요.") from None
+            raise Problem(tr("Check delegation JSON and allowed recipient IDs.", "위임 응답의 JSON 형식과 허용된 대상 ID를 확인하세요.")) from None
         return dict(step, **reply)
 
     def run(self, job, invoke, stopped, save, *, account=None):
@@ -150,7 +151,7 @@ class Workflow:
                         if agent in running or any(conflicts(self.access[agent], self.access[b]) for b in running):
                             continue
                         running.append(agent)
-                        save(agent + " 시작")
+                        save(agent + tr(" started", " 시작"))
                         pool.submit(call, agent, self.message(agent, job["input"]))
                     if not running:
                         break
@@ -168,11 +169,11 @@ class Workflow:
                             account(job,value)
                         job["steps"].append(value)
                         job["skipped"] = self.skipped.copy()
-                        save(agent + " 완료")
+                        save(agent + tr(" completed", " 완료"))
                     elif kind == "error":
                         failure = failure or value
                         abort.set()
-                        save(agent + " 실패")
+                        save(agent + tr(" failed", " 실패"))
                 if failure:
                     raise failure
             finally:

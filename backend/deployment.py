@@ -1,5 +1,6 @@
 """Build a private OpenClaw deployment without reading paths supplied in a design."""
 
+from .i18n import tr, korean
 import base64
 from copy import deepcopy
 from hashlib import sha256
@@ -28,7 +29,7 @@ def _load(path):
         return designer.parse(path.read_bytes())
     except (OSError, ValueError, RecursionError):
         # Parse errors, duplicate keys and OS errors can contain secrets.
-        raise ValueError("OpenClaw JSON 파일을 읽을 수 없습니다.") from None
+        raise ValueError(tr("Cannot read the OpenClaw JSON file.", "OpenClaw JSON 파일을 읽을 수 없습니다.")) from None
 
 
 def _policy(digest, warnings):
@@ -36,14 +37,14 @@ def _policy(digest, warnings):
     if not name:
         return {}
     if not Path(name).is_absolute():
-        raise ValueError("STUDIO_OPENCLAW_POLICY에는 절대 경로가 필요합니다.")
+        raise ValueError(tr("STUDIO_OPENCLAW_POLICY requires an absolute path.", "STUDIO_OPENCLAW_POLICY에는 절대 경로가 필요합니다."))
     policy = _load(Path(name))
     if policy.get("design_sha256") != digest:
-        warnings.append("승인된 설계와 달라 폴더, 채널, 스킬 및 실행 승인을 적용하지 않았습니다.")
+        warnings.append(tr("The design has changed. Folder, channel, skill and command approvals were not applied.", "승인된 설계와 달라 폴더, 채널, 스킬 및 실행 승인을 적용하지 않았습니다."))
         return {}
     if (not isinstance(policy.get("resources", {}), dict)
             or any(not isinstance(policy.get(key, []), list) for key in ("inbound", "outbound"))):
-        raise ValueError("OpenClaw 승인 파일 형식을 확인하세요.")
+        raise ValueError(tr("Check the OpenClaw approval file format.", "OpenClaw 승인 파일 형식을 확인하세요."))
     return policy
 
 
@@ -57,10 +58,10 @@ def _grants(agents, policy, warnings):
 
     if (not isinstance(skills, dict) or not valid(commands, agents)
             or any(key not in agents or not valid(ids, agents[key]["skills"]) for key, ids in skills.items())):
-        raise ValueError("승인 파일의 skills 또는 exec 목록을 확인하세요.")
+        raise ValueError(tr("Check the skills or exec list in the approval file.", "승인 파일의 skills 또는 exec 목록을 확인하세요."))
     for key, agent in agents.items():
         if set(agent["skills"]).difference(skills.get(key, [])):
-            warnings.append(f"{key}의 승인되지 않은 스킬을 설치하지 않았습니다.")
+            warnings.append((f"{key}의 승인되지 않은 스킬을 설치하지 않았습니다." if korean() else f"Skipped an unapproved skill for {key}."))
     return {key: skills.get(key, []) for key in agents}, commands
 
 
@@ -80,7 +81,7 @@ def _install_skill(workspace, agent, skill):
     package = agent.get("github_skills", {}).get(skill, {})
     for name, encoded in package.get("files", {}).items():
         if Path(name).name.casefold() == "skill.md":
-            raise ValueError("스킬에 추가 SKILL.md 파일이 포함되어 있습니다.")
+            raise ValueError(tr("The skill contains an additional SKILL.md file.", "스킬에 추가 SKILL.md 파일이 포함되어 있습니다."))
         target = folder / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(base64.b64decode(encoded, validate=True))
@@ -92,7 +93,7 @@ def _folders(resources, root, draft, approved, warnings):
         if key in approved:
             raw = approved[key]
             if not isinstance(raw, str) or not Path(raw).is_absolute() or raw != raw.strip():
-                raise ValueError(f"{key}에 승인한 폴더의 절대 경로가 필요합니다.")
+                raise ValueError((f"{key}에 승인한 폴더의 절대 경로가 필요합니다." if korean() else f"Provide the absolute path of the approved folder for {key}."))
             source = Path(raw)
             # A bind must stay on the specific approved folder. Never grant access
             # to this deployment's token, sibling workspaces, or another mount.
@@ -104,15 +105,15 @@ def _folders(resources, root, draft, approved, warnings):
                     or any(source.is_relative_to(p) or p.is_relative_to(source)
                            for p in (root, account.account_root(), account.ROOT / "data",
                                      Path(os.environ["STUDIO_OPENCLAW_POLICY"]).resolve(), *folders.values()))):
-                raise ValueError(f"{key} 승인 폴더가 안전하지 않거나 다른 폴더와 겹칩니다.")
+                raise ValueError((f"{key} 승인 폴더가 안전하지 않거나 다른 폴더와 겹칩니다." if korean() else f"The approved folder for {key} is unsafe or overlaps another folder."))
         elif item.get("source_folder"):
-            warnings.append(f"{key} 외부 폴더는 승인되지 않아 연결하지 않았습니다.")
+            warnings.append((f"{key} 외부 폴더는 승인되지 않아 연결하지 않았습니다." if korean() else f"Skipped an unapproved external folder for {key}."))
             continue
         else:
             source = root / "resources" / key
             (draft / "resources" / key).mkdir(parents=True)
         if re.search(r"[:\x00-\x1f]|\$\{", str(source)):
-            raise ValueError(f"{key} 폴더를 Docker에 연결할 수 없습니다.")
+            raise ValueError((f"{key} 폴더를 Docker에 연결할 수 없습니다." if korean() else f"Cannot mount the folder for {key} in Docker."))
         folders[key] = source
     return folders
 
@@ -145,7 +146,7 @@ def _channels(design, policy):
 def _model(value):
     if (not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+:/@-]*", value)
             or value.partition("/")[0].lower().endswith("-cli") or ".." in value):
-        raise ValueError("모델 이름을 확인하세요.")
+        raise ValueError(tr("Check the model name.", "모델 이름을 확인하세요."))
     return value
 
 
@@ -209,11 +210,11 @@ def build_deployment(design: dict, destination: Path, port: int, token: str, mod
     """Prepare a new immutable layout. The caller validates it before activation."""
     design = designer.validate(deepcopy(design))
     if not design["agents"]:
-        raise ValueError("배포할 에이전트가 없습니다.")
+        raise ValueError(tr("No agents to deploy.", "배포할 에이전트가 없습니다."))
     if type(port) is not int or not 1 <= port <= 65535 or not isinstance(token, str) or not token.strip():
-        raise ValueError("Gateway 포트 또는 인증 토큰을 확인하세요.")
+        raise ValueError(tr("Check the Gateway port or authentication token.", "Gateway 포트 또는 인증 토큰을 확인하세요."))
     if destination.exists() or destination.is_symlink():
-        raise FileExistsError("이미 존재하는 배포 경로입니다.")
+        raise FileExistsError(tr("Deployment path already exists.", "이미 존재하는 배포 경로입니다."))
     digest = _digest(design)
     warnings = []
     policy = _policy(digest, warnings)
@@ -234,7 +235,7 @@ def build_deployment(design: dict, destination: Path, port: int, token: str, mod
         if senders and len(entries) > 1:
             owner = policy.get("system_agent", next(iter(senders)) if len(senders) == 1 else None)
             if not isinstance(owner, str) or owner not in senders:
-                raise ValueError("운영 정책의 system_agent에 승인된 발신 에이전트 하나를 지정하세요.")
+                raise ValueError(tr("Set system_agent to one approved sender in the operator policy.", "운영 정책의 system_agent에 승인된 발신 에이전트 하나를 지정하세요."))
             defaults["systemAgent"] = {"agentId": owner}
         if model.startswith("openai/") and os.getenv("STUDIO_OPENCLAW_AUTH", "siwc") == "siwc":
             # Select the embedded runtime without requiring the optional Codex plugin.
@@ -265,7 +266,7 @@ def build_deployment(design: dict, destination: Path, port: int, token: str, mod
         }
         # OpenClaw expands environment references even in ordinary string fields.
         if "${" in json.dumps(config):
-            raise ValueError("OpenClaw 설정에는 환경 변수 참조를 사용할 수 없습니다.")
+            raise ValueError(tr("OpenClaw settings cannot contain environment variable references.", "OpenClaw 설정에는 환경 변수 참조를 사용할 수 없습니다."))
         _write(draft / "openclaw.json", config)
         _write(draft / "channel-plan.json", plan)
         snapshot = _snapshot(design)
@@ -329,15 +330,15 @@ def import_config(path: Path) -> dict:
         for entry in section["list"]:
             key = _object(entry).get("id")
             if not isinstance(key, str) or key in entries:
-                raise ValueError("OpenClaw 에이전트 ID가 없거나 중복됩니다.")
+                raise ValueError(tr("Missing or duplicate OpenClaw agent ID.", "OpenClaw 에이전트 ID가 없거나 중복됩니다."))
             entries[key] = entry
     if not entries:
-        raise ValueError("OpenClaw agents.entries 설정을 확인하세요.")
+        raise ValueError(tr("Check the OpenClaw agents.entries setting.", "OpenClaw agents.entries 설정을 확인하세요."))
     default = _import_model(_object(section.get("defaults")).get("model"))
     agents, channels, edges = {}, {}, []
     for i, (key, entry) in enumerate(entries.items()):
         if not AGENT_IDENTIFIER.fullmatch(key) or not isinstance(entry, dict):
-            raise ValueError("Studio에서 지원하지 않는 OpenClaw 에이전트입니다.")
+            raise ValueError(tr("Studio does not support this OpenClaw agent.", "Studio에서 지원하지 않는 OpenClaw 에이전트입니다."))
         name = _object(entry.get("identity")).get("name") or entry.get("name")
         thinking = entry.get("thinkingDefault")
         agents[key] = {

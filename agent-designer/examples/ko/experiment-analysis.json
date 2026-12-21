@@ -1,0 +1,113 @@
+{
+  "name": "실험과 분석 간 리소스 공유",
+  "agents": {
+    "experimenter": {
+      "name": "측정 담당자",
+      "role": "원본 측정값을 기록하고 승인된 요약을 결과 공유 폴더에 저장한다.",
+      "input": "",
+      "output": "",
+      "model": "",
+      "x": 160,
+      "y": 135,
+      "skills": {}
+    },
+    "analyst": {
+      "name": "분석가",
+      "role": "승인된 실험 결과를 분석해 분석 폴더에 저장한다.",
+      "input": "",
+      "output": "",
+      "model": "",
+      "x": 430,
+      "y": 135,
+      "skills": {}
+    },
+    "reviewer": {
+      "name": "검토자",
+      "role": "공유한 결과와 분석 기록을 검토한다.",
+      "input": "",
+      "output": "",
+      "model": "",
+      "x": 430,
+      "y": 265,
+      "skills": {},
+      "resource_access": {
+        "analysis-notes": "read"
+      }
+    },
+    "external-analyst": {
+      "name": "외부 분석가",
+      "role": "별도 프로젝트에 속하며 해당 폴더에 권한이 없다.",
+      "input": "",
+      "output": "",
+      "model": "",
+      "x": 160,
+      "y": 335,
+      "skills": {}
+    }
+  },
+  "channels": {},
+  "connections": [],
+  "groups": {
+    "experiment": {
+      "name": "실험",
+      "parent": "",
+      "x": 160,
+      "y": 135,
+      "agents": [
+        "experimenter"
+      ]
+    },
+    "analysis": {
+      "name": "분석",
+      "parent": "",
+      "x": 430,
+      "y": 135,
+      "agents": [
+        "analyst"
+      ]
+    },
+    "review": {
+      "name": "검토",
+      "parent": "analysis",
+      "x": 430,
+      "y": 265,
+      "agents": [
+        "reviewer"
+      ]
+    },
+    "other-project": {
+      "name": "다른 프로젝트",
+      "parent": "",
+      "x": 160,
+      "y": 335,
+      "agents": [
+        "external-analyst"
+      ]
+    }
+  },
+  "resources": {
+    "experiment-raw": {
+      "name": "원본 측정값",
+      "owner": "experiment",
+      "type": "private",
+      "default_access": "write",
+      "readers": []
+    },
+    "experiment-results": {
+      "name": "승인된 실험 결과",
+      "owner": "experiment",
+      "type": "published",
+      "default_access": "write",
+      "readers": [
+        "analysis"
+      ]
+    },
+    "analysis-notes": {
+      "name": "분석 기록",
+      "owner": "analysis",
+      "type": "private",
+      "default_access": "write",
+      "readers": []
+    }
+  }
+}

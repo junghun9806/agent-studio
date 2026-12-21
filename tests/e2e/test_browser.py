@@ -89,6 +89,28 @@ class StudioBrowserTests(unittest.TestCase):
         self.page.goto("/")
         expect(self.page.locator('[data-node="search-planner"]')).to_be_visible()
 
+    def test_language_switch_preserves_design(self):
+        page = self.page
+        expect(page.locator("html")).to_have_attribute("lang", "en")
+        expect(page.locator("#save")).to_contain_text("Save")
+        page.locator("#project-name").fill("Save · 저장")
+        project = self.save_new()
+        page.locator("#language").click()
+        expect(page.locator("html")).to_have_attribute("lang", "ko")
+        expect(page.locator("#save")).to_contain_text("저장")
+        expect(page.locator("#project-name")).to_have_value("Save · 저장")
+        self.assertTrue(page.url.endswith("#" + project["id"]))
+        page.locator("#projects").click()
+        page.locator('[data-example="parallel-review"]').click()
+        expect(page.locator('[data-node="manager"]')).to_contain_text("검토 책임자")
+        page.locator("#run").click()
+        page.locator("#execute").click()
+        expect(page.locator("#result")).to_contain_text("[가상]")
+        page.locator("#close").click()
+        page.locator("#language").click()
+        expect(page.locator("html")).to_have_attribute("lang", "en")
+        expect(page.locator('[data-node="manager"]')).to_contain_text("검토 책임자")
+
     def test_small_screen_management_and_korean_group_name(self):
         page = self.page
         page.set_viewport_size({"width": 390, "height": 660})
@@ -174,11 +196,11 @@ class StudioBrowserTests(unittest.TestCase):
                 page.locator("#oc-save").click()
                 page.locator("#oc-deploy").click()
                 page.locator("[data-gateway=start]").click()
-                expect(page.locator("#oc-health")).to_contain_text("정상", timeout=15000)
+                expect(page.locator("#oc-health")).to_contain_text("Healthy", timeout=15000)
                 yield Path(temp)
                 page.locator("#oc-setup").click()
                 page.locator("[data-gateway=stop]").click()
-                expect(page.locator("#oc-health")).to_contain_text("중지됨", timeout=15000)
+                expect(page.locator("#oc-health")).to_contain_text("Stopped", timeout=15000)
             finally:
                 stop_server(server)
 
@@ -219,8 +241,8 @@ class StudioBrowserTests(unittest.TestCase):
                         expect(page.locator("#oc-results")).to_contain_text("Response from evidence")
                     else:
                         expect(results).to_have_count(3)
-                        expect(results.first).to_contain_text("위임 대상 · methods")
-                        expect(page.locator("#oc-progress")).to_contain_text("생략 · evidence")
+                        expect(results.first).to_contain_text("Delegated to · methods")
+                        expect(page.locator("#oc-progress")).to_contain_text("Skipped · evidence")
                     page.locator("#oc-jobs").click()
                     page.locator(f'[data-job="{job["id"]}"]').click()
                     expect(page.locator("#oc-content")).to_have_attribute("data-status", "succeeded")

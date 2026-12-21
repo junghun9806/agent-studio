@@ -6,6 +6,7 @@ import re
 import sys
 
 from backend.designer import parse
+from backend.i18n import korean
 
 EXAMPLES = Path(__file__).resolve().parent / "agent-designer" / "examples"
 STRING = {"type": "string"}
@@ -130,7 +131,7 @@ def invoke(service, name, args, read_only=False):
     if name == "list_projects":
         return call("GET", projects)
     if name == "get_example":
-        return {"design": parse((EXAMPLES / (args["name"] + ".json")).read_bytes())}
+        return {"design": parse((EXAMPLES / ("ko" if korean() else "") / (args["name"] + ".json")).read_bytes())}
     if name == "get_project":
         return call("GET", path)
     if name == "create_project":

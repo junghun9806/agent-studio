@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 export const width = 194, height = 124;
 export const clamp = v => Math.min(100000, Math.max(0, v));
 export const nodes = d => ({...d.agents, ...d.channels});
@@ -5,13 +6,13 @@ export const agent = (d,id) => Object.hasOwn(d.agents,id);
 
 export function route(d, source, target, index = -1) {
   const other = d.connections.filter((_,i) => i !== index);
-  if (source === target) return '다른 노드를 선택하세요.';
+  if (source === target) return t("Choose a different node.");
   if (!agent(d,target) && (!agent(d,source) || target === 'webchat'))
-    return '채널끼리 연결하거나 WebChat으로 보낼 수 없습니다.';
+    return t("Channels cannot connect to each other or send to WebChat.");
   if (other.some(e => e.source === source && e.target === target))
-    return '이미 있는 연결입니다.';
+    return t("Connection already exists.");
   if (!agent(d,source) && other.some(e => e.source === source))
-    return '채널에는 수신 에이전트를 한 명만 지정할 수 있습니다.';
+    return t("Each channel can have only one receiving agent.");
   return '';
 }
 

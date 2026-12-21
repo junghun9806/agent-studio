@@ -10,6 +10,7 @@ from pathlib import Path
 from tkinter import colorchooser, filedialog, font as tkfont, messagebox, simpledialog, ttk
 from uuid import uuid4
 
+from desktop_locale import tr
 from analysis import compare, load_design_file
 from design import (
     ACCESS_MODES, AGENT_IDENTIFIER, CHANNEL_DOCS, CONFIG, IDENTIFIER, RESOURCE_TYPES, THINKING_LEVELS,
@@ -21,6 +22,9 @@ from model_catalog import PROVIDERS, bundled_models, installed_models
 from github_skills import download_skill, list_skills, preview_skill, search_repositories, skill_description, source_url
 from preferences import DEFAULTS, GRID_SPACING, PREFERENCES, THEMES, WHEEL_MODES, ZOOM_LEVELS, load_preferences
 
+
+ACCESS_MODES = {k: tr(v) for k, v in ACCESS_MODES.items()}
+RESOURCE_TYPES = {k: tr(v) for k, v in RESOURCE_TYPES.items()}
 
 BACKGROUND = "#1b1d21"
 BAR = "#272a30"
@@ -74,7 +78,7 @@ class Studio:
         self.workflow_count = tk.StringVar()
         self.zoom_label = tk.StringVar()
         self.project_name = tk.StringVar(value=self.design["name"])
-        self.status = tk.StringVar(value="Add an agent or import your existing OpenClaw design.")
+        self.status = tk.StringVar(value=tr("Add an agent or import your existing OpenClaw design."))
         root.title("Agent Studio")
         root.geometry("1370x790")
         root.minsize(1010, 640)
@@ -141,19 +145,19 @@ class Studio:
         brand.pack(side="left")
         tk.Label(brand, text="Agent Studio", font=(self.ui_font, 16, "bold"),
                  fg=INK, bg=BAR).pack(anchor="w")
-        tk.Label(brand, text="Workflow designer", font=(self.ui_font, 9),
+        tk.Label(brand, text=tr("Workflow designer"), font=(self.ui_font, 9),
                  fg=MUTED, bg=BAR).pack(anchor="w")
-        ttk.Button(header, text="Export for Codex", style="Accent.TButton", command=self.export).pack(side="right")
-        ttk.Button(header, text="Preferences", command=self.preferences).pack(side="right", padx=(0, 8))
-        ttk.Button(header, text="Compare", command=self.compare_design).pack(side="right", padx=8)
+        ttk.Button(header, text=tr("Export for Codex"), style="Accent.TButton", command=self.export).pack(side="right")
+        ttk.Button(header, text=tr("Preferences"), command=self.preferences).pack(side="right", padx=(0, 8))
+        ttk.Button(header, text=tr("Compare"), command=self.compare_design).pack(side="right", padx=8)
 
         toolbar = ttk.Frame(root, padding=(19, 7), style="Toolbar.TFrame")
         toolbar.pack(fill="x", pady=(1, 9))
         for label, command in (
-            ("New", self.new), ("Open", self.open), ("Import OpenClaw", self.import_config), ("Save", self.save),
+            (tr("New"), self.new), (tr("Open"), self.open), (tr("Import OpenClaw"), self.import_config), (tr("Save"), self.save),
         ):
             ttk.Button(toolbar, text=label, command=command).pack(side="left", padx=(0, 6))
-        ttk.Label(toolbar, text="Design name", style="Toolbar.TLabel").pack(side="left", padx=(18, 6))
+        ttk.Label(toolbar, text=tr("Design name"), style="Toolbar.TLabel").pack(side="left", padx=(18, 6))
         ttk.Entry(toolbar, textvariable=self.project_name, width=34).pack(side="left")
         self.project_name.trace_add("write", self.name_changed)
         ttk.Label(root, textvariable=self.status, padding=(16, 8), style="Status.TLabel").pack(side="bottom", fill="x")
@@ -167,10 +171,10 @@ class Studio:
         body.add(agents, weight=0)
         body.add(detail, weight=0)
 
-        ttk.Label(agents, text="LIBRARY", font=(self.ui_font, 8, "bold"), foreground=MUTED).pack(anchor="w")
-        ttk.Label(agents, text="Agents", font=(self.ui_font, 15, "bold")).pack(anchor="w")
+        ttk.Label(agents, text=tr("LIBRARY"), font=(self.ui_font, 8, "bold"), foreground=MUTED).pack(anchor="w")
+        ttk.Label(agents, text=tr("Agents"), font=(self.ui_font, 15, "bold")).pack(anchor="w")
         ttk.Label(agents, textvariable=self.agent_count, foreground=MUTED).pack(anchor="w", pady=(2, 8))
-        ttk.Label(agents, text="Search by name or ID", foreground=MUTED).pack(anchor="w")
+        ttk.Label(agents, text=tr("Search by name or ID"), foreground=MUTED).pack(anchor="w")
         ttk.Entry(agents, textvariable=self.agent_filter, width=19).pack(fill="x", pady=(4, 7))
         self.agent_filter.trace_add("write", self.refresh_agent_list)
         self.group_picker = ttk.Combobox(agents, state="readonly", width=19)
@@ -185,32 +189,32 @@ class Studio:
         scroll.pack(side="right", fill="y")
         self.agent_list.pack(fill="both", expand=True)
         self.agent_list.bind("<<TreeviewSelect>>", self.select_list)
-        ttk.Button(agents, text="+ Add agent", style="Accent.TButton", command=self.add_agent).pack(fill="x")
+        ttk.Button(agents, text=tr("+ Add agent"), style="Accent.TButton", command=self.add_agent).pack(fill="x")
 
         graph_header = ttk.Frame(graph)
         graph_header.pack(fill="x")
         heading = ttk.Frame(graph_header)
         heading.pack(side="left")
-        ttk.Label(heading, text="DESIGN CANVAS", font=(self.ui_font, 8, "bold"), foreground=MUTED).pack(anchor="w")
-        ttk.Label(heading, text="Workflow", font=(self.ui_font, 18, "bold")).pack(anchor="w")
+        ttk.Label(heading, text=tr("DESIGN CANVAS"), font=(self.ui_font, 8, "bold"), foreground=MUTED).pack(anchor="w")
+        ttk.Label(heading, text=tr("Workflow"), font=(self.ui_font, 18, "bold")).pack(anchor="w")
         ttk.Label(graph_header, textvariable=self.workflow_count, foreground=MUTED).pack(side="right")
         actions = ttk.Frame(graph)
         actions.pack(fill="x", pady=(9, 0))
-        self.link_button = ttk.Button(actions, text="+ Connect", command=self.start_link)
+        self.link_button = ttk.Button(actions, text=tr("+ Connect"), command=self.start_link)
         self.link_button.pack(side="left", padx=(0, 6))
-        ttk.Button(actions, text="+ Channel", command=self.choose_channel).pack(side="left", padx=(0, 6))
-        ttk.Button(actions, text="+ Group", command=self.add_group).pack(side="left")
-        ttk.Checkbutton(actions, text="Show all links", variable=self.show_all_links,
+        ttk.Button(actions, text=tr("+ Channel"), command=self.choose_channel).pack(side="left", padx=(0, 6))
+        ttk.Button(actions, text=tr("+ Group"), command=self.add_group).pack(side="left")
+        ttk.Checkbutton(actions, text=tr("Show all links"), variable=self.show_all_links,
                         command=self.draw).pack(side="right", padx=8)
         graph_legend = ttk.Frame(graph)
         graph_legend.pack(fill="x", pady=(6, 8))
         self.route_swatch = tk.Frame(graph_legend, width=12, height=5, highlightthickness=1, highlightbackground=LINE)
         self.route_swatch.pack(side="left", padx=(0, 5))
-        ttk.Label(graph_legend, text="Channel route", foreground=MUTED).pack(side="left")
+        ttk.Label(graph_legend, text=tr("Channel route"), foreground=MUTED).pack(side="left")
         self.delegation_swatch = tk.Frame(graph_legend, width=12, height=5, highlightthickness=1, highlightbackground=LINE)
         self.delegation_swatch.pack(side="left", padx=(14, 5))
-        ttk.Label(graph_legend, text="Delegation", foreground=MUTED).pack(side="left")
-        ttk.Label(graph_legend, text="Dashed: outbound message", foreground=MUTED).pack(side="left", padx=(14, 0))
+        ttk.Label(graph_legend, text=tr("Delegation"), foreground=MUTED).pack(side="left")
+        ttk.Label(graph_legend, text=tr("Dashed: outbound message"), foreground=MUTED).pack(side="left", padx=(14, 0))
         surface = ttk.Frame(graph)
         self.canvas = tk.Canvas(surface, bd=0, highlightthickness=0, width=610, height=450)
         xscroll = ttk.Scrollbar(surface, orient="horizontal", command=self.canvas.xview)
@@ -223,7 +227,7 @@ class Studio:
         surface.rowconfigure(0, weight=1)
         graph_footer = ttk.Frame(graph)
         graph_footer.pack(side="bottom", fill="x", pady=(8, 0))
-        ttk.Button(graph_footer, text="Fit", command=self.fit_graph).pack(side="right")
+        ttk.Button(graph_footer, text=tr("Fit"), command=self.fit_graph).pack(side="right")
         ttk.Button(graph_footer, text="+", width=2, command=lambda: self.change_zoom(1.2)).pack(side="right", padx=4)
         ttk.Label(graph_footer, textvariable=self.zoom_label, width=6, anchor="center").pack(side="right")
         ttk.Button(graph_footer, text="−", width=2, command=lambda: self.change_zoom(1 / 1.2)).pack(side="right", padx=4)
@@ -249,8 +253,8 @@ class Studio:
         if self.is_aqua:
             self.canvas.bind("<Control-Button-1>", self.node_menu)
 
-        ttk.Label(detail, text="PROPERTIES", font=(self.ui_font, 8, "bold"), foreground=MUTED).pack(anchor="w")
-        ttk.Label(detail, text="Inspector", font=(self.ui_font, 15, "bold")).pack(anchor="w")
+        ttk.Label(detail, text=tr("PROPERTIES"), font=(self.ui_font, 8, "bold"), foreground=MUTED).pack(anchor="w")
+        ttk.Label(detail, text=tr("Inspector"), font=(self.ui_font, 15, "bold")).pack(anchor="w")
         self.editor = ttk.Frame(detail, width=320)
         self.editor.pack(fill="both", expand=True, pady=(8, 0))
         root.bind(f"<{shortcut}-s>", lambda _: self.save())
@@ -265,7 +269,7 @@ class Studio:
         root.bind(f"<{shortcut}-comma>", lambda _: self.preferences())
         if auto_import and CONFIG.is_file():
             try:
-                self.load(import_openclaw(), "Imported the existing OpenClaw workflow.")
+                self.load(import_openclaw(), tr("Imported the existing OpenClaw workflow."))
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
                 self.status.set(f"Could not import OpenClaw. {error}")
         self.refresh()
@@ -288,7 +292,7 @@ class Studio:
         changes = {}
         for name, widget in self.fields.items():
             value = widget.get("1.0", "end-1c") if isinstance(widget, tk.Text) else widget.get().strip()
-            if name == "thinking" and value == "Inherit default":
+            if name == "thinking" and value == tr("Inherit default"):
                 value = ""
             if name == "name" and not value:
                 value = key
@@ -314,7 +318,7 @@ class Studio:
         while self.undo_history and self.undo_history[-1][0] == self.design:
             self.undo_history.pop()
         if not self.undo_history:
-            self.status.set("Nothing to undo.")
+            self.status.set(tr("Nothing to undo."))
             return
         snapshot, self.selection, self.selected_nodes = self.undo_history.pop()
         self.design.clear()
@@ -324,7 +328,7 @@ class Studio:
         self.dirty = self.design != self.saved_design
         self.cancel_link()
         self.refresh()
-        self.status.set("Undid the last design change.")
+        self.status.set(tr("Undid the last design change."))
 
     def refresh(self):
         self.refresh_agent_list()
@@ -343,7 +347,7 @@ class Studio:
         if self.selection and self.selection[0] == "group":
             self.group_picker.current(self.visible_groups.index(self.selection[1]))
         else:
-            self.group_picker.set("Jump to group…")
+            self.group_picker.set(tr("Jump to group…"))
         self.group_picker.pack(fill="x", before=self.roster, pady=(0, 7))
 
     def pick_group_from_roster(self, _event):
@@ -427,14 +431,14 @@ class Studio:
 
     def add_agent(self):
         self.flush()
-        key = simpledialog.askstring("Add agent", "Agent ID, for example hplc_analyst.", parent=self.root)
+        key = simpledialog.askstring(tr("Add agent"), tr("Agent ID, for example hplc_analyst."), parent=self.root)
         if key is None:
             return
         key = key.strip()
         if not AGENT_IDENTIFIER.fullmatch(key) or key in self.design["channels"] | self.design["agents"] | self.design["groups"]:
             messagebox.showerror(
-                "Agent ID", "Use a unique ID of up to 48 characters. Start with a lowercase letter or digit. "
-                "Use only lowercase letters, digits, hyphens, and underscores.", parent=self.root,
+                tr("Agent ID"), tr("Use a unique ID of up to 48 characters. Start with a lowercase letter or digit. "
+                "Use only lowercase letters, digits, hyphens, and underscores."), parent=self.root,
             )
             return
         x, y = self.free_position()
@@ -462,9 +466,9 @@ class Studio:
         taken = self.design["channels"] | self.design["agents"] | self.design["groups"]
         choices = {key: label for key, (label, _) in self.channel_catalog.items() if key not in taken}
         self.choose_item(
-            "Add user channel", "Choose an OpenClaw channel to place on the canvas.",
-            choices, "Add channel", self.add_channel,
-            [("Channel documentation", lambda _dialog, _query: webbrowser.open(CHANNEL_DOCS))],
+            tr("Add user channel"), tr("Choose an OpenClaw channel to place on the canvas."),
+            choices, tr("Add channel"), self.add_channel,
+            [(tr("Channel documentation"), lambda _dialog, _query: webbrowser.open(CHANNEL_DOCS))],
         )
 
     def add_channel(self, key):
@@ -482,7 +486,7 @@ class Studio:
 
     def add_group(self, parent=""):
         self.flush()
-        name = simpledialog.askstring("Add group", "Group name", parent=self.root)
+        name = simpledialog.askstring(tr("Add group"), tr("Group name"), parent=self.root)
         if not name or not name.strip():
             return
         groups = self.design["groups"]
@@ -525,13 +529,13 @@ class Studio:
         self.flush()
         groups = self.design["groups"]
         agents = self.design["agents"]
-        dialog, panel = self.dialog("Group members", "440x400")
-        ttk.Label(panel, text="Select direct members. Agents can belong to multiple groups.",
+        dialog, panel = self.dialog(tr("Group members"), "440x400")
+        ttk.Label(panel, text=tr("Select direct members. Agents can belong to multiple groups."),
                   wraplength=390, foreground=MUTED).pack(anchor="w", pady=(0, 10))
         membership_only = groups[key].get("membership_only", [])
         grant_access = tk.BooleanVar(dialog, value=False)
         if membership_only:
-            ttk.Checkbutton(panel, text="Grant folder access to selected membership-only agents",
+            ttk.Checkbutton(panel, text=tr("Grant folder access to selected membership-only agents"),
                             variable=grant_access).pack(anchor="w", pady=(0, 8))
         frame = ttk.Frame(panel)
         frame.pack(fill="both", expand=True)
@@ -539,7 +543,7 @@ class Studio:
         box.configure(selectmode="extended")
         keys = list(agents)
         for index, agent in enumerate(keys):
-            location = ", ".join(group["name"] for group in groups.values() if agent in group["agents"]) or "Ungrouped"
+            location = ", ".join(group["name"] for group in groups.values() if agent in group["agents"]) or tr("Ungrouped")
             if agent in membership_only:
                 location += " · Membership only"
             box.insert("end", f"{agents[agent]['name']}  ·  {location}")
@@ -555,7 +559,7 @@ class Studio:
             dialog.destroy()
             self.refresh()
 
-        ttk.Button(panel, text="Apply membership", style="Accent.TButton", command=finish).pack(side="right", pady=(10, 0))
+        ttk.Button(panel, text=tr("Apply membership"), style="Accent.TButton", command=finish).pack(side="right", pady=(10, 0))
 
     def group_bounds(self):
         groups = self.design["groups"]
@@ -617,7 +621,7 @@ class Studio:
 
     def ask_group_copy_name(self, original_name):
         name = simpledialog.askstring(
-            "Copy group", "Name for the new group", initialvalue=f"{original_name} (copy)", parent=self.root,
+            tr("Copy group"), tr("Name for the new group"), initialvalue=f"{original_name} (copy)", parent=self.root,
         )
         return name.strip() if name else ""
 
@@ -626,13 +630,13 @@ class Studio:
         groups = self.design["groups"]
         agents = self.design["agents"]
         if len(self.selected_nodes) > 1 and not self.selected_nodes.isdisjoint(groups):
-            self.status.set("Select one group or select individual agents to copy.")
+            self.status.set(tr("Select one group or select individual agents to copy."))
             return False
         group_keys = descendants(groups, root_group) if root_group else []
         members = set(group_agents(groups, root_group)) if root_group else self.selected_nodes
         keys = [key for key in agents if key in members]
         if not keys and not root_group:
-            self.status.set("Select an agent or group to copy.")
+            self.status.set(tr("Select an agent or group to copy."))
             return False
         self.flush()
         group_name = self.ask_group_copy_name(groups[root_group]["name"]) if root_group else ""
@@ -651,7 +655,7 @@ class Studio:
 
     def paste_node(self):
         if self.node_clipboard is None:
-            self.status.set("Copy an agent or group before pasting.")
+            self.status.set(tr("Copy an agent or group before pasting."))
             return
         self.flush()
         agents = self.design["agents"]
@@ -673,7 +677,7 @@ class Studio:
             y = max((node["y"] for node in agents.values()), default=120) + NODE_H + 35
         dx, dy = x - left, y - top
         if any(node["x"] + dx > 100_000 or node["y"] + dy > 100_000 for node in clipboard.values()):
-            self.status.set("The copy would exceed the canvas bounds.")
+            self.status.set(tr("The copy would exceed the canvas bounds."))
             return
         existing_groups = set(groups)
         taken = set(agents) | existing_groups | set(self.design["channels"])
@@ -745,21 +749,21 @@ class Studio:
             return
         self.connecting = True
         self.source = self.selection[1] if self.selection and self.selection[0] in ("agent", "channel") else None
-        self.link_button.configure(text="Cancel link")
+        self.link_button.configure(text=tr("Cancel link"))
         self.connection_hint()
 
     def connection_hint(self):
         if self.source is None:
-            self.status.set("Select the sending channel or agent.")
+            self.status.set(tr("Select the sending channel or agent."))
         elif self.source in self.design["channels"]:
-            self.status.set("Select the receiving agent.")
+            self.status.set(tr("Select the receiving agent."))
         else:
-            self.status.set("Select an agent to delegate to, or a channel to send a message to.")
+            self.status.set(tr("Select an agent to delegate to, or a channel to send a message to."))
 
     def cancel_link(self):
         self.connecting, self.source = False, None
-        self.link_button.configure(text="+ Connect")
-        self.status.set("Select a node or a link to edit its settings.")
+        self.link_button.configure(text=tr("+ Connect"))
+        self.status.set(tr("Select a node or a link to edit its settings."))
 
     def pick_agent(self, key):
         self.pick_node("agent", key)
@@ -778,14 +782,14 @@ class Studio:
     def add_connection(self, source, target, inspect=True):
         channels = self.design["channels"]
         if target in channels and (source in channels or target == "webchat"):
-            self.status.set("Choose an agent as the receiver." if source in channels
-                            else "WebChat uses replies within Gateway sessions. Choose an outbound messaging channel.")
+            self.status.set(tr("Choose an agent as the receiver.") if source in channels
+                            else tr("WebChat uses replies within Gateway sessions. Choose an outbound messaging channel."))
             return
         links = self.design["connections"]
         index = next((i for i, link in enumerate(links) if (link["source"], link["target"]) == (source, target)), None)
         if index is None:
             if source in self.design["channels"] and any(link["source"] == source for link in links):
-                self.status.set("Remove the current channel route before adding a new one.")
+                self.status.set(tr("Remove the current channel route before adding a new one."))
                 return
             self.flush()
             self.record_undo()
@@ -844,7 +848,7 @@ class Studio:
                           font=(self.ui_font, max(6, round(10 * self.scale)), "bold"), tags=tags)
         agents = self.design["agents"]
         if not agents:
-            c.create_text(width / 2, height / 2, text="Add an agent to start your workflow", fill=theme["muted"],
+            c.create_text(width / 2, height / 2, text=tr("Add an agent to start your workflow"), fill=theme["muted"],
                           font=(self.ui_font, 13))
         source = "coordinator" if "coordinator" in agents else next(iter(agents), None)
         if self.selection:
@@ -897,7 +901,7 @@ class Studio:
                 c.create_text(left + 35 * self.scale, y - 9 * self.scale, anchor="w",
                               text=self.ellipsize(agent["name"], 22), fill=theme["text"],
                               font=(self.ui_font, size, "bold"), tags=tags)
-                caption = "USER CHANNEL" if kind == "channel" else key
+                caption = tr("USER CHANNEL") if kind == "channel" else key
                 if kind == "agent" and self.settings["showModelNames"]:
                     caption = agent["model"].split("/")[-1] or key
                 c.create_text(left + 35 * self.scale, y + 11 * self.scale, anchor="w",
@@ -1004,7 +1008,7 @@ class Studio:
         label = "group" if is_group else "agent"
         menu.add_command(label=f"Copy {label}", accelerator=f"{self.shortcut_label}C", command=self.copy_node,
                          state="normal" if selected else "disabled")
-        menu.add_command(label="Paste", accelerator=f"{self.shortcut_label}V", command=self.paste_node,
+        menu.add_command(label=tr("Paste"), accelerator=f"{self.shortcut_label}V", command=self.paste_node,
                          state="normal" if self.node_clipboard else "disabled")
         menu.add_command(label=f"Duplicate {label}", accelerator=f"{self.shortcut_label}D", command=self.duplicate_node,
                          state="normal" if selected else "disabled")
@@ -1054,7 +1058,7 @@ class Studio:
         self.flush()
         record = self.design[{"agent": "agents", "channel": "channels", "group": "groups"}[kind]][key]
         name = simpledialog.askstring(
-            "Rename", f"New name for {record['name']}", initialvalue=record["name"], parent=self.root,
+            tr("Rename"), f"New name for {record['name']}", initialvalue=record["name"], parent=self.root,
         )
         if name and name.strip() and name.strip() != record["name"]:
             self.record_undo()
@@ -1136,14 +1140,14 @@ class Studio:
         self.fields.clear()
         self.active_model_picker = None
         if not self.selection:
-            ttk.Label(self.editor, text="Select an agent, group, channel, or link to edit its settings.",
+            ttk.Label(self.editor, text=tr("Select an agent, group, channel, or link to edit its settings."),
                       foreground=MUTED, wraplength=280).pack(anchor="w", pady=10)
             return
         kind, key = self.selection
         actions = ttk.Frame(self.editor)
         actions.pack(side="bottom", fill="x", pady=(6, 0))
-        ttk.Button(actions, text="Apply", command=self.apply_fields).pack(side="left")
-        ttk.Button(actions, text="Delete", command=self.remove_selected).pack(side="right")
+        ttk.Button(actions, text=tr("Apply"), command=self.apply_fields).pack(side="left")
+        ttk.Button(actions, text=tr("Delete"), command=self.remove_selected).pack(side="right")
         if kind == "agent":
             agent = self.design["agents"][key]
             self.inspector_heading(agent["name"], f"AGENT  /  {key}")
@@ -1155,17 +1159,17 @@ class Studio:
             skills = ttk.Frame(tabs, padding=8)
             links = ttk.Frame(tabs, padding=8)
             access = ttk.Frame(tabs, padding=8)
-            tabs.add(role, text="Role")
-            tabs.add(model, text="Model")
-            tabs.add(skills, text="Skills")
-            tabs.add(links, text="Connections")
-            tabs.add(access, text="Access")
-            self.field(role, agent, "name", "Display name")
+            tabs.add(role, text=tr("Role"))
+            tabs.add(model, text=tr("Model"))
+            tabs.add(skills, text=tr("Skills"))
+            tabs.add(links, text=tr("Connections"))
+            tabs.add(access, text=tr("Access"))
+            self.field(role, agent, "name", tr("Display name"))
             self.model_picker(model, agent["model"])
             self.thinking_picker(model, agent.get("thinking", ""))
             self.field(role, agent, "role", "AGENTS.md", lines=5)
-            self.field(role, agent, "input", "Expected input", lines=2)
-            self.field(role, agent, "output", "Expected output", lines=2)
+            self.field(role, agent, "input", tr("Expected input"), lines=2)
+            self.field(role, agent, "output", tr("Expected output"), lines=2)
             self.skill_panel(skills, key)
             self.connection_panel(links, key)
             self.access_panel(access, key)
@@ -1179,17 +1183,17 @@ class Studio:
             tabs.pack(fill="both", expand=True, pady=7)
             settings = ttk.Frame(tabs, padding=8)
             links = ttk.Frame(tabs, padding=8)
-            tabs.add(settings, text="Channel")
-            tabs.add(links, text="Connections")
-            self.field(settings, channel, "name", "Display name")
+            tabs.add(settings, text=tr("Channel"))
+            tabs.add(links, text=tr("Connections"))
+            self.field(settings, channel, "name", tr("Display name"))
             if key != "webchat":
-                self.field(settings, channel, "account", "OpenClaw account ID (optional)")
-            detail = ("WebChat opens the receiving agent's session through the Gateway." if key == "webchat"
-                      else "Set channel credentials during deployment.")
+                self.field(settings, channel, "account", tr("OpenClaw account ID (optional)"))
+            detail = (tr("WebChat opens the receiving agent's session through the Gateway.") if key == "webchat"
+                      else tr("Set channel credentials during deployment."))
             ttk.Label(settings, text=detail,
                       foreground=MUTED, wraplength=275).pack(anchor="w", pady=12)
             docs = self.channel_catalog.get(key, (key, CHANNEL_DOCS))[1]
-            ttk.Button(settings, text="Open setup documentation", command=lambda: webbrowser.open(docs)).pack(anchor="w")
+            ttk.Button(settings, text=tr("Open setup documentation"), command=lambda: webbrowser.open(docs)).pack(anchor="w")
             self.connection_panel(links, key)
             if keep_tab is not None:
                 tabs.select(keep_tab)
@@ -1202,16 +1206,16 @@ class Studio:
             nodes = self.design["agents"] | self.design["channels"]
             heading = nodes[link["source"]]["name"] + " → " + nodes[link["target"]]["name"]
             if link["target"] in self.design["channels"]:
-                self.inspector_heading(heading, "OUTBOUND CHANNEL MESSAGE")
-                self.field(self.editor, link, "recipient", "Recipient or chat ID")
-                ttk.Label(self.editor, text="Enter a destination for proactive delivery. Replies follow the channel's inbound route.",
+                self.inspector_heading(heading, tr("OUTBOUND CHANNEL MESSAGE"))
+                self.field(self.editor, link, "recipient", tr("Recipient or chat ID"))
+                ttk.Label(self.editor, text=tr("Enter a destination for proactive delivery. Replies follow the channel's inbound route."),
                           foreground=MUTED, wraplength=245).pack(anchor="w", pady=(4, 3))
-                self.field(self.editor, link, "input", "Message or question to send", lines=5)
-                self.field(self.editor, link, "output", "Expected response", lines=3)
+                self.field(self.editor, link, "input", tr("Message or question to send"), lines=5)
+                self.field(self.editor, link, "output", tr("Expected response"), lines=3)
             else:
-                self.inspector_heading(heading, "CHANNEL ROUTE" if link["source"] in self.design["channels"] else "DELEGATION PERMISSION")
-                self.field(self.editor, link, "input", "Information to send", lines=6)
-                self.field(self.editor, link, "output", "Information to return", lines=6)
+                self.inspector_heading(heading, tr("CHANNEL ROUTE") if link["source"] in self.design["channels"] else tr("DELEGATION PERMISSION"))
+                self.field(self.editor, link, "input", tr("Information to send"), lines=6)
+                self.field(self.editor, link, "output", tr("Information to return"), lines=6)
 
     def inspector_heading(self, title, category):
         ttk.Label(self.editor, text=category, foreground=MUTED, font=(self.ui_font, 8, "bold")).pack(anchor="w")
@@ -1230,17 +1234,17 @@ class Studio:
         model = ttk.Frame(tabs, padding=8)
         resources = ttk.Frame(tabs, padding=8)
         skills = ttk.Frame(tabs, padding=8)
-        tabs.add(structure, text="Structure")
-        tabs.add(model, text="Bulk model")
-        tabs.add(resources, text="Resources")
-        tabs.add(skills, text="Bulk skills")
+        tabs.add(structure, text=tr("Structure"))
+        tabs.add(model, text=tr("Bulk model"))
+        tabs.add(resources, text=tr("Resources"))
+        tabs.add(skills, text=tr("Bulk skills"))
         self.resources_panel(resources, key)
         self.bulk_skill_panel(skills, key, members)
-        self.field(structure, group, "name", "Group name")
-        self.field(structure, group, "description", "Group description", lines=3)
-        ttk.Label(structure, text="Parent group").pack(anchor="w", pady=(8, 2))
+        self.field(structure, group, "name", tr("Group name"))
+        self.field(structure, group, "description", tr("Group description"), lines=3)
+        ttk.Label(structure, text=tr("Parent group")).pack(anchor="w", pady=(8, 2))
         parents = [""] + [other for other in groups if other not in nested]
-        labels = ["Top level"] + [f"{groups[other]['name']}  /  {other}" for other in parents[1:]]
+        labels = [tr("Top level")] + [f"{groups[other]['name']}  /  {other}" for other in parents[1:]]
         picker = ttk.Combobox(structure, state="readonly", values=labels, width=24)
         picker.current(parents.index(group["parent"]))
         picker.pack(fill="x")
@@ -1270,13 +1274,13 @@ class Studio:
             self.dirty = True
             self.refresh()
 
-        ttk.Checkbutton(structure, text="Inherit parent folder access", variable=inherit,
+        ttk.Checkbutton(structure, text=tr("Inherit parent folder access"), variable=inherit,
                         command=change_inheritance).pack(anchor="w", pady=(6, 0))
-        ttk.Button(structure, text="Edit direct members", command=lambda: self.edit_group_members(key)).pack(fill="x", pady=(10, 4))
+        ttk.Button(structure, text=tr("Edit direct members"), command=lambda: self.edit_group_members(key)).pack(fill="x", pady=(10, 4))
         ttk.Button(structure, text="+ Add subgroup", command=lambda: self.add_group(key)).pack(fill="x", pady=(0, 6))
         children = [child for child in nested[1:] if groups[child]["parent"] == key]
         if children:
-            ttk.Label(structure, text="Direct subgroups", foreground=MUTED).pack(anchor="w")
+            ttk.Label(structure, text=tr("Direct subgroups"), foreground=MUTED).pack(anchor="w")
             frame = ttk.Frame(structure)
             frame.pack(fill="both", expand=True, pady=(3, 0))
             box = self.scrolling_list(frame, 24, 3)
@@ -1296,7 +1300,7 @@ class Studio:
         def apply_model():
             value = model_id.get().strip()
             if not value:
-                self.status.set("Choose a model before applying it to a group.")
+                self.status.set(tr("Choose a model before applying it to a group."))
                 return
             self.flush()
             self.record_undo()
@@ -1306,7 +1310,7 @@ class Studio:
             self.draw()
             self.status.set(f"Set {value} on {len(members)} agents.")
 
-        ttk.Button(model, text="Apply model to group", command=apply_model, style="Accent.TButton",
+        ttk.Button(model, text=tr("Apply model to group"), command=apply_model, style="Accent.TButton",
                    state="normal" if members else "disabled").pack(fill="x", pady=(10, 0))
 
     def select_group(self, key):
@@ -1330,7 +1334,7 @@ class Studio:
             try:
                 content = bundled[name].read_text(encoding="utf-8-sig")
             except (OSError, ValueError) as error:
-                messagebox.showerror("Could not open skill", str(error), parent=self.root)
+                messagebox.showerror(tr("Could not open skill"), str(error), parent=self.root)
                 return
             self.add_group_skill(group, name, content, bundled=True)
 
@@ -1341,15 +1345,15 @@ class Studio:
                                  bundled=name in source.get("bundled_skills", []),
                                  github=source.get("github_skills", {}).get(name))
 
-        ttk.Button(parent, text="Add bundled skill", style="Accent.TButton",
+        ttk.Button(parent, text=tr("Add bundled skill"), style="Accent.TButton",
                    state="normal" if bundled else "disabled", command=lambda: self.choose_item(
-                       "Add bundled skill to group", "Choose an OpenClaw skill for the group and its subgroups.",
-                       {name: name for name in bundled}, "Add to group", add_bundled)).pack(fill="x", pady=(0, 6))
-        ttk.Button(parent, text="Copy skill from agent", state="normal" if existing else "disabled",
+                       tr("Add bundled skill to group"), tr("Choose an OpenClaw skill for the group and its subgroups."),
+                       {name: name for name in bundled}, tr("Add to group"), add_bundled)).pack(fill="x", pady=(0, 6))
+        ttk.Button(parent, text=tr("Copy skill from agent"), state="normal" if existing else "disabled",
                    command=lambda: self.choose_item(
-                       "Copy an existing skill", "Choose an agent's skill to copy to the group.",
-                       existing, "Add to group", copy_skill)).pack(fill="x", pady=(0, 6))
-        ttk.Button(parent, text="Browse GitHub", state="normal" if members else "disabled",
+                       tr("Copy an existing skill"), tr("Choose an agent's skill to copy to the group."),
+                       existing, tr("Add to group"), copy_skill)).pack(fill="x", pady=(0, 6))
+        ttk.Button(parent, text=tr("Browse GitHub"), state="normal" if members else "disabled",
                    command=lambda: self.github_browser(group, for_group=True)).pack(fill="x")
 
     def add_group_skill(self, group, name, content, bundled=False, github=None):
@@ -1381,10 +1385,10 @@ class Studio:
                    if resource["owner"] in lineage or any(reader in lineage for reader in resource["readers"])]
         ttk.Button(parent, text="+ Add folder", style="Accent.TButton",
                    command=lambda: self.edit_resource(group)).pack(fill="x", pady=(0, 8))
-        ttk.Label(parent, text="Set member defaults per folder. Publish results to give another group read-only access.",
+        ttk.Label(parent, text=tr("Set member defaults per folder. Publish results to give another group read-only access."),
                   wraplength=245, foreground=MUTED).pack(anchor="w", pady=(0, 8))
         if not visible:
-            ttk.Label(parent, text="No folders available to this group.", foreground=MUTED).pack(anchor="w")
+            ttk.Label(parent, text=tr("No folders available to this group."), foreground=MUTED).pack(anchor="w")
             return
         actions = ttk.Frame(parent)
         actions.pack(side="bottom", fill="x", pady=(8, 0))
@@ -1410,7 +1414,7 @@ class Studio:
         def remove():
             key = selected_owned()
             if key:
-                if messagebox.askyesno("Remove resource", f"Remove {resources[key]['name']} and its access rules?",
+                if messagebox.askyesno(tr("Remove resource"), f"Remove {resources[key]['name']} and its access rules?",
                                        parent=self.root):
                     self.flush()
                     self.record_undo()
@@ -1420,9 +1424,9 @@ class Studio:
 
         box.bind("<Double-Button-1>", edit)
         box.bind("<Return>", edit)
-        edit_button = ttk.Button(actions, text="Edit folder", command=edit)
+        edit_button = ttk.Button(actions, text=tr("Edit folder"), command=edit)
         edit_button.pack(side="left")
-        remove_button = ttk.Button(actions, text="Remove", command=remove)
+        remove_button = ttk.Button(actions, text=tr("Remove"), command=remove)
         remove_button.pack(side="right")
 
         def update_actions(_event=None):
@@ -1439,21 +1443,21 @@ class Studio:
         resources = self.design["resources"]
         groups = self.design["groups"]
         record = resources.get(key, {"name": "", "type": "private", "default_access": "none", "readers": []})
-        dialog, panel = self.dialog("Edit resource" if key else "Add resource", "540x605")
-        ttk.Label(panel, text="Group resource folder", font=(self.ui_font, 14, "bold")).pack(anchor="w")
-        ttk.Label(panel, text="Link a folder on this computer or create an empty folder on export.",
+        dialog, panel = self.dialog(tr("Edit resource") if key else tr("Add resource"), "540x605")
+        ttk.Label(panel, text=tr("Group resource folder"), font=(self.ui_font, 14, "bold")).pack(anchor="w")
+        ttk.Label(panel, text=tr("Link a folder on this computer or create an empty folder on export."),
                   foreground=MUTED).pack(anchor="w", pady=(3, 8))
-        ttk.Label(panel, text="Folder name").pack(anchor="w")
+        ttk.Label(panel, text=tr("Folder name")).pack(anchor="w")
         name = ttk.Entry(panel)
         name.insert(0, record["name"])
         name.pack(fill="x", pady=(2, 7))
-        ttk.Label(panel, text="Folder ID (e.g. experiment-results)").pack(anchor="w")
+        ttk.Label(panel, text=tr("Folder ID (e.g. experiment-results)")).pack(anchor="w")
         identifier = ttk.Entry(panel)
         if key:
             identifier.insert(0, key)
             identifier.configure(state="readonly")
         identifier.pack(fill="x", pady=(2, 7))
-        ttk.Label(panel, text="Folder location").pack(anchor="w")
+        ttk.Label(panel, text=tr("Folder location")).pack(anchor="w")
         location = tk.StringVar(dialog, value=record.get("source_folder", ""))
         ttk.Entry(panel, textvariable=location, state="readonly").pack(fill="x", pady=(2, 4))
         location_actions = ttk.Frame(panel)
@@ -1463,7 +1467,7 @@ class Studio:
 
         def choose_folder():
             selection = filedialog.askdirectory(
-                title="Select a resource folder", initialdir=location.get() or None,
+                title=tr("Select a resource folder"), initialdir=location.get() or None,
                 mustexist=True, parent=dialog,
             )
             if not selection:
@@ -1471,9 +1475,9 @@ class Studio:
             try:
                 folder = Path(selection).resolve(strict=True)
                 if not folder.is_dir():
-                    raise ValueError("Select an existing directory.")
+                    raise ValueError(tr("Select an existing directory."))
             except (OSError, ValueError) as error:
-                messagebox.showerror("Invalid folder", str(error), parent=dialog)
+                messagebox.showerror(tr("Invalid folder"), str(error), parent=dialog)
                 return
             location.set(str(folder))
             if not name.get().strip():
@@ -1484,21 +1488,21 @@ class Studio:
                     identifier.insert(0, slug)
 
         def show_location(*_):
-            location_hint.configure(text="Linked on this computer" if location.get() else "Managed on export")
+            location_hint.configure(text=tr("Linked on this computer") if location.get() else tr("Managed on export"))
 
-        ttk.Button(location_actions, text="Browse…", command=choose_folder).pack(side="right")
-        ttk.Button(location_actions, text="Use managed folder", command=lambda: location.set("")).pack(side="right", padx=6)
+        ttk.Button(location_actions, text=tr("Browse…"), command=choose_folder).pack(side="right")
+        ttk.Button(location_actions, text=tr("Use managed folder"), command=lambda: location.set("")).pack(side="right", padx=6)
         location.trace_add("write", show_location)
         show_location()
-        ttk.Label(panel, text="Folder type").pack(anchor="w")
+        ttk.Label(panel, text=tr("Folder type")).pack(anchor="w")
         kind = ttk.Combobox(panel, values=tuple(RESOURCE_TYPES.values()), state="readonly")
         kind.set(RESOURCE_TYPES[record["type"]])
         kind.pack(fill="x", pady=(2, 7))
-        ttk.Label(panel, text="Default access for members and subgroups").pack(anchor="w")
+        ttk.Label(panel, text=tr("Default access for members and subgroups")).pack(anchor="w")
         default = ttk.Combobox(panel, values=tuple(ACCESS_MODES.values()), state="readonly")
         default.set(ACCESS_MODES[record["default_access"]])
         default.pack(fill="x", pady=(2, 7))
-        ttk.Label(panel, text="Published to these groups and their subgroups (read only)").pack(anchor="w")
+        ttk.Label(panel, text=tr("Published to these groups and their subgroups (read only)")).pack(anchor="w")
         actions = ttk.Frame(panel)
         actions.pack(side="bottom", fill="x", pady=(8, 0))
         frame = ttk.Frame(panel)
@@ -1518,7 +1522,7 @@ class Studio:
             resource_id = identifier.get().strip()
             title = name.get().strip()
             if not title or not IDENTIFIER.fullmatch(resource_id) or (not key and resource_id in resources):
-                messagebox.showerror("Invalid resource", "Enter a name and a unique ID with lowercase letters, digits, or hyphens.",
+                messagebox.showerror(tr("Invalid resource"), tr("Enter a name and a unique ID with lowercase letters, digits, or hyphens."),
                                      parent=dialog)
                 return
             resource_type = tuple(RESOURCE_TYPES)[kind.current()]
@@ -1532,7 +1536,7 @@ class Studio:
             try:
                 validate_resource_sources(resources | {resource_id: resource})
             except ValueError as error:
-                messagebox.showerror("Invalid folder", str(error), parent=dialog)
+                messagebox.showerror(tr("Invalid folder"), str(error), parent=dialog)
                 return
             self.record_undo()
             resources[resource_id] = resource
@@ -1542,23 +1546,23 @@ class Studio:
 
         kind.bind("<<ComboboxSelected>>", update_readers)
         update_readers()
-        ttk.Button(actions, text="Save folder", command=save, style="Accent.TButton").pack(side="right")
-        ttk.Button(actions, text="Cancel", command=dialog.destroy).pack(side="right", padx=6)
+        ttk.Button(actions, text=tr("Save folder"), command=save, style="Accent.TButton").pack(side="right")
+        ttk.Button(actions, text=tr("Cancel"), command=dialog.destroy).pack(side="right", padx=6)
         name.focus_set()
 
     def access_panel(self, parent, agent_id):
         resources = self.design["resources"]
-        ttk.Label(parent, text="Effective folder access", font=(self.ui_font, 10, "bold")).pack(anchor="w", pady=(0, 4))
+        ttk.Label(parent, text=tr("Effective folder access"), font=(self.ui_font, 10, "bold")).pack(anchor="w", pady=(0, 4))
         if not resources:
-            ttk.Label(parent, text="Add a folder in a group's Resources tab to set access.",
+            ttk.Label(parent, text=tr("Add a folder in a group's Resources tab to set access."),
                       wraplength=245, foreground=MUTED).pack(anchor="w")
             return
         keys = [key for key in resources if resolve_access(self.design, agent_id, key)[2]]
         if not keys:
-            ttk.Label(parent, text="This agent's group has no resource folders. Add or share folders in Group Resources.",
+            ttk.Label(parent, text=tr("This agent's group has no resource folders. Add or share folders in Group Resources."),
                       wraplength=245, foreground=MUTED).pack(anchor="w")
             return
-        ttk.Label(parent, text="Group defaults include parent groups. Change access for this agent below.",
+        ttk.Label(parent, text=tr("Group defaults include parent groups. Change access for this agent below."),
                   foreground=MUTED, wraplength=245).pack(anchor="w", pady=(0, 6))
         add_button = ttk.Button(parent, text="+ Add access", style="Accent.TButton")
         add_button.pack(fill="x", pady=(0, 8))
@@ -1570,9 +1574,9 @@ class Studio:
         override.pack(fill="x")
         actions = ttk.Frame(details)
         actions.pack(fill="x", pady=(6, 0))
-        remove = ttk.Button(actions, text="Remove access")
+        remove = ttk.Button(actions, text=tr("Remove access"))
         remove.pack(side="left")
-        reset = ttk.Button(actions, text="Use group default")
+        reset = ttk.Button(actions, text=tr("Use group default"))
         reset.pack(side="right")
         frame = ttk.Frame(parent)
         frame.pack(fill="both", expand=True)
@@ -1592,7 +1596,7 @@ class Studio:
                 return
             mode, source, modes = resolve_access(self.design, agent_id, key)
             explanation.configure(text=f"{key}\n{ACCESS_MODES[mode]} · {source}")
-            labels = ("Inherit default", *(ACCESS_MODES[value] for value in modes))
+            labels = (tr("Inherit default"), *(ACCESS_MODES[value] for value in modes))
             override.configure(values=labels)
             stored = agent.get("resource_access", {}).get(key)
             override.set(ACCESS_MODES[stored] if stored in modes else labels[0])
@@ -1626,9 +1630,9 @@ class Studio:
                 apply(key, (None, *modes)[override.current()])
 
         def add():
-            self.choose_item("Add folder access", "Grant this agent read access to an eligible group folder. "
-                             "You can change it to read and write where allowed.",
-                             missing_access(), "Grant read access", lambda key: apply(key, "read"))
+            self.choose_item(tr("Add folder access"), tr("Grant this agent read access to an eligible group folder. "
+                             "You can change it to read and write where allowed."),
+                             missing_access(), tr("Grant read access"), lambda key: apply(key, "read"))
 
         add_button.configure(command=add)
         remove.configure(command=lambda: apply(selected(), "none"))
@@ -1642,11 +1646,11 @@ class Studio:
         is_channel = source in channels
         nodes = self.design["agents"] | channels
         links = [(i, link) for i, link in enumerate(self.design["connections"]) if link["source"] == source]
-        title = "Default receiving agent" if is_channel else f"Allowed targets  ({len(links)})"
+        title = tr("Default receiving agent") if is_channel else f"Allowed targets  ({len(links)})"
         header = ttk.Frame(parent)
         header.pack(fill="x", pady=(1, 7))
         ttk.Label(header, text=title, foreground=MUTED).pack(side="left")
-        ttk.Button(header, text="Remove all", command=lambda: self.remove_all_connections(source),
+        ttk.Button(header, text=tr("Remove all"), command=lambda: self.remove_all_connections(source),
                    state="normal" if links else "disabled").pack(side="right")
         add_row = tk.Frame(parent, bg=WELL, highlightthickness=1, highlightbackground=LINE, padx=8, pady=7)
         add_row.pack(fill="x", pady=(0, 9))
@@ -1656,10 +1660,10 @@ class Studio:
             command=lambda: self.choose_connection(source), state="disabled" if is_channel and links else "normal",
         )
         add_button.pack(side="left")
-        tk.Label(add_row, text="Add a connection", bg=WELL, fg=INK,
+        tk.Label(add_row, text=tr("Add a connection"), bg=WELL, fg=INK,
                  font=(self.ui_font, 10, "bold")).pack(side="left", padx=8)
         if not links:
-            ttk.Label(parent, text="No outgoing connections yet.", foreground=MUTED).pack(anchor="w", pady=4)
+            ttk.Label(parent, text=tr("No outgoing connections yet."), foreground=MUTED).pack(anchor="w", pady=4)
             return
         frame = ttk.Frame(parent)
         frame.pack(fill="both", expand=True)
@@ -1708,7 +1712,7 @@ class Studio:
             return
         node = (self.design["agents"] | self.design["channels"])[source]
         description = f"{count} outgoing connection{'s' if count != 1 else ''}"
-        if not messagebox.askyesno("Remove all connections?",
+        if not messagebox.askyesno(tr("Remove all connections?"),
                                    f"Remove {description} from {node['name']}?",
                                    default=messagebox.NO, parent=self.root):
             return
@@ -1723,11 +1727,11 @@ class Studio:
     def remove_connection(self, index):
         if self.settings["confirmConnectionDelete"]:
             link = self.design["connections"][index]
-            dialog, panel = self.dialog("Delete connection?", "420x195")
+            dialog, panel = self.dialog(tr("Delete connection?"), "420x195")
             ttk.Label(panel, text=f"Remove {link['source']} → {link['target']} from this design?",
                       wraplength=365, font=(self.ui_font, 11, "bold")).pack(anchor="w")
             skip = tk.BooleanVar(value=False)
-            ttk.Checkbutton(panel, text="Don't ask again", variable=skip).pack(anchor="w", pady=(12, 0))
+            ttk.Checkbutton(panel, text=tr("Don't ask again"), variable=skip).pack(anchor="w", pady=(12, 0))
             actions = ttk.Frame(panel)
             actions.pack(side="bottom", fill="x")
 
@@ -1737,8 +1741,8 @@ class Studio:
                 dialog.destroy()
                 self.delete_connection(index)
 
-            ttk.Button(actions, text="Delete connection", style="Accent.TButton", command=confirm).pack(side="right")
-            cancel = ttk.Button(actions, text="Cancel", command=dialog.destroy)
+            ttk.Button(actions, text=tr("Delete connection"), style="Accent.TButton", command=confirm).pack(side="right")
+            cancel = ttk.Button(actions, text=tr("Cancel"), command=dialog.destroy)
             cancel.pack(side="right", padx=6)
             cancel.focus_set()
             return
@@ -1767,13 +1771,13 @@ class Studio:
             targets.update({key: f"{channel['name']} · Outbound" for key, channel in channels.items()
                             if key not in existing and key != "webchat"})
         if not targets:
-            self.status.set("No eligible targets remain. Add a node or edit an existing connection.")
+            self.status.set(tr("No eligible targets remain. Add a node or edit an existing connection."))
             return
         help_text = (
-            "The target receives messages from this channel." if source in self.design["channels"]
-            else "Choose an agent for delegation or a channel for outbound messages."
+            tr("The target receives messages from this channel.") if source in self.design["channels"]
+            else tr("Choose an agent for delegation or a channel for outbound messages.")
         )
-        self.choose_item(f"Connect from {source}", help_text, targets, "Connect",
+        self.choose_item(f"Connect from {source}", help_text, targets, tr("Connect"),
                          lambda key: self.add_connection(source, key, inspect=False))
 
     def dialog(self, title, size):
@@ -1791,7 +1795,7 @@ class Studio:
         dialog, panel = self.dialog(title, "530x435")
         ttk.Label(panel, text=title, font=(self.ui_font, 14, "bold")).pack(anchor="w")
         ttk.Label(panel, text=help_text, foreground=MUTED, wraplength=475).pack(anchor="w", pady=(4, 10))
-        ttk.Label(panel, text="Search by name or ID", foreground=MUTED).pack(anchor="w")
+        ttk.Label(panel, text=tr("Search by name or ID"), foreground=MUTED).pack(anchor="w")
         query = tk.StringVar()
         entry = ttk.Entry(panel, textvariable=query)
         entry.pack(fill="x", pady=8)
@@ -1811,7 +1815,7 @@ class Studio:
             if visible:
                 box.selection_set(0)
             add.configure(state="normal" if visible else "disabled")
-            count.configure(text=f"{len(visible)} available" if visible else "No matching items")
+            count.configure(text=f"{len(visible)} available" if visible else tr("No matching items"))
 
         def finish(_event=None):
             if box.curselection():
@@ -1837,14 +1841,14 @@ class Studio:
         entry.focus_set()
 
     def model_picker(self, parent, current, bind_field=True):
-        ttk.Label(parent, text="Model provider").pack(anchor="w", pady=(6, 2))
+        ttk.Label(parent, text=tr("Model provider")).pack(anchor="w", pady=(6, 2))
         labels = tuple(PROVIDERS)
         current_provider = current.partition("/")[0] if "/" in current else ""
         name = next((label for label, provider in PROVIDERS.items() if provider == current_provider), "Manual")
         provider = ttk.Combobox(parent, values=labels, state="readonly", width=27)
         provider.set(name)
         provider.pack(fill="x")
-        ttk.Label(parent, text="Model ID (optional)").pack(anchor="w", pady=(5, 2))
+        ttk.Label(parent, text=tr("Model ID (optional)")).pack(anchor="w", pady=(5, 2))
         picker = ttk.Combobox(parent, width=27)
         picker.set(current)
         picker.pack(fill="x")
@@ -1871,13 +1875,13 @@ class Studio:
         return picker
 
     def thinking_picker(self, parent, current):
-        ttk.Label(parent, text="Thinking level").pack(anchor="w", pady=(15, 3))
-        labels = ("Inherit default", *THINKING_LEVELS)
+        ttk.Label(parent, text=tr("Thinking level")).pack(anchor="w", pady=(15, 3))
+        labels = (tr("Inherit default"), *THINKING_LEVELS)
         picker = ttk.Combobox(parent, state="readonly", values=labels, width=25)
         picker.set(current or labels[0])
         picker.pack(fill="x")
         self.fields["thinking"] = picker
-        ttk.Label(parent, text="OpenClaw resolves the selected level for the model and runtime.",
+        ttk.Label(parent, text=tr("OpenClaw resolves the selected level for the model and runtime."),
                   foreground=MUTED, wraplength=265).pack(anchor="w", pady=(4, 0))
 
     def fetch_models(self, provider):
@@ -1909,11 +1913,11 @@ class Studio:
         if live:
             text = f"{len(live)} models from OpenClaw. Provider access is checked at runtime."
         elif defaults:
-            text = "Bundled models. Provider access is checked at runtime."
+            text = tr("Bundled models. Provider access is checked at runtime.")
         elif key:
-            text = "Loading model catalog…" if live is None else "No catalog available. Enter a model ID."
+            text = tr("Loading model catalog…") if live is None else tr("No catalog available. Enter a model ID.")
         else:
-            text = "Enter provider/model, or leave blank to use the default."
+            text = tr("Enter provider/model, or leave blank to use the default.")
         hint.configure(text=text)
 
     def field(self, parent, record, name, label, lines=0):
@@ -1935,19 +1939,19 @@ class Studio:
     def apply_fields(self):
         self.flush()
         self.refresh()
-        self.status.set("Changes applied. Save to write them to your design file.")
+        self.status.set(tr("Changes applied. Save to write them to your design file."))
 
     def skill_panel(self, parent, key):
         agent = self.design["agents"][key]
         controls = ttk.Frame(parent)
         controls.pack(fill="x", pady=(0, 8))
-        ttk.Button(controls, text="+ Add skill", style="Accent.TButton",
+        ttk.Button(controls, text=tr("+ Add skill"), style="Accent.TButton",
                    command=lambda: self.choose_skill(key)).pack(side="left")
-        ttk.Button(controls, text="Browse GitHub", command=lambda: self.github_browser(key)).pack(side="right")
-        ttk.Label(parent, text="Skills in this design", foreground=MUTED).pack(anchor="w", pady=(0, 4))
+        ttk.Button(controls, text=tr("Browse GitHub"), command=lambda: self.github_browser(key)).pack(side="right")
+        ttk.Label(parent, text=tr("Skills in this design"), foreground=MUTED).pack(anchor="w", pady=(0, 4))
         actions = ttk.Frame(parent)
         actions.pack(side="bottom", fill="x", pady=(6, 0))
-        description = ttk.Label(parent, text="Select a skill to see its description.",
+        description = ttk.Label(parent, text=tr("Select a skill to see its description."),
                                 foreground=MUTED, wraplength=245)
         description.pack(side="bottom", fill="x", pady=(6, 0))
         frame = ttk.Frame(parent)
@@ -1985,17 +1989,17 @@ class Studio:
             if name in github:
                 webbrowser.open(source_url(github[name]))
 
-        edit = ttk.Button(actions, text="Open skill", command=open_skill, state="disabled")
+        edit = ttk.Button(actions, text=tr("Open skill"), command=open_skill, state="disabled")
         edit.pack(side="left")
-        source = ttk.Button(actions, text="View source", command=open_source, state="disabled")
+        source = ttk.Button(actions, text=tr("View source"), command=open_source, state="disabled")
         source.pack(side="right")
 
         def update(_event):
             name = selected()
             edit.configure(state="normal" if name else "disabled")
             source.configure(state="normal" if name in github else "disabled")
-            description.configure(text=(skill_description(agent["skills"][name]) or "No description provided.")
-                                  if name else "Select a skill to see its description.")
+            description.configure(text=(skill_description(agent["skills"][name]) or tr("No description provided."))
+                                  if name else tr("Select a skill to see its description."))
 
         tree.bind("<<TreeviewSelect>>", update)
         tree.bind("<Double-Button-1>", open_skill)
@@ -2011,7 +2015,7 @@ class Studio:
             try:
                 content = bundled[name].read_text(encoding="utf-8-sig")
             except (OSError, ValueError) as error:
-                messagebox.showerror("Could not open skill", str(error), parent=self.root)
+                messagebox.showerror(tr("Could not open skill"), str(error), parent=self.root)
                 return
             self.record_undo()
             agent["skills"][name] = content
@@ -2026,7 +2030,7 @@ class Studio:
 
         def import_file(dialog, _query):
             dialog.destroy()
-            filename = filedialog.askopenfilename(title="Import a skill", filetypes=[("Skill Markdown", "*.md")],
+            filename = filedialog.askopenfilename(title=tr("Import a skill"), filetypes=[(tr("Skill Markdown"), "*.md")],
                                                   parent=self.root)
             if not filename:
                 return
@@ -2039,40 +2043,40 @@ class Studio:
             self.github_browser(key, query)
 
         self.choose_item(
-            "Add skill", "Pick a bundled skill, browse external skills, or import a downloaded SKILL.md.",
-            choices, "Add bundled skill", add_bundled,
+            tr("Add skill"), tr("Pick a bundled skill, browse external skills, or import a downloaded SKILL.md."),
+            choices, tr("Add bundled skill"), add_bundled,
             [("ClawHub", lambda _dialog, _query: webbrowser.open("https://clawhub.ai")),
-             ("Browse GitHub", browse_github), ("Import SKILL.md", import_file), ("New custom skill", custom)],
+             (tr("Browse GitHub"), browse_github), (tr("Import SKILL.md"), import_file), (tr("New custom skill"), custom)],
         )
 
     def github_browser(self, key, initial_query="", for_group=False):
         self.flush()
         agent = None if for_group else self.design["agents"][key]
-        dialog, panel = self.dialog("GitHub skills", "690x525")
+        dialog, panel = self.dialog(tr("GitHub skills"), "690x525")
         dialog.minsize(570, 430)
-        ttk.Label(panel, text="Browse GitHub skills", font=(self.ui_font, 16, "bold")).pack(anchor="w")
-        ttk.Label(panel, text="Search public repositories by topic or enter owner/repository.",
+        ttk.Label(panel, text=tr("Browse GitHub skills"), font=(self.ui_font, 16, "bold")).pack(anchor="w")
+        ttk.Label(panel, text=tr("Search public repositories by topic or enter owner/repository."),
                   foreground=MUTED).pack(anchor="w", pady=(3, 7))
         search_row = ttk.Frame(panel)
         search_row.pack(fill="x")
         query = ttk.Entry(search_row)
         query.insert(0, initial_query)
         query.pack(side="left", fill="x", expand=True)
-        search_button = ttk.Button(search_row, text="Search")
+        search_button = ttk.Button(search_row, text=tr("Search"))
         search_button.pack(side="left", padx=6)
-        popular_button = ttk.Button(search_row, text="Popular")
+        popular_button = ttk.Button(search_row, text=tr("Popular"))
         popular_button.pack(side="right")
         info = ttk.Label(panel, foreground=MUTED, wraplength=610)
         info.pack(fill="x", pady=(9, 6))
         footer = ttk.Frame(panel)
         footer.pack(side="bottom", fill="x", pady=(9, 0))
-        action = ttk.Button(footer, text="Browse skills", style="Accent.TButton", state="disabled")
+        action = ttk.Button(footer, text=tr("Browse skills"), style="Accent.TButton", state="disabled")
         action.pack(side="right")
-        back_button = ttk.Button(footer, text="Back to results", state="disabled")
+        back_button = ttk.Button(footer, text=tr("Back to results"), state="disabled")
         back_button.pack(side="left", padx=(0, 6))
-        upstream = ttk.Button(footer, text="View on GitHub", state="disabled")
+        upstream = ttk.Button(footer, text=tr("View on GitHub"), state="disabled")
         upstream.pack(side="left")
-        close_button = ttk.Button(footer, text="Close")
+        close_button = ttk.Button(footer, text=tr("Close"))
         close_button.pack(side="right", padx=6)
         details = ttk.Label(panel, foreground=MUTED, wraplength=510)
         details.pack(side="bottom", fill="x", pady=(6, 0))
@@ -2110,10 +2114,10 @@ class Studio:
             upstream.configure(state=state)
             back_button.configure(state="normal" if previous_results is not None and not busy else "disabled")
             if repository is None and item is not None:
-                details.configure(text=item.get("description") or "No repository description.")
+                details.configure(text=item.get("description") or tr("No repository description."))
             elif item is not None:
                 preview_key = (repository["full_name"], revision, item)
-                summary = previews.get(preview_key, "Loading skill description…")
+                summary = previews.get(preview_key, tr("Loading skill description…"))
                 details.configure(text=f"{repository['full_name']} · {revision[:10]}\n{item}\n{summary}")
                 if not busy and preview_key not in previews and preview_job is None:
                     preview_job = dialog.after(150, start_preview)
@@ -2134,9 +2138,9 @@ class Studio:
 
             def run():
                 try:
-                    summary = preview_skill(name, tree_entries, item) or "No description provided."
+                    summary = preview_skill(name, tree_entries, item) or tr("No description provided.")
                 except (OSError, ValueError, KeyError, TypeError):
-                    summary = "Description unavailable. You can still open the source or download the skill."
+                    summary = tr("Description unavailable. You can still open the source or download the skill.")
                 preview_results.put(summary)
 
             def poll():
@@ -2204,7 +2208,7 @@ class Studio:
             repository = None
             previous_results = None
             results_message = message
-            action.configure(text="Browse skills")
+            action.configure(text=tr("Browse skills"))
             info.configure(text=message)
             populate(repositories, (f"{repo['full_name']}   ·   ★ {repo['stargazers_count']:,}" for repo in repositories),
                      selected_index, scroll)
@@ -2220,12 +2224,12 @@ class Studio:
                 if term:
                     message = f"{len(repositories)} repositories found. Choose one to find SKILL.md files."
                 else:
-                    message = "Popular OpenClaw skill repositories · active in the last 90 days · ranked by stars."
+                    message = tr("Popular OpenClaw skill repositories · active in the last 90 days · ranked by stars.")
                     if not repositories:
                         message += " No repositories matched. Try a search."
                 show_repos(repositories, message)
 
-            request("Loading GitHub repositories…", lambda: search_repositories(term), show_search_results)
+            request(tr("Loading GitHub repositories…"), lambda: search_repositories(term), show_search_results)
 
         def choose(_event=None):
             item = selection()
@@ -2239,12 +2243,12 @@ class Studio:
                     revision, entries, paths = bundle
                     repository = item
                     previous_results = saved_results
-                    action.configure(text="Download skill")
+                    action.configure(text=tr("Download skill"))
                     info.configure(text=f"{len(paths)} skill folders in {item['full_name']}. "
                                    "Use Back to results to browse another repository.")
                     populate(paths, paths)
 
-                request("Looking for SKILL.md files…", lambda: list_skills(item), show_skills)
+                request(tr("Looking for SKILL.md files…"), lambda: list_skills(item), show_skills)
                 return
 
             def attach(download):
@@ -2265,7 +2269,7 @@ class Studio:
                 self.refresh()
                 self.status.set(f"Downloaded {name} from {source['repository']} at {source['revision'][:10]}.")
 
-            request("Downloading the skill and supporting files…",
+            request(tr("Downloading the skill and supporting files…"),
                     lambda: download_skill(repository["full_name"], revision, entries, item), attach)
 
         def view_upstream():
@@ -2297,20 +2301,20 @@ class Studio:
         skills = self.design["agents"][key]["skills"]
         creating = name is None
         if creating:
-            name = simpledialog.askstring("Add skill", "Skill ID, for example taskflow-search.",
+            name = simpledialog.askstring(tr("Add skill"), tr("Skill ID, for example taskflow-search."),
                                           initialvalue=suggested_name, parent=self.root)
             if name is None:
                 return
             name = name.strip()
             if not IDENTIFIER.fullmatch(name) or name in skills:
-                messagebox.showerror("Skill ID", "Use a unique ID with lowercase letters, digits, and hyphens.", parent=self.root)
+                messagebox.showerror(tr("Skill ID"), tr("Use a unique ID with lowercase letters, digits, and hyphens."), parent=self.root)
                 return
         content = skills.get(name, f"---\nname: {name}\ndescription: When to use this skill\n---\n\n## Procedure\n")
         if initial_path:
             try:
                 content = initial_path.read_text(encoding="utf-8-sig")
             except (OSError, ValueError) as error:
-                messagebox.showerror("Could not open skill", str(error), parent=self.root)
+                messagebox.showerror(tr("Could not open skill"), str(error), parent=self.root)
                 return
         dialog = tk.Toplevel(self.root)
         dialog.title(f"{key} / {name} / SKILL.md")
@@ -2340,10 +2344,10 @@ class Studio:
             dialog.destroy()
             self.refresh()
 
-        ttk.Button(actions, text="Apply", command=finish, style="Accent.TButton").pack(side="right")
-        ttk.Button(actions, text="Cancel", command=dialog.destroy).pack(side="right", padx=5)
+        ttk.Button(actions, text=tr("Apply"), command=finish, style="Accent.TButton").pack(side="right")
+        ttk.Button(actions, text=tr("Cancel"), command=dialog.destroy).pack(side="right", padx=5)
         if not creating:
-            ttk.Button(actions, text="Delete skill", command=lambda: finish(True)).pack(side="left")
+            ttk.Button(actions, text=tr("Delete skill"), command=lambda: finish(True)).pack(side="left")
         text.focus_set()
 
     def remove_selected(self, all_selected=False):
@@ -2355,14 +2359,14 @@ class Studio:
             return
         nodes = self.selected_nodes.intersection(self.design["agents"] | self.design["channels"]) if all_selected else {key}
         if kind == "group":
-            text = ("Remove this group? Its agents and subgroups will move to the parent level. "
-                    "Its resource definitions and sharing grants will be removed from the design.")
+            text = (tr("Remove this group? Its agents and subgroups will move to the parent level. "
+                    "Its resource definitions and sharing grants will be removed from the design."))
         elif len(nodes) > 1:
             text = f"Remove the {len(nodes)} selected nodes and their connections from the design?"
         else:
             record = (self.design["agents"] | self.design["channels"])[key]
             text = f"Remove {record['name']} and its connections from the design?"
-        if not messagebox.askyesno("Delete", text, parent=self.root):
+        if not messagebox.askyesno(tr("Delete"), text, parent=self.root):
             return
         self.flush()
         self.record_undo()
@@ -2413,7 +2417,7 @@ class Studio:
                 draft.unlink(missing_ok=True)
             except OSError:
                 pass
-            messagebox.showerror("Preferences could not be saved", str(error), parent=self.root)
+            messagebox.showerror(tr("Preferences could not be saved"), str(error), parent=self.root)
             return False
         self.apply_preferences(settings)
         return True
@@ -2432,13 +2436,13 @@ class Studio:
         original_show_links = self.show_all_links.get()
         original_zoom, original_fit = self.zoom, self.fit_on_resize
         original_x, original_y = self.canvas.xview()[0], self.canvas.yview()[0]
-        dialog, panel = self.dialog("Preferences", "570x445")
+        dialog, panel = self.dialog(tr("Preferences"), "570x445")
         dialog.minsize(535, 420)
         x = max(0, self.root.winfo_rootx() + self.root.winfo_width() - 590)
         y = max(0, self.root.winfo_rooty() + 75)
         dialog.geometry(f"+{x}+{y}")
-        ttk.Label(panel, text="Preferences", font=(self.ui_font, 17, "bold")).pack(anchor="w")
-        ttk.Label(panel, text="Preview changes live. Save to use them across designs.", foreground=MUTED).pack(anchor="w", pady=(3, 12))
+        ttk.Label(panel, text=tr("Preferences"), font=(self.ui_font, 17, "bold")).pack(anchor="w")
+        ttk.Label(panel, text=tr("Preview changes live. Save to use them across designs."), foreground=MUTED).pack(anchor="w", pady=(3, 12))
         values = {
             key: (tk.BooleanVar if isinstance(value, bool) else tk.StringVar)(dialog, value=value)
             for key, value in self.settings.items()
@@ -2448,7 +2452,7 @@ class Studio:
         tabs = ttk.Notebook(panel)
         tabs.pack(fill="both", expand=True, pady=(0, 14))
         appearance, canvas, editing, shortcuts = (ttk.Frame(tabs, padding=14) for _ in range(4))
-        for tab, title in zip((appearance, canvas, editing, shortcuts), ("Appearance", "Canvas", "Editing", "Shortcuts")):
+        for tab, title in zip((appearance, canvas, editing, shortcuts), (tr("Appearance"), tr("Canvas"), tr("Editing"), tr("Shortcuts"))):
             tabs.add(tab, text=title)
 
         def option(parent, label, key, choices):
@@ -2477,34 +2481,34 @@ class Studio:
 
             values[key].trace_add("write", update)
             values["canvasTheme"].trace_add("write", update)
-            ttk.Button(row, text="Choose…", command=choose).pack(side="right")
-            ttk.Button(row, text="Use theme", command=lambda: values[key].set("")).pack(side="right", padx=6)
+            ttk.Button(row, text=tr("Choose…"), command=choose).pack(side="right")
+            ttk.Button(row, text=tr("Use theme"), command=lambda: values[key].set("")).pack(side="right", padx=6)
             update()
 
-        option(appearance, "Canvas theme", "canvasTheme", THEMES)
-        color_row("Channel route color", "routeColor", "route")
-        color_row("Delegation color", "delegationColor", "delegation")
-        checkbox(appearance, "Show model names on agent cards", "showModelNames")
+        option(appearance, tr("Canvas theme"), "canvasTheme", THEMES)
+        color_row(tr("Channel route color"), "routeColor", "route")
+        color_row(tr("Delegation color"), "delegationColor", "delegation")
+        checkbox(appearance, tr("Show model names on agent cards"), "showModelNames")
 
-        option(canvas, "Zoom when opening a design", "startupZoom", ZOOM_LEVELS)
-        option(canvas, "Mouse wheel", "mouseWheel", WHEEL_MODES)
-        option(canvas, "Grid spacing", "gridSpacing", GRID_SPACING)
-        checkbox(canvas, "Show the canvas grid", "showGrid")
-        checkbox(canvas, "Show all links when opening a design", "showAllLinks")
+        option(canvas, tr("Zoom when opening a design"), "startupZoom", ZOOM_LEVELS)
+        option(canvas, tr("Mouse wheel"), "mouseWheel", WHEEL_MODES)
+        option(canvas, tr("Grid spacing"), "gridSpacing", GRID_SPACING)
+        checkbox(canvas, tr("Show the canvas grid"), "showGrid")
+        checkbox(canvas, tr("Show all links when opening a design"), "showAllLinks")
 
-        checkbox(editing, "Ask before deleting a connection", "confirmConnectionDelete")
-        checkbox(editing, "Copy links to agents outside the selection", "copyExternalLinks")
-        checkbox(editing, "Double-click to rename canvas nodes and groups", "doubleClickRename")
-        ttk.Label(editing, text="Internal links follow the copied agents. Deleting nodes always asks for confirmation.",
+        checkbox(editing, tr("Ask before deleting a connection"), "confirmConnectionDelete")
+        checkbox(editing, tr("Copy links to agents outside the selection"), "copyExternalLinks")
+        checkbox(editing, tr("Double-click to rename canvas nodes and groups"), "doubleClickRename")
+        ttk.Label(editing, text=tr("Internal links follow the copied agents. Deleting nodes always asks for confirmation."),
                   foreground=MUTED, wraplength=420).pack(anchor="w", pady=(8, 0))
 
         key = self.shortcut_label
         for label, keys in (
-            ("Save design", f"{key}S"), ("Undo design change", f"{key}Z"),
-            ("Copy / Paste", f"{key}C / {key}V"), ("Duplicate", f"{key}D"),
-            ("Delete selected nodes", "Delete"), ("Toggle node selection", "Shift+click"),
-            ("Group selected items", f"{key}G"),
-            ("Zoom canvas", f"{key}mouse wheel"), ("Open preferences", f"{key},"),
+            (tr("Save design"), f"{key}S"), (tr("Undo design change"), f"{key}Z"),
+            (tr("Copy / Paste"), f"{key}C / {key}V"), (tr("Duplicate"), f"{key}D"),
+            (tr("Delete selected nodes"), tr("Delete")), (tr("Toggle node selection"), tr("Shift+click")),
+            (tr("Group selected items"), f"{key}G"),
+            (tr("Zoom canvas"), f"{key}mouse wheel"), (tr("Open preferences"), f"{key},"),
         ):
             row = ttk.Frame(shortcuts)
             row.pack(fill="x", pady=(0, 5))
@@ -2557,21 +2561,21 @@ class Studio:
         def apply():
             if self.save_preferences(read_draft()):
                 close_dialog()
-                self.status.set("Preferences saved.")
+                self.status.set(tr("Preferences saved."))
 
         for value in values.values():
             value.trace_add("write", queue_preview)
         dialog.protocol("WM_DELETE_WINDOW", cancel)
         dialog.bind("<Escape>", cancel)
-        ttk.Button(actions, text="Restore defaults", command=reset).pack(side="left")
-        ttk.Button(actions, text="Save preferences", style="Accent.TButton", command=apply).pack(side="right")
-        ttk.Button(actions, text="Cancel", command=cancel).pack(side="right", padx=6)
+        ttk.Button(actions, text=tr("Restore defaults"), command=reset).pack(side="left")
+        ttk.Button(actions, text=tr("Save preferences"), style="Accent.TButton", command=apply).pack(side="right")
+        ttk.Button(actions, text=tr("Cancel"), command=cancel).pack(side="right", padx=6)
 
     def can_replace(self):
         self.flush()
         if not self.dirty:
             return True
-        choice = messagebox.askyesnocancel("Save", "Save changes to the current design?", parent=self.root)
+        choice = messagebox.askyesnocancel(tr("Save"), tr("Save changes to the current design?"), parent=self.root)
         return choice is False or (choice is True and self.save())
 
     def load(self, design, status, path=None):
@@ -2592,13 +2596,13 @@ class Studio:
 
     def new(self):
         if self.can_replace():
-            self.load(new_design(), "Created a new design.")
+            self.load(new_design(), tr("Created a new design."))
 
     def import_config(self):
         if not self.can_replace():
             return
         path = filedialog.askopenfilename(
-            title="Import OpenClaw configuration", filetypes=[("OpenClaw JSON", "*.json")],
+            title=tr("Import OpenClaw configuration"), filetypes=[(tr("OpenClaw JSON"), "*.json")],
             initialdir=str(CONFIG.parent) if CONFIG.is_file() else None,
             initialfile=CONFIG.name, parent=self.root,
         )
@@ -2606,22 +2610,22 @@ class Studio:
             try:
                 self.load(import_openclaw(path), f"Imported {path}")
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-                messagebox.showerror("Import error", str(error), parent=self.root)
+                messagebox.showerror(tr("Import error"), str(error), parent=self.root)
 
     def open(self):
         if not self.can_replace():
             return
-        path = filedialog.askopenfilename(filetypes=[("Agent design", "*.json")], parent=self.root)
+        path = filedialog.askopenfilename(filetypes=[(tr("Agent design"), "*.json")], parent=self.root)
         if path:
             try:
                 self.load(load_design_file(path), f"Opened {path}", Path(path))
             except (OSError, ValueError) as error:
-                messagebox.showerror("Open error", str(error), parent=self.root)
+                messagebox.showerror(tr("Open error"), str(error), parent=self.root)
 
     def save(self):
         self.flush()
         path = self.path or filedialog.asksaveasfilename(
-            defaultextension=".json", initialfile="agent-design.json", filetypes=[("Agent design", "*.json")], parent=self.root,
+            defaultextension=".json", initialfile="agent-design.json", filetypes=[(tr("Agent design"), "*.json")], parent=self.root,
         )
         if not path:
             return False
@@ -2634,32 +2638,32 @@ class Studio:
             self.refresh()
             return True
         except (OSError, ValueError) as error:
-            messagebox.showerror("Save error", str(error), parent=self.root)
+            messagebox.showerror(tr("Save error"), str(error), parent=self.root)
             return False
 
     def export(self):
         self.flush()
-        parent = filedialog.askdirectory(title="Choose a location for the export folder", parent=self.root)
+        parent = filedialog.askdirectory(title=tr("Choose a location for the export folder"), parent=self.root)
         if not parent:
             return
-        name = simpledialog.askstring("Export", "New folder name (lowercase letters, digits, and hyphens).",
+        name = simpledialog.askstring(tr("Export"), tr("New folder name (lowercase letters, digits, and hyphens)."),
                                       initialvalue="research-agent-design", parent=self.root)
         if not name:
             return
         if not IDENTIFIER.fullmatch(name):
-            messagebox.showerror("Folder name", "Use lowercase letters, digits, and hyphens.", parent=self.root)
+            messagebox.showerror(tr("Folder name"), tr("Use lowercase letters, digits, and hyphens."), parent=self.root)
             return
         destination = Path(parent) / name
         try:
             export_design(self.design, destination)
             self.status.set(f"Exported to {destination}. Start with README_Codex_ClaudeCode.md.")
         except (OSError, ValueError) as error:
-            messagebox.showerror("Export error", str(error), parent=self.root)
+            messagebox.showerror(tr("Export error"), str(error), parent=self.root)
 
     def compare_design(self):
         path = filedialog.askopenfilename(
-            title="Choose the earlier Studio design",
-            filetypes=[("Studio designs", "*.json"), ("All files", "*.*")],
+            title=tr("Choose the earlier Studio design"),
+            filetypes=[(tr("Studio designs"), "*.json"), (tr("All files"), "*.*")],
             parent=self.root,
             initialdir=str(self.path.parent) if self.path else None,
         )
@@ -2670,35 +2674,35 @@ class Studio:
             self.flush()
             report = compare(before, validate(self.design))
         except (OSError, ValueError) as error:
-            messagebox.showerror("Comparison failed", str(error), parent=self.root)
+            messagebox.showerror(tr("Comparison failed"), str(error), parent=self.root)
             return
         self.show_comparison(report, Path(path).name)
 
     def show_comparison(self, report, baseline):
-        dialog, panel = self.dialog("Compare designs", "740x530")
+        dialog, panel = self.dialog(tr("Compare designs"), "740x530")
         dialog.minsize(540, 390)
-        ttk.Label(panel, text="Design impact", font=(self.ui_font, 17, "bold")).pack(anchor="w")
+        ttk.Label(panel, text=tr("Design impact"), font=(self.ui_font, 17, "bold")).pack(anchor="w")
         ttk.Label(panel, text=f"{baseline} → current design", foreground=MUTED,
                   wraplength=500).pack(anchor="w", pady=(2, 5))
-        ttk.Label(panel, text="Paths and folder permissions computed from the design.",
+        ttk.Label(panel, text=tr("Paths and folder permissions computed from the design."),
                   foreground=MUTED).pack(anchor="w", pady=(0, 10))
-        ttk.Button(panel, text="Close", command=dialog.destroy).pack(side="bottom", anchor="e", pady=(9, 0))
+        ttk.Button(panel, text=tr("Close"), command=dialog.destroy).pack(side="bottom", anchor="e", pady=(9, 0))
         tabs = ttk.Notebook(panel)
         tabs.pack(fill="both", expand=True)
         routes, folders, structure = [], [], []
-        for key, label in (("connections_added", "Added"), ("connections_removed", "Removed")):
+        for key, label in (("connections_added", tr("Added")), ("connections_removed", tr("Removed"))):
             for edge in report[key]:
                 routes.append(f"{label} {edge['type']} · {edge['source']} → {edge['target']}")
         for change in report["connection_data_changed"]:
             routes.append(f"Data contract updated · {change['source']} → {change['target']} · {', '.join(change['fields'])}")
-        for key, label in (("newly_reachable", "Can now reach"), ("no_longer_reachable", "Can no longer reach")):
+        for key, label in (("newly_reachable", tr("Can now reach")), ("no_longer_reachable", tr("Can no longer reach"))):
             for change in report[key]:
                 path = " → ".join(change.get("path", []))
                 suffix = f" via {path}" if path else ""
                 routes.append(f"{change['origin_type'].title()} {change['source']} · {label} {change['target']}{suffix}")
         for change in report["resource_access_changed"]:
             old, new = change["before"], change["after"]
-            reason = new.get("source", "Agent or folder removed")
+            reason = new.get("source", tr("Agent or folder removed"))
             folders.append(f"{change['agent']} · {change['resource']}\n"
                            f"    {ACCESS_MODES[old['mode']]} → {ACCESS_MODES[new['mode']]} · {reason}")
         for kind, changes in report["structure"].items():
@@ -2709,15 +2713,15 @@ class Studio:
                 line = f"{kind.title()} · {change['id']} · {change['field']}"
                 if "before" in change:
                     if change["field"] == "inherit_access":
-                        old_label = "Inherited" if change["before"] else "Independent"
-                        new_label = "Inherited" if change["after"] else "Independent"
+                        old_label = tr("Inherited") if change["before"] else tr("Independent")
+                        new_label = tr("Inherited") if change["after"] else tr("Independent")
                         line += f"\n    {old_label} → {new_label}"
                     else:
                         line += f"\n    {change['before'] or '—'} → {change['after'] or '—'}"
                 else:
                     line += " updated"
                 structure.append(line)
-        for label, lines in (("Connections", routes), ("Folder access", folders), ("Structure", structure)):
+        for label, lines in ((tr("Connections"), routes), (tr("Folder access"), folders), (tr("Structure"), structure)):
             tab = ttk.Frame(tabs, padding=10)
             tabs.add(tab, text=f"{label} ({len(lines)})")
             text = tk.Text(tab, height=12, width=55, wrap="word", font=(self.ui_font, 10),
@@ -2726,7 +2730,7 @@ class Studio:
             scrollbar.pack(side="right", fill="y")
             text.configure(yscrollcommand=scrollbar.set)
             text.pack(fill="both", expand=True)
-            text.insert("1.0", "\n\n".join(lines) if lines else "No changes in this section.")
+            text.insert("1.0", "\n\n".join(lines) if lines else tr("No changes in this section."))
             text.configure(state="disabled")
 
     def close(self):

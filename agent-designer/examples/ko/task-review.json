@@ -1,0 +1,52 @@
+{
+  "name": "업무 리뷰",
+  "agents": {
+    "search-planner": {
+      "name": "검색 기획",
+      "role": "작업에 필요한 정보를 찾을 계획을 세운다.",
+      "input": "작업 설명",
+      "output": "검색 계획",
+      "model": "",
+      "x": 125,
+      "y": 170,
+      "skills": {}
+    },
+    "evidence-reviewer": {
+      "name": "근거 검토",
+      "role": "제공된 기록을 검토하고 충족되지 않은 요구사항을 표시한다.",
+      "input": "계획과 기록",
+      "output": "확인된 사실과 누락 사항",
+      "model": "",
+      "x": 375,
+      "y": 170,
+      "skills": {}
+    },
+    "review-writer": {
+      "name": "결과 작성",
+      "role": "조사 결과를 요약하고 다음 조치를 제안한다.",
+      "input": "확인된 사실과 누락 사항",
+      "output": "실행 계획",
+      "model": "",
+      "x": 625,
+      "y": 170,
+      "skills": {}
+    }
+  },
+  "channels": {},
+  "groups": {},
+  "resources": {},
+  "connections": [
+    {
+      "source": "search-planner",
+      "target": "evidence-reviewer",
+      "input": "검색 계획",
+      "output": "확인된 사실과 누락 사항"
+    },
+    {
+      "source": "evidence-reviewer",
+      "target": "review-writer",
+      "input": "확인된 사실과 누락 사항",
+      "output": "실행 계획"
+    }
+  ]
+}

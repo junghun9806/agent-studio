@@ -51,7 +51,7 @@ export async function verifyEditorChanges({$, click, fill}) {
   fill('#target','a2');
   await click('#create');
   await click('#compare');
-  assert.match($('#body').textContent,/에이전트 추가/);
+  assert.match($('#body').textContent,/Agent added/);
   await click('#close');
   await click('#save');
   const revision = await readProject();

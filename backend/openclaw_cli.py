@@ -1,4 +1,5 @@
 """Small, non-shell boundary to the operator's local OpenClaw installation."""
+from .i18n import tr, korean
 import json
 import os
 from pathlib import Path
@@ -76,7 +77,7 @@ def terminate(proc):
 def execute(folder, *args, text=None, timeout=25, cancel=None):
     executable = binary()
     if not executable:
-        raise RuntimeErrorResponse("OpenClaw CLI를 찾을 수 없습니다.")
+        raise RuntimeErrorResponse(tr("OpenClaw CLI not found.", "OpenClaw CLI를 찾을 수 없습니다."))
     label = args[0]
     try:
         with subprocess.Popen([executable, *args], env=environment(folder), cwd=folder,
@@ -87,9 +88,9 @@ def execute(folder, *args, text=None, timeout=25, cancel=None):
             try:
                 while True:
                     if cancel and cancel():
-                        raise RuntimeErrorResponse("중지 요청을 받았습니다.", 409)
+                        raise RuntimeErrorResponse(tr("Stop requested.", "중지 요청을 받았습니다."), 409)
                     if time.monotonic() > deadline:
-                        raise RuntimeErrorResponse(f"OpenClaw {label} 시간 초과", 504)
+                        raise RuntimeErrorResponse((f"OpenClaw {label} 시간 초과" if korean() else f"OpenClaw {label} timed out"), 504)
                     try:
                         output, _ = proc.communicate(payload, timeout=.25 if cancel else timeout)
                         break
@@ -99,10 +100,10 @@ def execute(folder, *args, text=None, timeout=25, cancel=None):
                 terminate(proc)
             if proc.returncode:
                 if label == "skills" and b"connect EPERM" in output:
-                    raise RuntimeErrorResponse("스킬 조회를 위한 Gateway 연결이 차단되었습니다.")
-                raise RuntimeErrorResponse(f"OpenClaw {label} 명령 실패 (종료 코드 {proc.returncode}). 설정과 인증을 확인하세요.")
+                    raise RuntimeErrorResponse(tr("Gateway connection blocked during skill lookup.", "스킬 조회를 위한 Gateway 연결이 차단되었습니다."))
+                raise RuntimeErrorResponse((f"OpenClaw {label} 명령 실패 (종료 코드 {proc.returncode}). 설정과 인증을 확인하세요." if korean() else f"OpenClaw {label} failed (exit {proc.returncode}). Check configuration and authentication."))
     except OSError as error:
-        raise RuntimeErrorResponse(f"OpenClaw {label} 실행 불가") from error
+        raise RuntimeErrorResponse((f"OpenClaw {label} 실행 불가" if korean() else f"Cannot run OpenClaw {label}")) from error
     if label == "--version":
         return redact(output.decode(errors="replace").strip(), folder)[:120]
     try:
@@ -111,13 +112,13 @@ def execute(folder, *args, text=None, timeout=25, cancel=None):
             return data
     except (ValueError, RecursionError):
         pass
-    raise RuntimeErrorResponse(f"OpenClaw {label} JSON 응답을 확인할 수 없습니다.")
+    raise RuntimeErrorResponse((f"OpenClaw {label} JSON 응답을 확인할 수 없습니다." if korean() else f"Invalid JSON response from OpenClaw {label}."))
 
 
 def turn(folder, agent, message, session, cancel):
     timeout = int(os.getenv("STUDIO_OPENCLAW_TURN_SECONDS", "300"))
     if not 1 <= timeout <= 3600:
-        raise RuntimeErrorResponse("모델 응답 제한은 1–3600초입니다.")
+        raise RuntimeErrorResponse(tr("Model timeout must be 1–3600 seconds.", "모델 응답 제한은 1–3600초입니다."))
     data = execute(folder, "agent", "--agent", agent, "--session-id", session, "--message-file", "-",
                    "--json", "--timeout", str(timeout), text=message, timeout=timeout+30, cancel=cancel)
     result = data.get("result", data)
@@ -125,10 +126,10 @@ def turn(folder, agent, message, session, cancel):
     payloads = result.get("payloads") or []
     if (data.get("status") in ("error", "failed", "aborted", "timeout") or data.get("error") or
             meta.get("error") or meta.get("aborted") or any(pick.get("isError") for pick in payloads)):
-        raise RuntimeErrorResponse("OpenClaw가 단계 실패를 보고했습니다.")
+        raise RuntimeErrorResponse(tr("OpenClaw reported a failed step.", "OpenClaw가 단계 실패를 보고했습니다."))
     output = "\n".join(p["text"] for p in payloads if isinstance(p.get("text"), str)).strip()
     if not output:
-        raise RuntimeErrorResponse("에이전트가 텍스트 응답을 반환하지 않았습니다.")
+        raise RuntimeErrorResponse(tr("The agent returned no text.", "에이전트가 텍스트 응답을 반환하지 않았습니다."))
     info = meta.get("agentMeta") or {}
     usage = {k: v for k, v in (info.get("usage") or {}).items()
              if k in ("input", "output", "total", "cacheRead", "cacheWrite") and type(v) in (int, float)}

@@ -1,4 +1,5 @@
 """Bounded review rounds over an immutable parallel workflow."""
+from .i18n import tr, korean
 import json
 import re
 import time
@@ -11,10 +12,10 @@ def policy(raw, plan):
     if not isinstance(raw, dict) or plan.mode != "parallel" or set(raw) - {
             "thresholds", "max_rounds", "max_seconds", "max_tokens", "targets", "reviewers",
             "objective","context","share_progress","repeat_limit","stall_rounds","success_when","pause_when"}:
-        raise Problem("반복 검토는 병렬 실행의 검토 설정을 확인하세요.", 422)
+        raise Problem(tr("Check the review settings for parallel execution.", "반복 검토는 병렬 실행의 검토 설정을 확인하세요."), 422)
     sinks = [a for a in plan.order if not plan.children[a]]
     if len(sinks) != 1 or len(plan.path) < 2:
-        raise Problem("반복 검토에는 하나의 최종 평가 담당자가 필요합니다.", 422)
+        raise Problem(tr("Repeated review requires one final judge.", "반복 검토에는 하나의 최종 평가 담당자가 필요합니다."), 422)
     judge = sinks[0]
     options = dict(max_rounds=5, max_seconds=7200, max_tokens=1000000,
                    thresholds={"quality": 90}, targets=[a for a in plan.path if a != judge],
@@ -23,30 +24,30 @@ def policy(raw, plan):
     if "targets" not in raw and isinstance(options["reviewers"],list):
         options["targets"]=[a for a in options["targets"] if a not in options["reviewers"]]
     if type(options.get("share_progress",False)) is not bool:
-        raise Problem("share_progress는 true 또는 false입니다.",422)
+        raise Problem(tr("share_progress must be true or false.", "share_progress는 true 또는 false입니다."),422)
     for key,limit in (("objective",1500),("context",6000)):
         text=options.get(key,"")
         if not isinstance(text,str) or len(text)>limit:
-            raise Problem(f"{key}는 {limit}자 이하로 작성하세요.",422)
+            raise Problem((f"{key}는 {limit}자 이하로 작성하세요." if korean() else f"Limit {key} to {limit} characters."),422)
     for key in ("repeat_limit","stall_rounds"):
         value=options.get(key,2)
         if type(value) is not int or not 0<=value<=50 or (key=="repeat_limit" and value==1):
-            raise Problem(f"{key}는 0(해제) 또는 최대 50회입니다. 반복 이의는 2회부터 설정합니다.",422)
+            raise Problem((f"{key}는 0(해제) 또는 최대 50회입니다. 반복 이의는 2회부터 설정합니다." if korean() else f"Set {key} to 0 (off) or up to 50. Repetition requires at least 2."),422)
     for k, limit in (("max_rounds",50), ("max_seconds",86400), ("max_tokens",10000000)):
         if type(options[k]) is not int or not 1 <= options[k] <= limit:
-            raise Problem(f"{k} 범위는 1–{limit}입니다.", 422)
+            raise Problem((f"{k} 범위는 1–{limit}입니다." if korean() else f"Set {k} between 1 and {limit}."), 422)
     scores = options["thresholds"]
     if (not isinstance(scores,dict) or not 1 <= len(scores) <= 16 or
             any(not re.fullmatch(r"[\w-]{1,48}",k) or type(v) is not int or not 1 <= v <= 100
                 for k,v in scores.items())):
-        raise Problem("평가 항목과 1–100점 기준을 확인하세요.", 422)
+        raise Problem(tr("Check the metrics and thresholds (1–100).", "평가 항목과 1–100점 기준을 확인하세요."), 422)
     if (not valid_targets(options["reviewers"],plan.parents[judge])
             or not valid_targets(options["targets"],plan.path) or not options["targets"]
             or judge in options["targets"] or set(options["targets"]) & set(options["reviewers"])):
-        raise Problem("수정 담당자와 최종 평가에 직접 연결된 검토자를 확인하세요.", 422)
+        raise Problem(tr("Check revision targets and reviewers connected directly to the judge.", "수정 담당자와 최종 평가에 직접 연결된 검토자를 확인하세요."), 422)
     try:
         if len(check_names(options))>16:
-            raise ValueError("사용자 검사 항목은 16개까지 가능합니다.")
+            raise ValueError(tr("Use at most 16 custom checks.", "사용자 검사 항목은 16개까지 가능합니다."))
     except ValueError as exc:
         raise Problem(str(exc),422) from None
     return options
@@ -57,7 +58,7 @@ def check_names(cfg):
     for key in ("success_when","pause_when"):
         if key in cfg:
             if len(json.dumps(cfg[key],ensure_ascii=False))>3000:
-                raise ValueError("조건식은 3000자까지 가능합니다.")
+                raise ValueError(tr("Limit conditions to 3000 characters.", "조건식은 3000자까지 가능합니다."))
             names.update(loop.validate_condition(cfg[key],cfg["thresholds"]))
     return names
 
@@ -185,7 +186,7 @@ def preview(plan,data):
     number=data.get("round",1)
     if (type(number) is not int or not 1<=number<=cfg["max_rounds"]
             or not isinstance(votes,dict) or set(votes)!=set(cfg["reviewers"])):
-        raise Problem("미리보기 회차와 검토자별 판정을 확인하세요.",422)
+        raise Problem(tr("Check the preview round and reviewer votes.", "미리보기 회차와 검토자별 판정을 확인하세요."),422)
     judge=next(a for a in plan.order if not plan.children[a])
     plan.done={agent:{"output":json.dumps({"verdict":v})} for agent,v in votes.items()}
     plan.done[judge]={"output":json.dumps(data.get("report"))}
@@ -197,30 +198,30 @@ def continuation(job,data,plan):
     """Produce a child checkpoint without rewriting prior rounds or budgets."""
     if (not job.get("loop") or job["status"]!="succeeded" or job.get("approved")
             or job.get("continued_by") or not job.get("reviews")):
-        raise Problem("검토를 마친 미승인 작업에서 한 번만 이어갈 수 있습니다.",409)
+        raise Problem(tr("Only completed, unapproved reviews can be continued, once each.", "검토를 마친 미승인 작업에서 한 번만 이어갈 수 있습니다."),409)
     if job.get("missing_usage"):
-        raise Problem("사용량이 누락된 작업은 누적 예산을 확인할 수 없습니다.",409)
+        raise Problem(tr("Missing usage prevents cumulative budget checks.", "사용량이 누락된 작업은 누적 예산을 확인할 수 없습니다."),409)
     limits=data.get("limits",{})
     if not isinstance(limits,dict) or limits.keys()-{"max_rounds","max_seconds","max_tokens"}:
-        raise Problem("연장할 총한도를 확인하세요.",422)
+        raise Problem(tr("Check the new total limits.", "연장할 총한도를 확인하세요."),422)
     cfg=policy({**job["loop"],**limits},plan)
     if any(cfg[k]<job["loop"][k] for k in limits):
-        raise Problem("기존 총한도를 줄일 수 없습니다.",422)
+        raise Problem(tr("Total limits cannot decrease.", "기존 총한도를 줄일 수 없습니다."),422)
     if cfg["max_seconds"]<=job["elapsed"] or cfg["max_tokens"]<=job["tokens_used"]:
-        raise Problem("요청 전 누적 시간 또는 토큰 한도를 늘리세요.",422)
+        raise Problem(tr("Increase the cumulative time or token limit first.", "요청 전 누적 시간 또는 토큰 한도를 늘리세요."),422)
     job["loop"]=cfg
     note=data.get("note","")
     targets=data.get("targets",[])
     if not isinstance(note,str) or len(note)>3000 or not valid_targets(targets,cfg["targets"]):
-        raise Problem("의견과 수정 담당자를 확인하세요.",422)
+        raise Problem(tr("Check feedback and revision targets.", "의견과 수정 담당자를 확인하세요."),422)
     if job["stop_reason"] in ("time_limit","token_limit"):
         if note or targets:
-            raise Problem("예산 중단은 한도만 연장해 현재 회차를 이어가세요.",422)
+            raise Problem(tr("Extend the budget to continue the current round.", "예산 중단은 한도만 연장해 현재 회차를 이어가세요."),422)
     else:
         if job["round"]>=cfg["max_rounds"]:
-            raise Problem("다음 회차를 위해 총 회차 한도를 늘리세요.",422)
+            raise Problem(tr("Increase the round limit for another round.", "다음 회차를 위해 총 회차 한도를 늘리세요."),422)
         if not note.strip() or not targets:
-            raise Problem("수정 의견과 한 명 이상의 수정 담당자가 필요합니다.",422)
+            raise Problem(tr("Provide feedback and at least one revision target.", "수정 의견과 한 명 이상의 수정 담당자가 필요합니다."),422)
         last=job["reviews"][-1]
         job.setdefault("notes",[]).append(dict(round=job["round"],note=note,targets=targets))
         job["reset_after"]=job["round"]
