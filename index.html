@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent Studio — Visual multi-agent workflows for OpenClaw</title>
+<meta name="description" content="Design AI teams on a canvas, simulate handoffs locally without model calls, and run workflows with OpenClaw. Includes a CLI and MCP server.">
+<meta property="og:title" content="Agent Studio — Design your AI team. Test every handoff.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://junghun9806.github.io/agent-studio/">
+<meta property="og:image" content="https://junghun9806.github.io/agent-studio/social-preview.png">
+<meta property="og:image:alt" content="Agent Studio showing a review lead, two reviewers and an editor">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="mark.svg">
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;padding:0 5vw;max-width:1400px;background:#f6f9ff;color:#0c193e;font:16px/1.55 system-ui,sans-serif}
+header,footer,nav,.brand{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+header,footer{padding:26px 0;justify-content:space-between}
+.brand{font-size:21px;letter-spacing:-.7px;gap:10px}
+a{color:#1949cd;text-underline-offset:4px;font-weight:600}
+main{padding:6vh 0 9vh;display:grid;grid-template-columns:4fr 6fr;align-items:center;gap:5%}
+h1{font-size:clamp(44px,5.3vw,78px);line-height:1.04;letter-spacing:-.055em;margin:0}
+span{color:#295aff}
+p,figcaption{color:#405174}
+p{font-size:18px;max-width:55ch}
+figure{margin:0}
+figure img{display:block;width:100%;height:auto;border:1px solid #c8d5f0;border-radius:12px;box-shadow:0 16px 42px #15348218}
+figcaption{margin-top:14px;font-size:14px}
+button,.cta{background:#244ff4;color:white;text-decoration:none;font:600 16px system-ui;border:0;border-radius:9px;padding:14px 20px;cursor:pointer}
+button:hover,.cta:hover{background:#1737ae}
+section{padding:32px 0;border-block:1px solid #cad5ef}
+h2{font-size:32px;letter-spacing:-1px;margin:0}
+pre{padding:20px;border-radius:10px;overflow:auto;background:#0c193e;color:#e5edff;font-size:15px}
+@media(max-width:850px){main{display:block;padding:32px 0}figure{margin-top:38px}nav{gap:14px}header,footer{font-size:14px}h1{font-size:clamp(43px,9vw,68px)}}
+</style>
+<header>
+ <strong class="brand"><img width="34" height="34" src="mark.svg" alt="">Agent Studio</strong>
+ <nav><a href="https://github.com/junghun9806/agent-studio/blob/main/readme_detail.md">Examples</a>
+ <a href="https://github.com/junghun9806/agent-studio/blob/main/README_Ko.md" lang="ko">한국어 가이드</a>
+ <a href="https://github.com/junghun9806/agent-studio">GitHub ↗</a></nav>
+</header>
+<main>
+ <div>
+  <h1>Design your<br>AI team.<br><span>Test every<br>handoff.</span></h1>
+  <p>Draw a workflow and check who can pass work to whom. Simulate routes locally without a model key. Connect OpenClaw when you’re ready for live runs.</p>
+  <nav><button id="play" type="button">Play 21 s demo</button><a href="#start">Run locally ↓</a></nav>
+ </div>
+ <figure>
+  <img id="editor" src="editor.png" alt="Review lead routes a task to a procedure reviewer and an evidence reviewer. Both connect to the editor." width="1280" height="800">
+  <figcaption>Try the shortcut. A route through a reviewer succeeds. Going straight from the lead to the editor is blocked because there’s no direct link.</figcaption>
+ </figure>
+</main>
+<section id="start">
+ <h2>Run your first simulation</h2>
+ <p>Use Git and Python 3.10 or newer in a Linux shell.</p>
+ <pre><code>git clone https://github.com/junghun9806/agent-studio.git
+cd agent-studio
+python3 studio.py serve</code></pre>
+ <ol>
+  <li>Open <a href="http://127.0.0.1:8765/?lang=en">the local editor</a>. Choose <strong>Projects → Parallel review</strong> and save.</li>
+  <li>Click <strong>Simulate</strong>. Run <code>manager → methods → editor</code> with the input “Check the installation steps.”</li>
+  <li>Remove the middle step and run again. Compare both attempts in <strong>History</strong>.</li>
+ </ol>
+ <p>The simulator checks paths with placeholder text. Live model calls require separate setup and may incur charges.</p>
+</section>
+<footer><a href="https://github.com/junghun9806/agent-studio#cli-and-mcp">CLI and MCP</a>
+<a href="https://github.com/junghun9806/agent-studio/blob/main/docs/ROADMAP.md">Roadmap</a>
+<a href="https://github.com/junghun9806/agent-studio/blob/main/LICENSE">MIT License</a></footer>
+<script>
+const play=document.querySelector('#play'), editor=document.querySelector('#editor')
+let timer
+function stop(){
+ clearTimeout(timer)
+ editor.src='editor.png'
+ play.textContent='Play 21 s demo'
+}
+play.onclick=()=>{
+ if(editor.getAttribute('src')==='demo.gif')return stop()
+ play.textContent='Stop demo'
+ editor.onload=()=>{editor.onload=null;if(editor.getAttribute('src')==='demo.gif')timer=setTimeout(stop,21200)}
+ editor.src='demo.gif'
+}
+</script>
+</html>
