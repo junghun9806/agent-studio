@@ -1,0 +1,210 @@
+"""Build a bounded, reproducible development task from the committed bilingual backlog."""
+from collections import defaultdict
+import difflib
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import subprocess
+
+from . import improvement
+from .git_cycle import GitCycle, OID, PRIVATE, require
+from .i18n import tr
+from .quality import read_output
+
+DOCS = ("docs/ROADMAP.md", "docs/ROADMAP_Ko.md")
+# Ranked candidates, never arbitrary paths supplied by the model.
+SCOPES = {
+    "1": "frontend/graph.js frontend/graph.test.mjs frontend/app.js frontend/index.html frontend/manage.js frontend/ko.js frontend/style.css",
+    "2": "frontend/graph.js frontend/graph.test.mjs frontend/app.js frontend/style.css frontend/index.html frontend/ko.js",
+    "3": "frontend/manage.js frontend/graph.test.mjs frontend/graph.js frontend/app.js frontend/ko.js frontend/style.css",
+    "4": "backend/workflow.py backend/test_workflow.py frontend/openclaw.js frontend/openclaw.test.mjs frontend/app.js",
+    "routing": "frontend/manage.js frontend/openclaw.test.mjs frontend/openclaw.js backend/deployment.py backend/test_deployment.py frontend/ko.js",
+    "agents": "backend/workflow.py backend/test_workflow.py backend/runtime.py backend/deployment.py backend/test_deployment.py",
+}
+PROCEDURES = {
+    "canvas": "Trace membership by ID. Preserve the saved design and routes. Test empty, shared and cyclic groups. Escape user labels and use the current localization helpers.",
+    "editing": "Compare before and after permissions, preserve IDs and undo. Exercise allowed and rejected edits.",
+    "routing": "Trace the original input through each handoff. Preserve existing permissions and explicit routes. Distinguish planned from observed behavior.",
+    "lifecycle": "Check ownership, role limits and budget before any transition. Preserve active work, independent review and rollback. Test duplicates and interruption.",
+}
+
+
+def team():
+    project = improvement.design()
+    project["name"] = tr("Agent Studio · Roadmap", "Agent Studio · 로드맵")
+    roles = {
+        "planner": tr("Break the selected checkbox into small steps. Name the work for each specialist and the supplied procedure to use. Relay the task, constraints and acceptance criteria concisely. The developer receives source directly. Never repeat source.",
+                      "선택한 항목을 작은 단계로 분해하고 담당자와 사용할 절차를 지정한다. 과제, 제약과 완료 조건을 간결하게 전달한다. 개발자에게 원문이 직접 제공되므로 반복하지 않는다."),
+        "developer": tr('Use shared.original_input excerpts. Return one JSON object {"edits":[{"file":"path","before":"unique exact original span","after":"replacement"}],"rationale":"...","test_plan":"..."}. Implement the entire checkbox with a regression test in an existing test file. Up to 12 nonoverlapping edits, use original text on every round. Do not run commands or edit the roadmap. Report insufficient context instead of guessing.',
+                        'shared.original_input 발췌를 사용해 {"edits":[{"file":"경로","before":"고유한 원문","after":"교체문"}],"rationale":"근거","test_plan":"검사"} JSON 하나를 반환한다. 항목 전체를 구현하고 기존 테스트 파일에 회귀 검사를 추가한다. 매 라운드 원문 기준으로 겹치지 않는 12곳까지 수정한다. 명령 실행과 로드맵 수정은 금지한다. 맥락 부족은 명시한다.'),
+    }
+    for key, role in roles.items():
+        project["agents"][key]["role"] = role
+    return project
+
+
+def rules():
+    return dict(improvement.policy(), input_agents=["developer"],
+                objective=tr("Deliver one complete roadmap checkbox with regression coverage. Review proposed behavior and tests. Execution follows review.",
+                             "로드맵 한 항목과 회귀 검사를 완성한다. 제안된 동작과 검사를 검토한다. 실제 실행은 검토 후 진행한다."))
+
+
+def git(root, *args):
+    return subprocess.check_output(["git", "--no-replace-objects", *args], cwd=root).decode()
+
+
+def parse(text):
+    section = None
+    result = {}
+    for line in text.splitlines():
+        heading = re.match(r"^## (\d+)\. ", line)
+        if line.startswith("## "):
+            section = heading[1] if heading else None
+        elif line in ("### First implementation slice", "### 첫 구현 범위"):
+            section = "routing"
+        elif line.startswith(("### Automatic agent registration", "### 실행 중 에이전트 자동 등록")):
+            section = "agents"
+        elif line.startswith("### "):
+            section = None
+        if section and re.match(r"^- \[[ xX]\] ", line):
+            result.setdefault(section, []).append(line)
+    return result
+
+
+def excerpt(source, task, size):
+    if len(source) <= size:
+        return [source]
+    terms = set(re.findall("[a-z]{4,}", task.lower())) - {"with", "from", "show", "when", "each"}
+    if terms & {"agent", "role", "automation", "temporary", "registration", "roles"}:
+        terms.update(("job", "workflow", "agent", "running", "access"))
+    else:
+        terms.update(("group", "sidebar", "render", "aside", "selection", "parent", "agents"))
+    lines = source.splitlines(True)
+    blocks = {}
+    for i, line in enumerate(lines):
+        score = sum(word in line.lower() for word in terms)
+        if re.match(r"function (render|choose|inspect|showPanel)\(", line):
+            score += 6
+        if score or i == 0:
+            blocks[i] = score + (3 if i == 0 else 0)
+    chosen = set()
+    for i in sorted(blocks, key=blocks.get, reverse=True):
+        window = set(range(max(0, i-4), min(len(lines), i+9))) - chosen
+        length = sum(len(lines[j]) for j in window)
+        if length <= size:
+            chosen.update(window)
+            size -= length
+    parts = []
+    for i in sorted(chosen):
+        if i-1 not in chosen:
+            parts.append("")
+        parts[-1] += lines[i]
+    return parts
+
+
+def is_test(name):
+    return Path(name).name.startswith("test_") or name.endswith(".test.mjs")
+
+
+def plan(root, task=None, base=None):
+    base = base or git(root, "rev-parse", "refs/heads/main").strip()
+    require(isinstance(base, str) and OID.fullmatch(base), "Invalid base.", "기준 커밋 오류")
+    docs = {name:git(root, "show", base+":"+name) for name in DOCS}
+    en, ko = [parse(text) for text in docs.values()]
+    status = lambda groups: {s:[line[3].lower() for line in rows] for s,rows in groups.items()}
+    require(en and status(en) == status(ko) and all(t.endswith("\n") for t in docs.values()), "Check bilingual roadmap alignment.", "두 로드맵의 항목과 진행률을 확인하세요.")
+    queue = {f"{section}.{i}": (section, line, ko[section][i-1])
+             for section in sorted(en, key=lambda s: int(s) if s.isdigit() else 1000)
+             for i, line in enumerate(en[section], 1) if line.startswith("- [ ] ")}
+    if task is None and not queue:
+        return None
+    task = task or next(iter(queue))
+    require(task in queue, "Select an open task.", "미완료 항목을 선택하세요.")
+    section, line, translated = queue[task]
+    require(section in SCOPES, "Define a file scope for this milestone.", "이 단계의 파일 범위를 지정하세요.")
+    tracked = set(git(root, "ls-tree", "-r", "--name-only", base).splitlines())
+    files = [name for name in SCOPES[section].split() if name in tracked]
+    require(any(map(is_test, files)) and any(not is_test(p) for p in files),
+            "Scope requires code and tests.", "코드와 테스트가 모두 필요합니다.")
+    skill = {"1":"canvas","2":"canvas","3":"editing","agents":"lifecycle"}.get(section, "routing")
+    tail = docs[DOCS[0]].split(line+"\n", 1)[-1].split("\n## ",1)[0]
+    milestone = next((s for s in tail.splitlines() if s.startswith("**Done when**")), "")
+    packet = dict(base=base, task=task, goal=line[6:], milestone_context=milestone,
+                  procedure={skill:PROCEDURES[skill]}, excerpts={})
+    full = {}
+    for name in files:
+        source = git(root, "show", base+":"+name)
+        full[name] = source
+        budget = {"frontend/app.js":6500, "backend/workflow.py":6500,
+                  "frontend/index.html":4500}.get(name, 3000)
+        chunks = excerpt(source, line, budget)
+        if chunks:
+            packet["excerpts"][name] = chunks
+    text = json.dumps(packet, ensure_ascii=False)
+    require(len(text) <= 32000 and not PRIVATE.search(text),
+            "Oversized input or possible private material. Check the scope.", "입력 크기 또는 민감 정보 후보를 확인하세요.")
+    return dict(packet=packet, docs=docs, lines=[line, translated], sources=full, queue=list(queue))
+
+
+def materialize(spec, job, cfg):
+    packet = spec["packet"]
+    require(job.get("status") == "succeeded" and job.get("stop_reason") == "passed"
+            and not job.get("continued_by") and job.get("mode") == "parallel"
+            and all(job.get(k) == v for k,v in cfg.items()) and json.loads(job["input"]) == packet,
+            "Expected a matching passing roadmap job.", "일치하는 로드맵 검토 통과 작업이 필요합니다.")
+    outputs = {s["agent"]:read_output(s) for s in job["steps"] if s["agent"] in ("reviewer","qc","developer")}
+    require(all(outputs[k]["verdict"] == "pass" for k in ("reviewer","qc")),
+            "Both reviews must pass.", "두 검토 모두 통과해야 합니다.")
+    edits = outputs["developer"]["edits"]
+    require(isinstance(edits, list) and 1 <= len(edits) <= 12, "Expected 1–12 edits.", "수정은 1~12건이어야 합니다.")
+    spans = defaultdict(list)
+    for edit in edits:
+        name, before, after = (edit[k] for k in ("file","before","after"))
+        require(name in packet["excerpts"] and isinstance(before,str) and before.strip()
+                and isinstance(after,str) and before != after and len(after) <= 12000
+                and "\0" not in after and any(before in part for part in packet["excerpts"][name])
+                and spec["sources"][name].count(before) == 1, "Invalid file or original span.", "파일 또는 교체할 원문 오류")
+        start = spec["sources"][name].index(before)
+        spans[name].append((start, start+len(before), after))
+    require(any(map(is_test, spans)) and any(not is_test(p) for p in spans),
+            "Include implementation and regression tests.", "구현과 회귀 검사를 함께 제출하세요.")
+    changed = {}
+    for name, changes in spans.items():
+        value = spec["sources"][name]
+        boundary = len(value)
+        for start, end, after in sorted(changes, reverse=True):
+            require(end <= boundary, "Overlapping edits.", "수정 범위가 겹칩니다.")
+            value = value[:start]+after+value[end:]
+            boundary = start
+        require(value.endswith("\n") and value != spec["sources"][name], "Invalid result.", "수정 결과 오류")
+        if name.endswith(".py"):
+            compile(value, name, "exec", dont_inherit=True)
+        changed[name] = value
+    links = " · ".join(f"[{name}](../{name})" for name in sorted(changed))
+    for name, line in zip(DOCS, spec["lines"]):
+        require(spec["docs"][name].splitlines().count(line) == 1, "Ambiguous task.", "항목이 중복됩니다.")
+        changed[name] = "".join("- [x] "+line[6:]+" — "+links+"\n" if row == line+"\n" else row
+                                for row in spec["docs"][name].splitlines(True))
+    originals = {**spec["docs"], **spec["sources"]}
+    patch = "".join("".join(difflib.unified_diff(originals[n].splitlines(True), value.splitlines(True),
+                                                  "a/"+n, "b/"+n)) for n,value in changed.items())
+    hashes = {n:sha256(v.encode()).hexdigest() for n,v in changed.items()}
+    change = dict(job_id=job["id"], file="roadmap "+packet["task"], patch=patch,
+                  sha256=sha256(patch.encode()).hexdigest())
+    return change, hashes
+
+
+class RoadmapCycle(GitCycle):
+    def __init__(self, root, spec, job, cfg):
+        change, hashes = materialize(spec, job, cfg)
+        self._init(root, spec["packet"]["base"], change, hashes)
+
+    def test(self, work, log):
+        skipped = super().test(work, log)
+        results = log.read_text(errors="replace")
+        if any(name.startswith("frontend/") for name in self.digests):
+            require("SKIP • JS checks" not in results, "JavaScript tests required.", "JavaScript 검사가 필요합니다.")
+        if "frontend/openclaw.test.mjs" in self.digests:
+            require("SKIP • DOM checks" not in results, "DOM tests required.", "DOM 검사가 필요합니다.")
+        return skipped

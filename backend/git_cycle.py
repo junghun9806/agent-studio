@@ -26,8 +26,7 @@ def require(condition, en, ko):
         raise ValueError(tr(en, ko))
 
 
-def run_tests(folder, log):
-    """Run the committed suite without the checkout's .git, credentials or network."""
+def sandbox(folder):
     bwrap = shutil.which("bwrap")
     require(bwrap, "Install bubblewrap to test candidates.", "후보 검사에 bubblewrap이 필요합니다.")
     cmd = [bwrap, "--unshare-all", "--die-with-parent", "--new-session", "--cap-drop", "ALL",
@@ -43,11 +42,17 @@ def run_tests(folder, log):
         binary = shutil.which(name)
         if binary:
             cmd += ["--ro-bind", str(Path(binary).resolve()), "/tools/" + name]
+    return cmd, {"PATH": "/tools:/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8",
+                 "STUDIO_OPENCLAW_ENABLED": "0", "STUDIO_LANG": "en"}
+
+
+def run_tests(folder, log):
+    """Run the committed suite without the checkout's .git, credentials or network."""
+    cmd, env = sandbox(folder)
     cmd += ["/bin/sh", "scripts/test.sh"]
     with log.open("wb") as output:
         test = subprocess.run(cmd, stdout=output, stderr=subprocess.STDOUT, timeout=600,
-                              env={"PATH": "/tools:/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8",
-                                   "STUDIO_OPENCLAW_ENABLED": "0", "STUDIO_LANG": "en"})
+                              env=env)
     require(test.returncode == 0, f"Sandbox or tests failed. See {log}", f"격리 실행 또는 검사 실패. {log} 확인")
     text = log.read_text(errors="replace")
     require("Ran " in text, "Missing test results.", "검사 결과가 없습니다.")
@@ -56,11 +61,18 @@ def run_tests(folder, log):
 
 class GitCycle:
     def __init__(self, root, packet, change):
+        request(packet["file"], packet["source"], packet["goal"])
+        require(change["file"] == packet["file"], "File mismatch.", "파일이 일치하지 않습니다.")
+        self._init(root, packet.get("base", ""), change, {packet["file"]: change["sha256"]})
+        require(self.git("show", self.base+":"+self.file, raw=True) == packet["source"].encode(),
+                "Source does not match its commit.", "원문과 기준 커밋이 다릅니다.")
+
+    def _init(self, root, base, change, digests):
         self.root = Path(root).resolve()
-        self.base = packet.get("base", "")
-        self.file = packet["file"]
+        self.base = base
+        self.file = change["file"]
         self.change = change
-        request(self.file, packet["source"], packet["goal"])
+        self.digests = digests
         require(OID.fullmatch(self.base), "Start a new job pinned to a Git commit.",
                 "Git 커밋이 기록된 새 작업을 시작하세요.")
         require(re.fullmatch("[0-9a-f]{32}", change["job_id"]), "Invalid job ID.", "작업 ID 오류")
@@ -71,8 +83,12 @@ class GitCycle:
         self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.record = self.folder / "status.json"
         self.meta = dict(base=self.base, branch=self.branch, file=self.file, sha256=change["sha256"])
-        require(self.git("show", self.base+":"+self.file, raw=True) == packet["source"].encode(),
-                "Source does not match its commit.", "원문과 기준 커밋이 다릅니다.")
+        if len(digests) > 1:
+            self.meta["files"] = digests
+
+    def matches(self, tree):
+        return all(sha256(self.git("show", tree+":"+name, raw=True)).hexdigest() == digest
+                   for name, digest in self.digests.items())
 
     def git(self, *args, raw=False, data=None, env=None):
         clean = {k:v for k,v in os.environ.items() if not k.startswith("GIT_")}
@@ -115,11 +131,14 @@ class GitCycle:
         commit = self.state.get("commit", "")
         require(OID.fullmatch(commit) and self.git("rev-parse", self.ref) == commit
                 and self.git("show", "-s", "--format=%P", commit) == self.base
-                and self.git("diff", "--name-only", self.base, commit) == self.file
-                and sha256(self.git("show", commit+":"+self.file, raw=True)).hexdigest() == self.meta["sha256"]
+                and set(self.git("diff", "--name-only", self.base, commit).splitlines()) == self.digests.keys()
+                and self.matches(commit)
                 and self.git("rev-parse", commit+"^{tree}") == self.state["tree"],
                 "Candidate branch or commit changed.", "후보 브랜치 또는 커밋이 변경되었습니다.")
         return commit
+
+    def test(self, work, log):
+        return run_tests(work, log)
 
     def prepare(self):
         if self.state.get("commit"):
@@ -137,20 +156,21 @@ class GitCycle:
             index = {"GIT_INDEX_FILE": str(Path(tmp)/"index")}
             self.git("read-tree", self.base, env=index)
             self.git("apply", "--cached", "--whitespace=error", "-", data=patch, env=index)
-            require(self.git("diff", "--cached", "--name-only", self.base, env=index) == self.file,
+            require(set(self.git("diff", "--cached", "--name-only", self.base, env=index).splitlines())
+                    == self.digests.keys(),
                     "Unexpected change scope.", "요청 범위를 벗어난 변경입니다.")
             require(all(row.startswith(("100644 ", "100755 ")) for row in
                         self.git("ls-files", "-s", env=index).splitlines()),
                     "Only regular files supported.", "일반 파일만 지원합니다.")
             tree = self.git("write-tree", env=index)
-            require(sha256(self.git("show", tree+":"+self.file, raw=True)).hexdigest() == self.meta["sha256"],
+            require(self.matches(tree),
                     "Candidate content mismatch.", "수정안 내용이 일치하지 않습니다.")
             work = Path(tmp)/"candidate"
             work.mkdir()
             self.git("checkout-index", "--all", "--prefix="+str(work)+"/", env=index)
             self.save(stage="testing", tree=tree)
             try:
-                skipped = run_tests(work, self.folder/"tests.log")
+                skipped = self.test(work, self.folder/"tests.log")
             except (OSError, ValueError, subprocess.SubprocessError):
                 self.save(stage="test_failed")
                 raise

@@ -24,8 +24,9 @@ def call(db, name, **args):
     return result
 
 
-def setup(db):
-    team = design()
+def setup(db, team=None, rules=None):
+    team = team or design()
+    rules = rules or policy()
     for row in call(db, "list_projects")["projects"]:
         if row["name"] == team["name"]:
             saved = call(db, "get_project", project_id=row["id"])
@@ -38,8 +39,8 @@ def setup(db):
     ref = dict(project_id=saved["id"], version=saved["version"])
     profile = call(db, "get_loop_profile", project_id=saved["id"])
     if profile["config"] is None:
-        profile = call(db, "save_loop_profile", **ref, revision=0, path=PATH, loop=policy())
-    if profile["version"] != saved["version"] or profile["config"] != dict(path=PATH, loop=policy()):
+        profile = call(db, "save_loop_profile", **ref, revision=0, path=PATH, loop=rules)
+    if profile["version"] != saved["version"] or profile["config"] != dict(path=PATH, loop=rules):
         raise ValueError(tr("Review profile changed. Check settings before running.",
                             "검토 설정이 변경되었습니다. 실행 전 확인하세요."))
     return dict(**ref, **profile["config"])

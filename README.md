@@ -212,6 +212,8 @@ Access shown in the design is calculated from the project. Real folder mounts re
 
 [Manage branches, tests, pull requests and approvals](docs/git-workflow.md)
 
+[Run a roadmap item](docs/roadmap-development.md) with `./run-development --roadmap`. Preview the selected files and limits before adding `--run` for a paid cycle.
+
 ## CLI and MCP
 
 The web editor, CLI and MCP tools use `data/studio.sqlite3` by default. These commands can run with the web server stopped.
