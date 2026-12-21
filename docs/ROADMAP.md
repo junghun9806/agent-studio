@@ -18,6 +18,7 @@ This baseline comes from source inspection at commit `4703f09`. The checklists b
 | --- | --- | --- |
 | Project access | Web editor, CLI and MCP share projects and run history | [README](../README.md) |
 | Organization | Groups have a parent, direct members, permission inheritance and membership-only options | [Management editor](../frontend/manage.js) |
+| Instructions and skills | Deployment writes agent instructions to `AGENTS.md` and directs the agent to read applicable `SKILL.md` files. | [Deployment](../backend/deployment.py) at `bb90fde` |
 | Canvas | Agents and channels appear as nodes. Connections link their IDs. | [Graph model](../frontend/graph.js) and [renderer](../frontend/app.js) |
 | Execution | Simulation and OpenClaw workflows support reviewing how tasks move between agents | [Workflow](../backend/workflow.py) and [OpenClaw UI](../frontend/openclaw.js) |
 
@@ -26,6 +27,27 @@ This baseline comes from source inspection at commit `4703f09`. The checklists b
 Keep organization, routing and permissions separate. A group describes membership. A connection describes a handoff. Access rules determine which resources an agent can use. Expanding a department must leave all three unchanged.
 
 Use one project design across views. An agent may appear under several groups. Each appearance opens the same agent by ID. Count distinct agents in summaries and keep ungrouped agents visible. A group can serve as a visual container without requiring a coordinator or an extra model call.
+
+## Proposed direction — Choose how to handle a task
+
+Start with the current agent. When adding work to a team, offer three choices. Keep existing explicit handoffs intact until the owner edits them.
+
+| Choose | When | Example |
+| --- | --- | --- |
+| Standing instruction in `AGENTS.md` | A short rule applies across tasks. | Result Analyst always records the source and units of each measurement. |
+| Reusable skill in `SKILL.md` | A recurring procedure needs steps, examples or a template. The current agent has the context and permissions to perform it. | Result Analyst uses a chart skill to plot the measurements and label the axes. |
+| Handoff to another agent | The task needs independent judgment, isolated context, separate permissions or parallel investigation. | A reviewer independently checks the measurements against the source before publication. |
+
+Show instructions and skills in the agent inspector. A skill can appear as a badge on its agent. Reserve canvas connections for actual handoffs. A department can organize shared procedures even if one agent performs all of them.
+
+### First implementation slice
+
+- [ ] In the task editor, default to the current agent. Preview the standing rules, available skill descriptions and any explicit handoff. Show which files will change before deployment.
+- [ ] Let teams share a versioned skill by reference. Require explicit assignment to an agent. Load the full procedure only when selected. Flag conflicting rules during preview. Skill assignment must preserve tool and resource permissions.
+- [ ] In simulation, show the planned choice and reason. In run history, distinguish a planned skill from confirmed use. Mark use as unknown when the runtime provides no evidence.
+- [ ] Compare the same chart task with a local skill and a delegated chart agent. Use identical input and check values, units and source attribution. Record elapsed time, model calls and token use when available. Keep independent review as a separate test.
+
+**Done when** Result Analyst can produce a chart without registering another agent, and an explicitly requested independent review still reaches the reviewer. The owner can inspect both paths and compare quality and cost before changing defaults.
 
 ## Example project
 
