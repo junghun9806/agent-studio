@@ -133,7 +133,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       });
     }
     $('#oc-deploy').onclick = () => {
-      if (!confirm(`${d.name} v${project.version}${t("using")} ${model.trim()} ${t("as the model? This replaces any existing deployment.")}`)) return;
+      if (!confirm(`${d.name} v${project.version} ${t("using")} ${model.trim()} ${t("as the model? This replaces any existing deployment.")}`)) return;
       perform(t("Validating and deploying…"), () => api('deploy',{...revision,model:model.trim()}), data => {
         status = data;
         model = status.model || model.trim();
@@ -212,7 +212,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     $('[data-gateway=stop]').disabled = !enabled || !g.running;
     $('[data-gateway=restart]').disabled = !(ready() && g.running);
     $('#oc-deployed').textContent = dep ?
-      `${t("Active deployment ·")} ${dep.project_id===project?.id?t("This project"):dep.project_id.slice(0,8)} v${dep.version} · ${data.model} ${t("· Agents")} ${dep.agents.length}${t("")}` :
+      `${t("Active deployment ·")} ${dep.project_id===project?.id?t("This project"):dep.project_id.slice(0,8)} v${dep.version} · ${data.model} ${t("· Agents")} ${dep.agents.length}` :
       t("No project deployed yet.");
     if (dep) $('#oc-deployed').textContent += dep.sandbox ? t(" · Docker sandbox configured") : t(" · No sandbox configured");
     const skills = Object.entries(dep?.installed_skills || {}).filter(([,ids]) => ids.length);
@@ -238,7 +238,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
   }
 
   function confirmCall(ids, action = t("Start a live run"), mode = 'sequential', loop) {
-    if (loop) action += ` ${t("for up to")} ${loop.max_rounds}${t("rounds (up to")} ${loop.max_seconds}${t("seconds ·")} ${loop.max_tokens}${t("reported tokens)")}`;
+    if (loop) action += ` ${t("for up to")} ${loop.max_rounds} ${t("rounds (up to")} ${loop.max_seconds} ${t("seconds ·")} ${loop.max_tokens} ${t("reported tokens)")}`;
     const calls = ids.map(id => id+' · '+(d.agents[id].model || status.model));
     return confirm(`${d.name} v${project.version} · ${modes[mode]}\n${calls.join('\n')}${t("\n\nInputs and step responses are sent to the model provider and may incur charges.")} ${action} ${t("Proceed?")}`);
   }
@@ -288,8 +288,8 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       agent(d,e.target) && !prefix.includes(e.target)).map(e => e.target) : agents;
     function steps() {
       $('#oc-path').innerHTML = path.map((id,i) => `<div class="row step"><span>${i+1}</span>
-        <select aria-label="${i+1}${t(" step")}">${choices(id,next(path.slice(0,i)))}</select>
-        <button aria-label="${i+1}${t("Remove from step")}" ${disabled(i)}>${icon('x')}</button></div>`).join('');
+        <select aria-label="${t("Step")} ${i+1}">${choices(id,next(path.slice(0,i)))}</select>
+        <button aria-label="${t("Remove from step")} ${i+1}" ${disabled(i)}>${icon('x')}</button></div>`).join('');
       root.querySelectorAll('.step').forEach((el,i) => {
         el.querySelector('select').onchange = e => { path.splice(i,path.length,e.target.value); steps(); };
         el.querySelector('button').onclick = () => { path.splice(i); steps(); };

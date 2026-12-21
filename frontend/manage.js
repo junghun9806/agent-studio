@@ -19,7 +19,7 @@ export function manageDesign({d, selection, esc, dialog, action, request, mode, 
       ${Object.entries(items).map(([id,item])=>`<button class="entry" data-item="${esc(id)}">
         <strong>${esc(item.name || id)}</strong><small>${esc(kind==='groups'?item.agents.length+t(" members"):kind==='resources'?d.groups[item.owner].name:id)}</small></button>`).join('')}
       ${blocked?`<p>${kind==='skills'?t("Add an agent first."):t("Add a group first.")}</p>`:
-        `<button id="new-item" class="primary">${tabs[kind]} ${t("Add")}</button>`}`);
+        `<button id="new-item" class="primary">${kind==='groups'?t("Add group"):kind==='resources'?t("Add resource"):t("Add skill")}</button>`}`);
     for (const el of document.querySelectorAll('#body [data-section]')) el.onclick=()=>home(el.dataset.section);
     for (const el of document.querySelectorAll('#body [data-item]')) el.onclick=()=>edit(kind,el.dataset.item);
     if ($('#new-item')) $('#new-item').onclick=()=>edit(kind,'');

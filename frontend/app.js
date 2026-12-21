@@ -461,7 +461,7 @@ function inspect() {
     ${keys.map(field).join('')}
     ${edge ? '' : `<div class="row">${field('x')}${field('y')}</div><h3>${t("Link")}</h3>${links}`}
     <button class="outline" id="link">${icon(edge?'edge':'plus')}${edge?t("Edit connection"):t("Add link")}</button>
-    <button class="danger" id="delete">${icon('trash')}${edge?t("Link"):isAgent?t("Agent"):t("Channel")} ${t("Delete")}</button>`);
+    <button class="danger" id="delete">${icon('trash')}${edge?t("Delete link"):isAgent?t("Delete agent"):t("Delete channel")}</button>`);
   if (!edge) keys.push('x','y');
   keys.forEach(key => bindField($('#'+key),n,key));
   box.querySelectorAll('[data-link]').forEach(el => el.onclick = () => choose(Number(el.dataset.link)));
@@ -514,10 +514,9 @@ function endpoints(source,target) {
     <label>${t("To")}<select id="target">${choices(target)}</select></label>`;
 }
 function nodeDialog(person) {
-  const name = person?t("Agent"):t("Channel");
   dialog(person?t("Add agent"):t("Add channel"),`<form>
     <label>ID<input required id="node-id" maxlength="48" placeholder="${person?'operator':'telegram'}" autocomplete="off"></label>
-    <p>${t("Start with a lowercase letter or digit. Hyphens")}${person?t("and underscores"):''}${t("are allowed.")}</p>
+    <p>${person?t("Agent IDs start with a lowercase letter or digit. Hyphens and underscores are allowed."):t("Channel IDs start with a lowercase letter or digit. Hyphens are allowed.")}</p>
     <label>${t("Name")}<input id="node-name" placeholder="${t("Leave blank to use ID")}"></label>
     <button id="create" class="primary">${t("Add")}</button></form>`);
   $('form').onsubmit = e => {
@@ -607,8 +606,8 @@ function runDialog(path=suggestedPath(d), input='') {
   $('#run-input').value = input;
   function steps() {
     $('#path').innerHTML = path.map((id,i)=>`<div class="row step"><span>${i+1}</span>
-      <select class="run-step" aria-label="${i+1}${t(" step")}">${choices(id,i?Object.keys(d.agents):undefined)}</select>
-      <button class="remove-step" aria-label="${i+1}${t(" remove step")}" ${path.length===1?'disabled':''}>${icon('x')}</button></div>`).join('');
+      <select class="run-step" aria-label="${t("Step")} ${i+1}">${choices(id,i?Object.keys(d.agents):undefined)}</select>
+      <button class="remove-step" aria-label="${t("Remove step")} ${i+1}" ${path.length===1?'disabled':''}>${icon('x')}</button></div>`).join('');
     document.querySelectorAll('.run-step').forEach((el,i)=>el.onchange=()=>path[i]=el.value);
     document.querySelectorAll('.remove-step').forEach((el,i)=>el.onclick=()=>{ path.splice(i,1); steps(); });
   }

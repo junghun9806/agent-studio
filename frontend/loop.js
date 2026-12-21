@@ -110,7 +110,7 @@ export function reviewActions({$,job,url,api,perform,showJob,esc,canContinue,con
   panel.innerHTML=(job.stop_reason==='passed'?t("<button class=\"primary\" id=\"oc-approve\">Approve result</button>"):'')+
     (job.missing_usage?t("<p>Cumulative usage unavailable.</p>"):`
     <details><summary>${budget?t("Extend budget and resume"):t("Request changes and review")}</summary>
-      <p>${t("Elapsed time")} ${Math.ceil(job.elapsed||0)}${t("seconds · Enter cumulative limits.")}</p>
+      <p>${t("Elapsed time")} ${Math.ceil(job.elapsed||0)} ${t("seconds · Enter cumulative limits.")}</p>
       <div class="row"><label>${t("Total rounds")}<input id="oc-more-rounds" type="number" max="50" value="${c.max_rounds}"></label>
       <label>${t("Total seconds")}<input id="oc-more-time" type="number" max="86400" value="${c.max_seconds}"></label>
       <label>${t("Total tokens")}<input id="oc-more-tokens" type="number" max="10000000" value="${c.max_tokens}"></label></div>
