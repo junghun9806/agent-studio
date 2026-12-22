@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import improvement, source_map
+from . import improvement, source_map, examples, designer
 from .git_cycle import GitCycle, OID, PRIVATE, require
 from .i18n import tr
 from .quality import read_output
@@ -163,6 +163,16 @@ def plan(root, task=None, base=None):
         chunks = excerpt(source, line, budget)
         if chunks:
             packet["excerpts"][name] = chunks
+    if mapped and task in examples.SAMPLES and "backend/examples.py" in tracked:
+        paths = examples.paths(examples.SAMPLES[task])
+        require(not set(paths).intersection(tracked), "Sample path already exists.", "예제 파일이 이미 있습니다.")
+        packet["create_examples"] = list(paths)
+        for name in paths:
+            full[name] = ""
+            packet["excerpts"][name] = []
+        for name in (*examples.paths("task-review"),"agent-designer/design.py","backend/examples.py"):
+            if name in tracked:
+                references[name] = git(root,"show",base+":"+name)
     if mapped:
         for test, dependencies in TEST_REFERENCES.items():
             if test in packet["excerpts"]:
@@ -263,6 +273,11 @@ def edit_span(spec, edit, index):
     name = edit["file"]
     label += " "+name
     before, after = edit.get("before"), edit.get("after")
+    if name in spec["packet"].get("create_examples",[]):
+        require(before=="" and isinstance(after,str) and 0<len(after)<=12000 and after.endswith("\n"),
+                f"{label} use empty before and full JSON ending in newline.", f"{label} 빈 before와 줄바꿈으로 끝나는 JSON을 입력하세요.")
+        designer.validate(designer.parse(after.encode()))
+        return 0,0,after
     require(isinstance(before,str) and before.strip() and isinstance(after,str)
             and before != after and len(after)<=12000 and "\0" not in after,
             f"{label} invalid replacement.", f"{label} 교체 내용 오류")
@@ -282,7 +297,7 @@ def edit_spans(spec, edits):
         start,end,after = edit_span(spec,edit,i)
         name = edit["file"]
         for left,right,_,j in spans[name]:
-            require(end <= left or start >= right, f"{name} edit[{i}] overlaps edit[{j}]. Combine them.",
+            require((end <= left or start >= right) and end!=start, f"{name} edit[{i}] overlaps edit[{j}]. Combine them.",
                     f"{name} 수정 [{i}]와 [{j}] 범위 중복. 병합하세요.")
         spans[name].append((start,end,after,i))
     return spans
@@ -299,6 +314,8 @@ def draft(spec, edits, job_id, *, complete=True):
             ("frontend/app.js","frontend/index.html","frontend/manage.js")):
         require(NAV_TEST in spans and any("assert." in after for _,_,after,_ in spans[NAV_TEST]),
                 "Include UI regression assertions.", "화면 동작에 대한 회귀 검사가 필요합니다.")
+    create = packet.get("create_examples",[])
+    require(set(create)<=spans.keys(),"Include both sample languages.","영문과 한글 예제를 모두 추가하세요.")
     changed = {}
     for name, changes in spans.items():
         value = spec["sources"][name]
@@ -308,6 +325,15 @@ def draft(spec, edits, job_id, *, complete=True):
         if name.endswith(".py"):
             compile(value, name, "exec", dont_inherit=True)
         changed[name] = value
+    if create:
+        en,ko = [designer.validate(designer.parse(changed[n].encode())) for n in create]
+        def topology(design):
+            groups = {k:(g.get("parent",""),g.get("agents",[]),g.get("membership_only",[]))
+                      for k,g in design.get("groups",{}).items()}
+            links = [(c["source"],c["target"]) for c in design["connections"]]
+            return groups,links,set(design["agents"]),set(design["channels"])
+        require(en["name"]!=ko["name"] and topology(en)==topology(ko),
+                "Keep example IDs and links aligned and localize the name.", "예제 ID와 연결을 맞추고 이름을 번역하세요.")
     links = " · ".join(f"[{name}](../{name})" for name in sorted(changed))
     for name, line in zip(DOCS if complete else (), spec["lines"]):
         require(spec["docs"][name].splitlines().count(line) == 1, "Ambiguous task.", "항목이 중복됩니다.")
@@ -315,7 +341,7 @@ def draft(spec, edits, job_id, *, complete=True):
                                 for row in spec["docs"][name].splitlines(True))
     originals = {**spec["docs"], **spec["sources"]}
     patch = "".join("".join(difflib.unified_diff(originals[n].splitlines(True), value.splitlines(True),
-                                                  "a/"+n, "b/"+n)) for n,value in changed.items())
+                                                  "/dev/null" if n in create else "a/"+n, "b/"+n)) for n,value in changed.items())
     hashes = {n:sha256(v.encode()).hexdigest() for n,v in changed.items()}
     change = dict(job_id=job_id, file="roadmap "+packet["task"], patch=patch,
                   sha256=sha256(patch.encode()).hexdigest())

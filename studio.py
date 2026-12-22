@@ -13,6 +13,7 @@ import sys
 from urllib.parse import urlsplit
 
 from backend.service import Service
+from backend.examples import published
 from agent_tools import serve_stdio, tools, invoke
 
 ROOT = Path(__file__).resolve().parent
@@ -22,7 +23,7 @@ TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".j
 
 
 def asset(path):
-    if path in ("/examples/task-review.json", "/examples/experiment-analysis.json", "/examples/parallel-review.json"):
+    if path.startswith("/examples/") and path in {f"/examples/{key}.json" for key in published()}:
         return ROOT / "agent-designer" / "examples" / ("ko" if korean() else "") / Path(path).name
     if path == "/":
         path = "/index.html"

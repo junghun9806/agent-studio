@@ -159,6 +159,13 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                 'The draft starts with the previous edits in order. Current count: '+str(len(draft))+
                 '. To submit the whole draft without repeating it use {"status":"final","answer":'
                 '{"use_draft":true,"rationale":"...","test_plan":"..."}}. You may alternatively supply edits in full.')
+        if spec["packet"].get("create_examples"):
+            instructions += (" Scope update superseding prior path objections. Create BOTH approved files: "
+                +json.dumps(spec["packet"]["create_examples"])+
+                ". For each use before as an empty string and after as a complete valid design JSON string "
+                "ending with a newline. New paths are empty, do not request reads for them. Read task-review examples "
+                "for schema. Keep matching IDs and routes. HTTP and MCP automatically expose the pair as nested-teams. "
+                "Add it to the UI examples menu and translations. No server edits needed.")
         if roadmap.NAV_TEST in spec["packet"]["excerpts"]:
             instructions += (" In jsdom, tick() does not reload the document. Check the stored language "
                              "preference there and leave actual reload checks to Playwright.")

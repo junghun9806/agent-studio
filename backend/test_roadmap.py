@@ -363,6 +363,35 @@ class RoadmapTests(unittest.TestCase):
         read_sources(spec,dict(ranges=[dict(file=e["file"]) for e in self.edits]),seen,self.root)
         roadmap.draft(roadmap.with_reads(spec,dict(source_reads=seen)),self.edits,"f"*32)
 
+    def test_create_scoped_bilingual_examples(self):
+        from . import examples
+        (self.root/"backend").mkdir()
+        for name in ("source_map.py","agent_turn.py","examples.py"):
+            (self.root/"backend"/name).touch()
+        self.git("add",".")
+        self.git("commit","-qm","support examples")
+        self.assertNotIn("create_examples",roadmap.plan(self.root)["packet"])
+        with patch.dict(examples.SAMPLES,{"1.1":"nested-teams"}):
+            spec = roadmap.plan(self.root)
+        en,ko = spec["packet"]["create_examples"]
+        self.assertNotIn("agent-designer/examples/task-review.json",spec["packet"]["excerpts"])
+        additions = [dict(file=n,before="",after=(examples.ROOT/path).read_text())
+                     for n,path in ((en,"task-review.json"),(ko,"ko/task-review.json"))]
+        spec = roadmap.with_reads(spec,dict(source_reads={e["file"]:[[1,1]] for e in self.edits}))
+        for invalid in (additions[:1], additions*2, [dict(additions[0],after="{}\n"),additions[1]],
+                        [dict(additions[0],file="arbitrary.json"),additions[1]]):
+            with self.assertRaises(ValueError):
+                roadmap.draft(spec,self.edits+invalid,"f"*32)
+        cycle = roadmap.RoadmapCycle.preview_draft(self.root,spec,self.edits+additions,"f"*32)
+        with tempfile.TemporaryDirectory() as tmp:
+            _,work = cycle.checkout_candidate(tmp)
+            for edit in additions:
+                self.assertEqual((work/edit["file"]).read_text(),edit["after"])
+            with patch.object(examples,"ROOT",work/"agent-designer/examples"):
+                self.assertIn("nested-teams",examples.published())
+                (work/ko).unlink()
+                self.assertNotIn("nested-teams",examples.published())
+
     def test_large_packet_keeps_browser_checks_and_rejects_private_content(self):
         (self.root/"integration").mkdir()
         (self.root/roadmap.NAV_TEST).write_text("assert.ok(true);\n")

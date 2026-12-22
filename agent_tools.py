@@ -6,6 +6,7 @@ import re
 import sys
 
 from backend.designer import parse
+from backend.examples import published
 from backend.i18n import korean
 
 EXAMPLES = Path(__file__).resolve().parent / "agent-designer" / "examples"
@@ -27,7 +28,7 @@ def register(name, description, properties, *, write=False):
 
 register("list_projects", "List saved project IDs, names and current versions.", {})
 register("get_example", "Load an editable design template without saving.", {
-    "name": {"type": "string", "enum": ["task-review", "experiment-analysis", "parallel-review"]}})
+    "name": {"type": "string", "enum": published()}})
 register("get_loop_profile","Get the saved project review path and policy, including its revision.",PROJECT)
 register("save_loop_profile","Save a validated shared review policy without launching agents. Use revision 0 for a new profile.",
          {**VERSION,"revision":{"type":"integer"},"path":{"type":"array","items":STRING},"loop":OBJECT},write=True)
