@@ -326,6 +326,7 @@ def main():
                                                    "로드맵 한 항목을 미리 봅니다. --run만 유료 작업을 시작합니다."))
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--auto", metavar="JOB", help=tr("Run bounded roadmap reviews and GitHub merges with --run", "--run으로 한도 내 로드맵 검토와 GitHub 병합 자동 진행"))
+    parser.add_argument("--next-base",metavar="SHA",help=tr("Pin updated main after sync for an unchanged next task", "동기화 후 다음 과제가 그대로일 때 갱신된 main 커밋 지정"))
     parser.add_argument("--resume-failed",action="store_true",help=tr("Resume the named interrupted auto job once", "지정한 자동 작업의 중단 회차를 한 번 재개"))
     mode.add_argument("--history", metavar="JOB", help=tr("Save and list local draft commits", "로컬 회차별 커밋 저장 및 조회"))
     view = parser.add_mutually_exclusive_group()
@@ -338,7 +339,7 @@ def main():
     mode.add_argument("--set-budget", metavar="JOB", help=tr("Save limits for the next repair without running", "실행 없이 다음 수정 검토 한도 저장"))
     parser.add_argument("--tokens", type=int, help=tr("Cumulative token limit", "누적 토큰 한도"))
     parser.add_argument("--minutes", type=int, help=tr("Cumulative time limit in minutes", "누적 시간 한도(분)"))
-    parser.add_argument("--rounds", type=int, help=tr("New total rounds for --repair", "수정 검토의 새 총회차 한도"))
+    parser.add_argument("--rounds", type=int, help=tr("Total rounds for --repair, --set-budget or --auto", "수정 검토, 예산 설정 또는 자동 진행의 총회차 한도"))
     mode.add_argument("--repair", metavar="JOB", help=tr("Recheck inputs and request a revised proposal with --run",
                                                           "기존 입력 재검증 후 --run으로 수정 요청"))
     mode.add_argument("--continue", dest="extend", metavar="JOB",
@@ -358,8 +359,8 @@ def main():
             or (args.compare or args.restore is not None or args.test_round is not None) and not args.history
             or args.set_budget and None in (args.minutes,args.tokens,args.rounds)
             or args.tokens is not None and not args.set_budget
-            or args.resume_failed and not args.auto
-            or args.rounds is not None and not (args.repair or args.set_budget)
+            or (args.resume_failed or args.next_base) and not args.auto
+            or args.rounds is not None and not (args.repair or args.set_budget or args.auto)
             or args.minutes is not None and not (args.resume or args.set_budget)
             or args.retry and not args.run or sum((args.input, args.run, args.check)) > 1
             or args.confirm and (not args.git or args.git[0] != "merge")
@@ -392,7 +393,7 @@ def main():
     cfg = configure(db)
     if args.auto:
         from scripts.automatic import run
-        return run(db,cfg,args.auto,args.run,resume_failed=args.resume_failed)
+        return run(db,cfg,args.auto,args.run,resume_failed=args.resume_failed,next_base=args.next_base,rounds=args.rounds)
     if args.set_budget:
         return display(set_budget(db,cfg,args.set_budget,args.minutes,args.tokens,args.rounds))
     if args.deploy:

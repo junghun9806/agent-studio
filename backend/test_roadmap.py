@@ -274,6 +274,87 @@ class RoadmapTests(unittest.TestCase):
             self.assertEqual(automatic.next_task(self.db,self.cfg,job,repo)["id"],child["id"])
             launch.assert_called_once()
 
+        (self.root/"controller.py").write_text("# controller update\n")
+        self.git("add","controller.py")
+        self.git("commit","-qm","update controller")
+        updated = self.git("rev-parse","HEAD")
+        with self.assertRaises(ValueError):
+            automatic.promote(rt,job,cycle,repo)
+        self.assertEqual(automatic.promote(rt,job,cycle,repo,next_base=updated)["merged"],state["merged"])
+        (self.root/"frontend/graph.js").write_text("export const count = 7;\n")
+        self.git("commit","-qam","change reviewed source")
+        with self.assertRaises(ValueError):
+            automatic.promote(rt,job,cycle,repo,next_base=self.git("rev-parse","HEAD"))
+
+    def test_lower_campaign_limit_only_after_approval(self):
+        from scripts.automatic import continuation_budget
+        job = dict(roadmap_budget=dict(offset=0,max_rounds=30),round=5,stop_reason="passed",approved=True)
+        self.assertEqual(continuation_budget(job,15)["max_rounds"],15)
+        self.assertEqual(job["roadmap_budget"]["max_rounds"],30)
+        for value in (4,31):
+            with self.assertRaises(ValueError):
+                continuation_budget(job,value)
+        with self.assertRaises(ValueError):
+            continuation_budget(dict(job,approved=False),15)
+
+    def test_planner_session_reuse_and_isolation(self):
+        from .runtime import Runtime
+        from uuid import uuid4
+        rt = Runtime(self.database)
+        job = self.reviewed()
+        previous = str(uuid4())
+        next(s for s in job["steps"] if s["agent"]=="planner")["session_id"] = previous
+        rt.store(job)
+        project = job["project_id"]
+        with rt.planner_session(project) as session:
+            self.assertEqual(session,previous)
+            with self.assertRaises(Problem), rt.planner_session(project):
+                pass
+            with rt.planner_session("other") as other:
+                self.assertNotEqual(session,other)
+        with Runtime(self.database).planner_session(project) as session:
+            self.assertEqual(session,previous)
+
+    def test_source_map_and_planner_brief(self):
+        from .agent_turn import read_sources
+        for name in ("backend/source_map.py","backend/agent_turn.py",roadmap.NAV_TEST,roadmap.BROWSER_CHECKS):
+            path = self.root/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text("# source only on request\n")
+        self.git("add",".")
+        self.git("commit","-qm","map")
+        spec = roadmap.plan(self.root)
+        packet = spec["packet"]
+        self.assertIn("frontend/graph.js",packet["files"])
+        self.assertNotIn("count = 0",json.dumps(packet))
+        self.assertNotIn("source only on request",json.dumps(roadmap.task_config(self.cfg,packet)))
+        brief = json.loads(roadmap.planner_brief(packet,{}))
+        self.assertEqual(brief["goal"],packet["goal"])
+        self.assertNotIn("files",brief)
+        self.assertNotIn(roadmap.BROWSER_CHECKS,packet["excerpts"])
+        self.assertIn("source only on request",read_sources(spec,dict(file=roadmap.BROWSER_CHECKS),{},self.root))
+        with self.assertRaises(ValueError):
+            roadmap.draft(spec,self.edits,"f"*32)
+        seen = {}
+        read_sources(spec,dict(ranges=[dict(file=e["file"]) for e in self.edits]),seen,self.root)
+        roadmap.draft(roadmap.with_reads(spec,dict(source_reads=seen)),self.edits,"f"*32)
+
+    def test_large_packet_keeps_browser_checks_and_rejects_private_content(self):
+        (self.root/"integration").mkdir()
+        (self.root/roadmap.NAV_TEST).write_text("assert.ok(true);\n")
+        browser = self.root/roadmap.BROWSER_CHECKS
+        browser.parent.mkdir(parents=True)
+        browser.write_text("# check navigation\n"*1800)
+        self.git("add",".")
+        self.git("commit","-qm","large navigation checks")
+        packet = roadmap.plan(self.root)["packet"]
+        self.assertGreater(len(json.dumps(packet,ensure_ascii=False)),32000)
+        self.assertEqual(packet["browser_checks"],browser.read_text())
+        browser.write_text(browser.read_text()+"# password = 'example_only'\n")
+        self.git("commit","-qam","private example")
+        with self.assertRaises(ValueError):
+            roadmap.plan(self.root)
+
     def test_invalid_edits_and_vote(self):
         job = self.reviewed()
         next(s for s in job["steps"] if s["agent"]=="qc")["output"] = '{"verdict":"revise"}'

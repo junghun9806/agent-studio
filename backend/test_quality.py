@@ -59,6 +59,15 @@ class LoopTest(unittest.TestCase):
         self.rt.work(j["id"])
         return self.rt.job(j["id"])
 
+    def test_large_initial_input_reaches_first_agent(self):
+        text = "가" * 32808
+        job = self.start(answer(),input=text)
+        self.assertEqual(job["stop_reason"],"passed")
+        self.assertIn(text,self.calls[0][1])
+        for invalid in ("   ",123):
+            code,_=self.rt.request("POST","/run",json.dumps(dict(self.data,input=invalid)).encode())
+            self.assertEqual(code,422)
+
     def test_explicit_final_only_and_shared_session(self):
         sessions = []
         def reply(folder,agent,text,session,*rest):

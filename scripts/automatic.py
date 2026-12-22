@@ -39,12 +39,32 @@ def check_review(job):
             "Automatic approval withheld.", "자동 승인 기준을 통과하지 못했습니다.")
 
 
-def promote(rt, job, cycle, repo):
+def verify_sync(cycle, state, repo, next_base):
+    """Allow an operator-pinned controller update after a completed sync."""
+    current, merged = state["local_main"], state["merged"]
+    require(state["repo"] == repo and (current == merged or current == next_base),
+            "Main changed since sync.", "동기화 후 main이 변경되었습니다.")
+    if current == merged:
+        return
+    require(cycle.git("merge-base",merged,current) == merged
+            and cycle.git("rev-parse",merged+"^{tree}") == state["tree"],
+            "Check the merged history.", "병합 이력을 확인하세요.")
+    old = roadmap.plan(cycle.root,base=merged)
+    new = roadmap.plan(cycle.root,base=current)
+    def checks(spec):
+        return spec["references"].get(roadmap.BROWSER_CHECKS,spec["packet"].get("browser_checks"))
+    require(old and new and old["docs"] == new["docs"] and old["sources"] == new["sources"]
+            and checks(old) == checks(new)
+            and all(old["packet"].get(k)==new["packet"].get(k)
+                    for k in ("task","goal","milestone_context","procedure","protocol")),
+            "Next task changed since sync.", "동기화 후 다음 작업의 입력이 변경되었습니다.")
+
+
+def promote(rt, job, cycle, repo, *, next_base=None):
     check_review(job)
     state = cycle.execute("status")
     if state["stage"] == "synced":
-        require(state["local_main"] == state["merged"] and state["repo"] == repo,
-                "Main changed since sync.", "동기화 후 main이 변경되었습니다.")
+        verify_sync(cycle,state,repo,next_base)
         return state
     require(cycle.remote() == repo, "Origin changed.", "원격 저장소가 변경되었습니다.")
     state = cycle.execute("prepare")
@@ -130,7 +150,17 @@ def refresh_gateway(rt, job):
         rt.control("restart")
 
 
-def run(db,cfg,key,execute,*,resume_failed=False):
+def continuation_budget(job, rounds):
+    budget = job["roadmap_budget"]
+    if rounds is None or rounds == budget["max_rounds"]:
+        return budget
+    require(job.get("stop_reason") == "passed" and job.get("approved")
+            and budget["offset"] + job["round"] <= rounds < budget["max_rounds"],
+            "Only lower the cumulative limit after approval.", "승인된 작업에서만 누적 한도를 줄일 수 있습니다.")
+    return dict(budget,max_rounds=rounds)
+
+
+def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None):
     rt = Runtime(db.db_path)
     with (DATA/"automatic.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -143,11 +173,26 @@ def run(db,cfg,key,execute,*,resume_failed=False):
         budget = job.get("roadmap_budget")
         require(budget and all(job[k]==cfg[k] for k in ("project_id","version","path")),
                 "Set a roadmap budget first.", "먼저 로드맵 예산을 저장하세요.")
+        budget = continuation_budget(job,rounds)
         display(dict(job=job["id"],budget=budget,round=job["round"],interval=5,
                      publish_and_merge=execute,remaining_tokens=budget["max_tokens"]-job["tokens_used"],
                      remaining_seconds=int(budget["max_seconds"]-job["elapsed"])))
         resume = resume_failed and job["id"] == key and job["status"] in ("failed","stopped")
         if not execute:
+            if job.get("stop_reason") == "passed" and job.get("approved"):
+                packet = json.loads(job["input"])
+                spec = roadmap.plan(ROOT,packet["task"],packet["base"])
+                config = roadmap.task_config(cfg,packet)
+                carry_limits(config["loop"],job)
+                cycle = roadmap.RoadmapCycle(ROOT,spec,job,config)
+                state = cycle.execute("status")
+                if state["stage"] == "synced":
+                    verify_sync(cycle,state,cycle.remote(),next_base)
+                    following = roadmap.plan(ROOT)
+                    if following and job["round"]+budget["offset"] < budget["max_rounds"]:
+                        p = following["packet"]
+                        display(dict(next_task=p["task"],goal=p["goal"],base=p["base"],
+                                     input_chars=len(json.dumps(p,ensure_ascii=False)),paid=False))
             if resume:
                 return repair(db,cfg,key,False,resume=True)
             if job.get("stop_reason") == "round_limit" and job["round"]+budget["offset"] < budget["max_rounds"]:
@@ -191,6 +236,6 @@ def run(db,cfg,key,execute,*,resume_failed=False):
             if repo is None:
                 cycle.execute("status")
                 repo = cycle.remote()
-            state = promote(rt,job,cycle,repo)
+            state = promote(rt,job,cycle,repo,next_base=next_base)
             display(dict(stage=state["stage"],merged=state["merged"],pr=state["url"]))
-            job = next_task(db,cfg,job,repo)
+            job = next_task(db,cfg,dict(job,roadmap_budget=continuation_budget(job,rounds)),repo)

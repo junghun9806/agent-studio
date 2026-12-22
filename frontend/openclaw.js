@@ -279,7 +279,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       </div>
       <div id="oc-path"></div>
       <button class="outline" id="oc-add">${icon('plus')}${t("Add step")}</button>
-      <label>${t("Live input")}<textarea id="oc-input" rows="4" maxlength="32000" placeholder="${t("Describe the task")}"></textarea></label>
+      <label>${t("Live input")}<textarea id="oc-input" rows="4" placeholder="${t("Describe the task")}"></textarea></label>
       <label class="oc-check"><input type="checkbox" id="oc-stream" ${disabled(status.deployment?.streaming)}>
         ${t("Stream responses")}${status.deployment?.streaming ? '' : t(" · Redeploy to enable")}</label>
       <p>${t("No automatic channel delivery. Data is sent to the model provider and may incur charges. Jobs retain inputs and responses.")}</p>

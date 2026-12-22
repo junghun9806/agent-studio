@@ -67,8 +67,9 @@ def read_sources(spec, obj, seen, folder):
     size = 0
     for item in requests:
         name = item["file"]
-        require(name in spec["packet"]["excerpts"], "File outside read scope.")
-        lines = spec["sources"][name].splitlines(True)
+        references = spec.get("references",{})
+        require(name in spec["packet"]["excerpts"] or name in references, "File outside read scope.")
+        lines = (references[name] if name in references else spec["sources"][name]).splitlines(True)
         start,end = item.get("line",1),item.get("end",len(lines))
         if "function" in item:
             symbol = item["function"]
@@ -121,8 +122,11 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             'The shared job deadline and token limit still apply.')
     draft = []
     seen, inherited = {}, {}
+    def editable_reads():
+        return {n:r for n,r in seen.items() if n in spec["packet"]["excerpts"]}
+
     def scope():
-        return roadmap.with_reads(roadmap.with_reads(spec,inherited),{"source_reads":seen})
+        return roadmap.with_reads(roadmap.with_reads(spec,inherited),{"source_reads":editable_reads()})
 
     if spec:
         instructions += (" Required answer field: " + FIELDS[agent] +
@@ -130,6 +134,14 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             'Up to 8 files, 65536 characters total. Optional line/end (inclusive) or function name. '
             'Only new lines are returned. Use initial excerpts or read exact originals before editing. '
             "Allowed files (characters): " + json.dumps({n:len(spec["sources"][n]) for n in spec["packet"]["excerpts"]}))
+        if spec.get("references"):
+            instructions += " Read-only files: "+json.dumps(list(spec["references"]))
+        if "files" in spec["packet"]:
+            if agent not in ("planner","developer"):
+                instructions += " File map: "+json.dumps(spec["packet"]["files"],ensure_ascii=False)
+            if agent == "planner":
+                instructions += (" Continue planning for the same project. Current task and commit supersede older "
+                                 "session context. Read source only if needed. Never reuse stale source as evidence.")
         if agent == "developer":
             previous = job.get("feedback",{}).get("previous",{}).get(agent)
             if previous:
@@ -174,7 +186,7 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                 answer = validate(agent,obj["answer"],scope() if spec else None,job,draft)
                 if spec and agent == "developer":
                     reads = {k:list(v) for k,v in inherited.get("source_reads",{}).items()}
-                    for name,ranges in seen.items():
+                    for name,ranges in editable_reads().items():
                         reads.setdefault(name,[]).extend(r for r in ranges if r not in reads.get(name,[]))
                     step["source_reads"] = reads
                 return dict(step, output=json.dumps(answer,ensure_ascii=False), usage=totals,

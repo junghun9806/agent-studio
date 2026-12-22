@@ -1,6 +1,6 @@
 """Linux OpenClaw lifecycle shared across HTTP, MCP and one-shot CLI processes."""
 from .i18n import tr, korean
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime, timezone
 import fcntl
 import json
@@ -15,7 +15,7 @@ import subprocess
 import sys
 import threading
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from . import designer, account, workflow, quality
 from .openclaw_cli import ROOT, RuntimeErrorResponse as Problem, binary, environment, execute, redact, terminate, turn, turn_seconds
@@ -250,8 +250,8 @@ class Runtime:
             raise Problem(tr("Deploy this saved version first.", "해당 저장 버전을 먼저 배포하세요."), 409)
         path, text = data.get("path"), data.get("input")
         mode, stream = data.get("mode", "sequential"), data.get("stream", False)
-        if not isinstance(text, str) or not text.strip() or len(text) > 32000 or type(stream) is not bool:
-            raise Problem(tr("Check input length (1–32000 characters) and the streaming flag.", "1–32000자 입력과 스트리밍 여부를 확인하세요."), 422)
+        if not isinstance(text, str) or not text.strip() or type(stream) is not bool:
+            raise Problem(tr("Provide nonempty input and a boolean streaming flag.", "비어 있지 않은 입력과 스트리밍 여부를 확인하세요."), 422)
         if data.get("deployment", None if resume else dep["generation"]) != dep["generation"]:
             raise Problem(tr("Deployment replaced. Start a new job.", "배포가 교체되었습니다. 새 작업을 요청하세요."), 409)
         if stream and dep.get("streaming") is not True:
@@ -422,6 +422,31 @@ class Runtime:
                     write(self.root / "gateway-error.json", {"message": errors[-1]})
                 stop.unlink(missing_ok=True)
 
+    @contextmanager
+    def planner_session(self, project_id):
+        """Adopt the last stored Planner session once, then pin it per project."""
+        registry = self.root / "planner-sessions.json"
+        with self.lock():
+            sessions = read(registry)
+            if project_id not in sessions:
+                with closing(sqlite3.connect(self.db)) as db:
+                    row = db.execute("""
+                        SELECT json_extract(step.value,'$.session_id')
+                        FROM openclaw_jobs AS j, json_each(j.record,'$.steps') AS step
+                        WHERE json_extract(j.record,'$.project_id')=?
+                          AND json_extract(step.value,'$.agent')='planner'
+                          AND json_type(step.value,'$.session_id')='text'
+                        ORDER BY j.rowid DESC LIMIT 1""",(project_id,)).fetchone()
+                sessions[project_id] = str(UUID(row[0]) if row else uuid4())
+                write(registry,sessions)
+            session = str(UUID(sessions[project_id]))
+        with (self.root / ("planner-"+session+".lock")).open("a") as handle:
+            try:
+                fcntl.flock(handle,fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Problem(tr("Planner session already active.", "Planner 세션이 이미 사용 중입니다."),409) from None
+            yield session
+
     def work(self, key):
         stop = self.root / (key + ".stop")
         with self.lock():
@@ -453,7 +478,10 @@ class Runtime:
                 raise Problem(tr("Gateway disconnected.", "Gateway 연결이 끊어졌습니다."))
             if cancel():
                 raise Problem(tr("Stop requested.", "중지 요청을 받았습니다."), 409)
-            if looping:
+            planning = spec is not None and agent == "planner"
+            if planning and "files" in spec["packet"]:
+                message = roadmap.planner_brief(spec["packet"],job)
+            elif looping:
                 message = quality.prompt(job,plan,agent,message)
             session = str(uuid4())
 
@@ -509,8 +537,10 @@ class Runtime:
                         job["elapsed"] = elapsed + time.monotonic() - started
                         self.store(job)
 
-                step = conversation(agent,message,job,request,progress,cancel,folder,root=ROOT,spec=spec,
-                                    request_time=request_time)
+                context = self.planner_session(job["project_id"]) if planning else nullcontext(session)
+                with context as session:
+                    step = conversation(agent,message,job,request,progress,cancel,folder,root=ROOT,spec=spec,
+                                        request_time=request_time)
             else:
                 step = request(message)
             step = plan.decode(agent, step)

@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import improvement
+from . import improvement, source_map
 from .git_cycle import GitCycle, OID, PRIVATE, require
 from .i18n import tr
 from .quality import read_output
@@ -138,10 +138,22 @@ def plan(root, task=None, base=None):
                   procedure={skill:PROCEDURES[skill]}, excerpts={})
     if "backend/agent_turn.py" in tracked:
         packet["protocol"] = "final-v1"
-    full = {}
+    full, references = {}, {}
+    mapped = "backend/source_map.py" in tracked and packet.get("protocol") == "final-v1"
+    if mapped:
+        packet["files"] = {}
+        completed = [row for row in en[section] if row[3].lower()=="x"]
+        if completed:
+            previous = completed[-1]
+            packet["completed_in_section"] = dict(goal=previous[6:].split(" — ")[0],
+                files=[name for name in files if "(../"+name+")" in previous])
     for name in files:
         source = git(root, "show", base+":"+name)
         full[name] = source
+        if mapped:
+            packet["files"][name] = source_map.describe(name,source)
+            packet["excerpts"][name] = []
+            continue
         budget = {"frontend/app.js":6500, "backend/workflow.py":6500,
                   "frontend/index.html":4500}.get(name, 3000)
         chunks = excerpt(source, line, budget)
@@ -149,11 +161,27 @@ def plan(root, task=None, base=None):
             packet["excerpts"][name] = chunks
     if NAV_TEST in packet["excerpts"] and BROWSER_CHECKS in tracked:
         # Trusted browser assertions are visible to reviewers, outside the edit scope.
-        packet["browser_checks"] = git(root, "show", base+":"+BROWSER_CHECKS)
-    text = json.dumps(packet, ensure_ascii=False)
-    require(len(text) <= 32000 and not PRIVATE.search(text),
-            "Oversized input or possible private material. Check the scope.", "입력 크기 또는 민감 정보 후보를 확인하세요.")
-    return dict(packet=packet, docs=docs, lines=[line, translated], sources=full, queue=list(queue))
+        checks = git(root, "show", base+":"+BROWSER_CHECKS)
+        if mapped:
+            references[BROWSER_CHECKS] = checks
+            packet["browser_checks"] = "Read-only keyboard, language and viewport checks: "+BROWSER_CHECKS
+        else:
+            packet["browser_checks"] = checks
+    require(not PRIVATE.search(json.dumps(packet, ensure_ascii=False)),
+            "Possible private material in roadmap input. Check the scope.",
+            "로드맵 입력에 민감 정보가 포함됐을 수 있습니다. 범위를 확인하세요.")
+    return dict(packet=packet, docs=docs, lines=[line, translated], sources=full, references=references, queue=list(queue))
+
+
+def planner_brief(packet, job):
+    """Refresh task identity even after history compaction. Do not replay source or prior plans."""
+    brief = {k:packet[k] for k in ("base","task","goal","milestone_context","completed_in_section") if k in packet}
+    feedback = job.get("feedback",{})
+    if "planner" in feedback.get("targets",[]):
+        brief["revision"] = {k:feedback[k] for k in ("issues","feedback") if k in feedback}
+    if job.get("notes"):
+        brief["operator_note"] = job["notes"][-1]["note"]
+    return json.dumps(brief,ensure_ascii=False)
 
 
 def task_config(cfg, packet):
@@ -166,6 +194,8 @@ def task_config(cfg, packet):
         "decisions, inaccessible evidence or authorization. The maintainer must identify repair targets, "
         "stable issues and feedback on revise.\n")
     brief = {key:packet[key] for key in ("task", "goal", "milestone_context", "procedure")}
+    if "files" in packet:
+        brief["source_policy"] = "Use the file map. Read needed current source before editing. Earlier sessions may describe older revisions."
     if NAV_TEST in packet["excerpts"]:
         brief["ui_test"] = (
             "Integration harness: integration/navigation.test.mjs, executed by integration/editor.mjs "

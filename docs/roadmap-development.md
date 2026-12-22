@@ -1,7 +1,7 @@
 # Roadmap development plan
 
 1. Read the committed English roadmap and its Korean translation together. Start with the next numbered milestone. Show the proposed task, scope and cost limits before live use.
-2. Give a separate development project a bounded set of source excerpts, a task-specific procedure and acceptance criteria. Keep independent review and the existing model split.
+2. Give a separate development project a file map, a task-specific procedure and acceptance criteria. Keep independent review and the existing model split.
 3. Collect one reviewed set of exact edits. Validate file scope and source identity. Include both checklist updates and evidence links in the candidate.
 4. Run the isolated suite and prepare one Git branch. Preserve the job ID across interruption. Publish, approve, merge and sync through explicit operator actions.
 5. Verify selection, failure handling, repeat execution, approval and progression using local repositories and scripted replies.
@@ -18,7 +18,7 @@
 
 These commands preview the next open task, check the isolated tools, and print the exact model input locally. Keep input private. The default order is numbered milestones, then the task routing and agent management proposals. Use `--task agents.1` to prioritize automatic role selection or `--task routing.1` for instructions and skills. IDs use the current section and checkbox position, including completed rows. Keep both languages in the same order.
 
-The selector uses committed main, a file list per milestone and keyword matches within long files. The planner receives selected excerpts, the checkbox, milestone context and a short procedure. It breaks down the work. The developer also receives the original packet via the review policy's `input_agents` list, restricted to direct recipients of the first agent. Other agents follow their configured handoffs. The team uses seven fixed roles and the [development model split](improvement.md). Procedures are supplied as text. Automatic registration and removal remain backlog tasks.
+The Planner reuses the saved OpenClaw session for the same project. To keep the scope clear after compaction or history loss, each brief includes the pinned commit, current checkbox, milestone criteria and a summary of the last completed item in that section when available. Directed feedback and operator notes accompany revisions. Other roles use separate sessions and a file map to request source on demand. See the [development model split](improvement.md).
 
 ## Start or rejoin a paid cycle
 
@@ -142,8 +142,10 @@ Publication requires final developer, reviewer, QC and maintainer outputs, both 
 
 ## Reading and editing sources
 
-The opening packet contains excerpts to help agents choose files. An agent can request whole approved files in a single call, for example `{"status":"working","action":"read","ranges":[{"file":"frontend/app.js"},{"file":"integration/navigation.test.mjs"}]}`. Use `line` and `end` for an inclusive range or `function` for a named declaration and nearby code. Requests allow up to eight selections and 65,536 new source characters. Studio omits lines already returned in this session and rejects a batch containing sensitive text.
+The opening packet contains a file map to help agents choose files. An agent can request whole approved files in a single call, for example `{"status":"working","action":"read","ranges":[{"file":"frontend/app.js"},{"file":"integration/navigation.test.mjs"}]}`. Use `line` and `end` for an inclusive range or `function` for a named declaration and nearby code. Requests allow up to eight selections and 65,536 new source characters. Studio omits lines already returned in this session and rejects a batch containing sensitive text.
 
-Developer edits must match a unique original span in the opening excerpts or retrieved lines. Studio records the read ranges separately from model output and checks them against the pinned sources for review, recovery, history and publication. Three occurrences of the same validation error during a role stop that turn. Follow-ups use a short JSON reminder. The provider may still account for previous context.
+Developer edits must match a unique original span in retrieved lines or legacy opening excerpts. Studio records the read ranges separately from model output and checks them against the pinned sources for review, recovery, history and publication. Three occurrences of the same validation error during a role stop that turn. Follow-ups use a short JSON reminder. The provider may still account for previous context.
 
 For a failed or stopped automatic job, preview `./run-development --auto JOB --resume-failed` before adding `--run`. Only the specified interrupted job is eligible for this retry. Incomplete edits are temporary. Verified steps and cumulative usage carry forward.
+
+After approval and sync, preview a lower cumulative limit with `./run-development --auto JOB --rounds 15`. The limit includes completed rounds and takes effect on the next task. If the controller changed, pin the new commit with `--next-base SHA`. Studio checks merged history, both roadmaps, the next task, scoped sources and browser checks. Adding `--run` enables automatic publication and merging.
