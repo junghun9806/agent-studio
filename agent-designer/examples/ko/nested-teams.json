@@ -1,0 +1,22 @@
+{
+  "name": "중첩 팀",
+  "agents": {
+    "search-planner": {"name":"아이콘 디자이너","role":"인터페이스 아이콘을 설계한다.","input":"설계 요청","output":"아이콘 모음","model":"","x":125,"y":170,"skills":{}},
+    "evidence-reviewer": {"name":"결과 분석가","role":"결과를 검토하고 누락 사항을 찾는다.","input":"아이콘 모음과 조사 자료","output":"검토된 결과","model":"","x":375,"y":170,"skills":{}},
+    "review-writer": {"name":"검토 작성자","role":"검토 결과를 요약한다.","input":"검토된 결과","output":"실행 계획","model":"","x":625,"y":170,"skills":{}}
+  },
+  "channels": {},
+  "groups": {
+    "research": {"name":"조사","parent":"","agents":[],"x":120,"y":140},
+    "analysis": {"name":"분석","parent":"research","agents":["evidence-reviewer"],"x":120,"y":140},
+    "structure": {"name":"구조","parent":"","agents":["evidence-reviewer"],"membership_only":["evidence-reviewer"],"x":120,"y":140},
+    "icons": {"name":"아이콘","parent":"structure","agents":[],"x":120,"y":140},
+    "glyphs": {"name":"글리프","parent":"icons","agents":["search-planner"],"x":120,"y":140},
+    "empty": {"name":"향후 팀","parent":"","agents":[],"x":120,"y":140}
+  },
+  "resources": {},
+  "connections": [
+    {"source":"search-planner","target":"evidence-reviewer","input":"아이콘 모음","output":"검토된 결과"},
+    {"source":"evidence-reviewer","target":"review-writer","input":"검토된 결과","output":"실행 계획"}
+  ]
+}

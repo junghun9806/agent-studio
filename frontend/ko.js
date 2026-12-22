@@ -3,6 +3,7 @@ export default {
   "Task review": "업무 리뷰",
   "Experiment analysis": "실험 분석",
   "Parallel review": "병렬 검토",
+  "Nested teams": "중첩 팀",
   "Agent": "에이전트",
   "Channel": "채널",
   "Group": "그룹",

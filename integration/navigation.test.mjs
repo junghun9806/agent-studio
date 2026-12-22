@@ -3,6 +3,101 @@ import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 
 export async function verifyNavigation({$, click, tick}) {
+  // Open the shipped example through the same UI used by a reader, not an inlined fixture.
+  const shipped = JSON.parse(readFileSync('agent-designer/examples/nested-teams.json','utf8'));
+  $('#open').click();
+  await tick();
+  assert.ok(document.querySelector('#body [data-example="task-review"]'));
+  assert.ok(document.querySelector('#body [data-example="experiment-analysis"]'));
+  assert.ok(document.querySelector('#body [data-example="parallel-review"]'));
+  document.querySelector('#body [data-example="nested-teams"]').click();
+  await tick();
+  assert.equal($('#error').hidden,true,$('#error').textContent);
+  assert.equal(location.hash,'');
+  assert.equal($('#project-name').value,shipped.name);
+  const shippedTree = $('#tree-items');
+  const shippedGroup = id => [...shippedTree.querySelectorAll('[data-nav-group]')].find(button => button.dataset.navGroup === id);
+  const shippedMember = (id,agent) => [...shippedGroup(id).nextElementSibling.querySelectorAll('[data-nav-agent]')]
+    .find(button => button.dataset.navAgent === agent);
+  assert.equal(shippedGroup('empty').getAttribute('aria-expanded'),'true');
+  assert.equal(shippedGroup('empty').nextElementSibling.querySelectorAll('[data-nav-agent]').length,0);
+  assert.equal(shippedTree.querySelectorAll('[data-nav-agent="evidence-reviewer"]').length,2);
+  assert.equal(shippedTree.querySelectorAll('[data-nav-agent="search-planner"]').length,1);
+  assert.equal(document.querySelectorAll('[data-node="evidence-reviewer"]').length,1);
+  assert.equal(shippedTree.querySelector('h3').nextElementSibling.querySelector('[data-nav-agent="review-writer"]').textContent,
+    shipped.agents['review-writer'].name);
+  const sampleDownload = async () => {
+    const make = URL.createObjectURL, revoke = URL.revokeObjectURL;
+    const anchor = window.HTMLAnchorElement.prototype.click;
+    let blob;
+    URL.createObjectURL = value => {blob = value; return 'blob:design';};
+    URL.revokeObjectURL = () => {};
+    window.HTMLAnchorElement.prototype.click = () => {};
+    try { $('#download').click(); return JSON.parse(await blob.text()); }
+    finally { URL.createObjectURL = make; URL.revokeObjectURL = revoke; window.HTMLAnchorElement.prototype.click = anchor; }
+  };
+  const baseline = await sampleDownload();
+  assert.deepEqual(baseline,shipped);
+  const statusBefore = $('#status').textContent, hashBefore = location.hash;
+  const undoBefore = $('#undo').disabled, redoBefore = $('#redo').disabled;
+  shippedGroup('structure').click();
+  shippedGroup('icons').click();
+  shippedGroup('glyphs').click();
+  const findShipped = term => { $('#tree-search').value = term; $('#tree-search').dispatchEvent(new Event('input',{bubbles:true})); };
+  const shippedResult = groups => [...$('#tree-results').querySelectorAll('[data-result]')]
+    .find(button => JSON.stringify(JSON.parse(button.dataset.result)[0]) === JSON.stringify(groups));
+  findShipped('Icon Designer');
+  assert.equal(shippedResult(['structure','icons','glyphs']).textContent,'Structure / Icons / Glyphs / Icon Designer');
+  shippedResult(['structure','icons','glyphs']).click();
+  assert.equal(shippedGroup('structure').getAttribute('aria-expanded'),'true');
+  assert.equal(shippedGroup('icons').getAttribute('aria-expanded'),'true');
+  assert.equal(shippedGroup('glyphs').getAttribute('aria-expanded'),'true');
+  assert.equal(document.activeElement,shippedMember('glyphs','search-planner'));
+  assert.equal(document.querySelector('[data-node="search-planner"] .node').getAttribute('aria-pressed'),'true');
+  for (const groups of [['research','analysis'],['structure']]) {
+    findShipped('Result Analyst');
+    shippedResult(groups).click();
+    assert.equal(document.activeElement,shippedMember(groups.at(-1),'evidence-reviewer'));
+    assert.equal(document.querySelector('[data-node="evidence-reviewer"] .node').getAttribute('aria-pressed'),'true');
+    assert.equal(shippedTree.querySelectorAll('[data-nav-agent="evidence-reviewer"][aria-current="true"]').length,2);
+  }
+  shippedTree.querySelector('[data-nav-overview]').click();
+  assert.equal(shippedTree.querySelector('[data-nav-overview]').getAttribute('aria-current'),'true');
+  assert.deepEqual(await sampleDownload(),baseline);
+  assert.equal($('#status').textContent,statusBefore);
+  assert.equal(location.hash,hashBefore);
+  assert.equal($('#undo').disabled,undoBefore);
+  assert.equal($('#redo').disabled,redoBefore);
+  assert.equal(document.querySelectorAll('[data-node]').length,3);
+  $('#save').click();
+  await tick();
+  assert.equal($('#error').hidden,true,$('#error').textContent);
+  const sampleHash = location.hash;
+  const sampleUrl = '/api/projects/' + sampleHash.slice(1);
+  assert.deepEqual((await (await fetch(sampleUrl)).json()).design,baseline);
+  $('#open').click();
+  await tick();
+  document.querySelector('#body [data-project="'+sampleHash.slice(1)+'"]').click();
+  await tick();
+  assert.deepEqual(await sampleDownload(),baseline);
+  assert.equal(document.querySelectorAll('[data-node="evidence-reviewer"]').length,1);
+
+  // Existing group-free example and a fully empty new design exercise both tree boundaries.
+  $('#open').click();
+  await tick();
+  document.querySelector('#body [data-example="task-review"]').click();
+  await tick();
+  assert.equal(shippedTree.querySelectorAll('[data-nav-group]').length,0);
+  assert.equal(shippedTree.querySelectorAll('[data-nav-agent]').length,3);
+  assert.equal(shippedTree.querySelectorAll('h3 + ul [data-nav-agent]').length,3);
+  $('#open').click();
+  await tick();
+  $('#new').click();
+  assert.equal(shippedTree.querySelectorAll('[data-nav-agent], [data-nav-group]').length,0);
+  findShipped('anything');
+  assert.match($('#tree-results').textContent,/No matching agents/);
+  findShipped('');
+
   const d = JSON.parse(readFileSync('agent-designer/examples/task-review.json','utf8'));
   d.name = 'Navigation fixture';
   d.agents['search-planner'].name = 'Icon Designer';
@@ -344,4 +439,5 @@ export async function verifyNavigation({$, click, tick}) {
   assert.equal(ko['Group issues'],'그룹 문제');
   assert.equal(ko['Missing parent'],'없는 상위 그룹');
   assert.equal(ko['Group cycle'],'그룹 순환');
+  assert.equal(ko['Nested teams'],'중첩 팀');
 }

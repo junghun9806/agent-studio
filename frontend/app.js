@@ -9,7 +9,7 @@ setupLanguage(discard);
 const canvas = $('#canvas'), panel = $('aside'), modal = $('dialog'), body = $('#body');
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const projects = '/api/projects';
-const examples = {'task-review':t("Task review"),'experiment-analysis':t("Experiment analysis"),'parallel-review':t("Parallel review")};
+const examples = {'task-review':t("Task review"),'experiment-analysis':t("Experiment analysis"),'parallel-review':t("Parallel review"),'nested-teams':t("Nested teams")};
 const item = id => agent(d,id) ? d.agents[id] : d.channels[id];
 const label = id => item(id)?.name || id;
 const types = {agents:t("Agent"), channels:t("Channel"), groups:t("Group"), resources:t("Resource")};
@@ -145,7 +145,7 @@ function library() {
       <div class="row"><button class="outline" id="new">${icon('plus')}${t("New project")}</button>
       <button class="outline" id="import">${icon('upload')}${t("Import JSON")}</button></div>
       <h3>${t("Examples")}</h3>
-      ${Object.entries(examples).map(([key,name])=>`<button class="entry" data-example="${key}">${icon('grid')}${name}</button>`).join('')}
+      ${Object.entries(examples).map(([key,name])=>`<button class="entry" data-example="${esc(key)}">${icon('grid')}${esc(name)}</button>`).join('')}
       <h3>${t("Saved projects")}</h3>
       ${list.map(p=>`<button class="entry" data-project="${esc(p.id)}">${icon('folder')}${esc(p.name || t("Untitled"))}<small>v${p.version} · ${esc(p.id.slice(0,8))}</small></button>`).join('') || t("<p>No saved projects.</p>")}`);
     $('#new').onclick = () => {
