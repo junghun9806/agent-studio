@@ -1,5 +1,11 @@
 // UI strings only. Never apply these substitutions to project content.
 export default {
+  "No new agents to add.": "추가할 에이전트가 없습니다.",
+  "Added without changing access": "접근 권한 변경 없이 소속 추가",
+  "Selected cards": "선택한 카드",
+  "Create group from selection": "선택한 에이전트로 그룹 만들기",
+  "Drop agents on a group name to add membership only. Channels stay outside groups.": "그룹 이름에 놓으면 에이전트의 소속만 추가됩니다. 채널은 그룹에 포함되지 않습니다.",
+  "Drag empty space to select cards. Shift-click to toggle a card. Use the hand to pan. Drop agents on a group name to add membership only.": "빈 공간을 끌어 영역을 선택하세요. Shift를 누르고 클릭하면 선택을 추가하거나 해제할 수 있습니다. 손 도구로 화면을 이동하고, 그룹 이름 위에 놓아 소속만 추가하세요.",
   "Board": "게시판",
   "Team board": "팀 게시판",
   "Posting as": "작성자",

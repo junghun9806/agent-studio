@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 // Work on a draft. All changes pass the same validation as API submissions.
-export function manageDesign({d, selection, esc, dialog, action, request, mode, apply}) {
+export function manageDesign({members, d, selection, esc, dialog, action, request, mode, apply}) {
   const $ = selector => document.querySelector('#body '+selector);
   const agents = Object.keys(d.agents);
   let who = agents.includes(selection) ? selection : agents[0];
@@ -28,7 +28,7 @@ export function manageDesign({d, selection, esc, dialog, action, request, mode, 
 
   function edit(kind,id) {
     const group=kind==='groups', resource=kind==='resources', skill=kind==='skills';
-    const item=id?list(kind)[id]:{};
+    const item=id?list(kind)[id]:group && members ? {agents:members,membership_only:members} : {};
     const groups=names(d.groups);
     const linked=skill && id && (d.agents[who].bundled_skills?.includes(id) || Object.hasOwn(d.agents[who].github_skills||{},id));
     const selectAgent=(key,values,value)=>`<label>${esc(d.agents[key].name || key)} · ${key}
@@ -108,5 +108,5 @@ export function manageDesign({d, selection, esc, dialog, action, request, mode, 
     if($('#apply-item')) $('#apply-item').onclick=()=>action(()=>submit(false));
     if(id) $('#drop-item').onclick=()=>action(()=>submit(true));
   }
-  home();
+  if (members) edit('groups',''); else home();
 }

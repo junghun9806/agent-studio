@@ -19,6 +19,20 @@ const status = {succeeded:t("Succeeded"),blocked:t("Blocked"),failed:t("Failed")
 const fields = {name:t("Name"),role:t("Role"),input:t("Input"),output:t("Expected output"),model:t("Model"),account:t("Account"),recipient:t("Recipient"),x:'X',y:'Y'};
 let d, baseline, project, selection, view, drag, tab, pending, busy = false, dirty = false;
 let undo = [], redo = [];
+let multi = new Set();
+const isSelected = id => selection===id || multi.has(id);
+const selectedIds = () => multi.size ? [...multi] : typeof selection==='string' ? [selection] : [];
+function chooseMany(ids) {
+  const unique = [...new Set(ids)];
+  choose(unique.length===1 ? unique[0] : null,false,unique.length>1 ? unique : []);
+}
+function clickNode(e,id) {
+  if (canvas.classList.contains('pan')) return;
+  if (!(e.shiftKey || e.ctrlKey || e.metaKey)) return choose(id);
+  const ids = new Set(selectedIds());
+  if (ids.has(id)) ids.delete(id); else ids.add(id);
+  chooseMany(ids);
+}
 let messageTimer;
 
 document.querySelectorAll('[data-icon]').forEach(el => {
@@ -90,22 +104,24 @@ function updateStatus() {
   document.title = (dirty ? '* ' : '')+(d.name || t("New design"))+' · Agent Studio';
 }
 function remember() {
-  undo.push({design:JSON.stringify(d),selection});
+  undo.push({design:JSON.stringify(d),selection,multi:[...multi]});
   if (undo.length > 60) undo.shift();
   redo = [];
 }
 function change(fn) {
   remember();
   fn();
+  if (selection!==null) multi.clear();
   tab = 'edit';
   render();
 }
 function restore(from,to) {
   if (!from.length) return;
-  to.push({design:JSON.stringify(d),selection});
+  to.push({design:JSON.stringify(d),selection,multi:[...multi]});
   const state = from.pop();
   d = JSON.parse(state.design);
   selection = state.selection;
+  multi = new Set(state.multi);
   tab = 'edit';
   render();
 }
@@ -123,6 +139,7 @@ function load(design,record) {
   baseline = JSON.stringify(d);
   undo = [];
   redo = [];
+  multi.clear();
   collapsedGroups.clear();
   $('#tree-search').value = '';
   selection = Object.keys(nodes(d))[0] ?? null;
@@ -227,7 +244,7 @@ function drawNodes() {
   $('#counts').innerHTML = `${icon('bot')}${t("Agent")} ${Object.keys(d.agents).length} <b>·</b> ${t("Channel")} ${Object.keys(d.channels).length} <b>·</b> ${t("Link")} ${d.connections.length}`;
   $('#nodes').innerHTML = entries.map(([id,n],i) => `
     <div class="card" data-node="${id}">
-      <button class="node" aria-label="${esc(label(id))}" aria-pressed="${selection === id}">
+      <button class="node" aria-label="${esc(label(id))}" aria-pressed="${isSelected(id)}">
         <span class="row">${badge(id)}<small>${agent(d,id) ? 'AGENT' : 'CHANNEL'} ${String(i+1).padStart(2,'0')}</small></span>
         <strong>${esc(label(id))}</strong>
         <span class="description">${esc((agent(d,id) ? n.role : n.account) || id)}</span>
@@ -238,7 +255,7 @@ function drawNodes() {
   document.querySelectorAll('[data-node]').forEach(element => {
     const id = element.dataset.node;
     position(element,item(id));
-    element.querySelector('.node').onclick = () => choose(id);
+    element.querySelector('.node').onclick = e => clickNode(e,id);
     element.querySelector('.right').onclick = () => edgeDialog(id);
   });
   drawEdges();
@@ -247,8 +264,7 @@ function position(element,n) {
   element.style.left = n.x+'px';
   element.style.top = n.y+'px';
 }
-function drawEdges() {
-  const all = nodes(d);
+function drawEdges(all = nodes(d)) {
   $('#edges g').innerHTML = d.connections.map(({source,target},i) => {
     const path = edgePath(all[source],all[target],all);
     return `<g data-edge="${i}" tabindex="0" role="button" aria-label="${source} → ${target}" aria-pressed="${selection === i}">
@@ -267,7 +283,7 @@ function minimap() {
   const mini = $('#minimap');
   mini.setAttribute('viewBox',`${b.x-90} ${b.y-180} ${b.w+180} ${b.h+360}`);
   mini.innerHTML = `<rect class="frame" x="${-x/z}" y="${-y/z}" width="${canvas.clientWidth/z}" height="${canvas.clientHeight/z}"/>` +
-    Object.entries(all).map(([id,n])=>`<rect x="${n.x-width/2}" y="${n.y-height/2}" width="${width}" height="${height}" rx="16" fill="${selection===id?'#598bfb':'#b0c0db'}"/>`).join('');
+    Object.entries(all).map(([id,n])=>`<rect x="${n.x-width/2}" y="${n.y-height/2}" width="${width}" height="${height}" rx="16" fill="${isSelected(id)?'#598bfb':'#b0c0db'}"/>`).join('');
 }
 $('#minimap').onclick = e => {
   const pt = new DOMPoint(e.clientX,e.clientY).matrixTransform($('#minimap').getScreenCTM().inverse());
@@ -315,6 +331,7 @@ $('#in').onclick = () => zoom(view.z*1.2);
 $('#percent').onclick = () => zoom(1);
 canvas.onwheel = e => {
   e.preventDefault();
+  if (drag) return;
   const rect = canvas.getBoundingClientRect();
   zoom(view.z*(e.deltaY>0 ? .9 : 1/.9),e.clientX-rect.left,e.clientY-rect.top);
 };
@@ -325,56 +342,137 @@ function hand(on) {
 }
 $('#pan').onclick = () => hand(true);
 $('#select').onclick = () => hand(false);
+// Keep pointer previews separate from the saved coordinates and undo history.
+function groupAt(e) {
+  return document.elementFromPoint(e.clientX,e.clientY)?.closest('#tree-items [data-nav-group]');
+}
+function addMembers(ids, key) {
+  const group = d.groups[key];
+  const added = ids.filter(id => agent(d,id) && !group.agents.includes(id));
+  if (!added.length) return message(t("No new agents to add."));
+  collapsedGroups.delete(key);
+  change(() => {
+    group.agents.push(...added);
+    (group.membership_only ??= []).push(...added);
+  });
+  message(t("Added without changing access")+': '+group.name+' ('+added.length+')');
+}
+function rectangle(e) {
+  const left = Math.min(drag.x,e.clientX), top = Math.min(drag.y,e.clientY);
+  const right = Math.max(drag.x,e.clientX), bottom = Math.max(drag.y,e.clientY);
+  const rect = canvas.getBoundingClientRect();
+  Object.assign(drag.box.style,{left:left-rect.left+'px',top:top-rect.top+'px',
+    width:right-left+'px',height:bottom-top+'px'});
+  const hits = new Set(drag.keep);
+  for (const card of canvas.querySelectorAll('.card')) {
+    const b = card.getBoundingClientRect();
+    if (b.left<right && b.right>left && b.top<bottom && b.bottom>top) hits.add(card.dataset.node);
+    card.querySelector('.node').setAttribute('aria-pressed',String(hits.has(card.dataset.node)));
+  }
+  return hits;
+}
+function finishGesture() {
+  drag = null;
+  $('#ghost')?.remove();
+  $('#marquee')?.remove();
+  $('.drop-target')?.classList.remove('drop-target');
+  canvas.classList.remove('moving-cards');
+}
+function cancelGesture() {
+  if (!drag) return;
+  const {pan,start} = drag;
+  finishGesture();
+  if (pan) { view = start; transform(); }
+  else drawNodes();
+}
 canvas.onpointerdown = e => {
-  if (e.button !== 0 || e.target.closest('.toolbar,#toggle,#minimap,#empty,[data-edge]')) return;
+  if (drag || e.button !== 0 || e.target.closest('.toolbar,#toggle,#minimap,#empty,[data-edge]')) return;
   const card = e.target.closest('.card');
   const id = card?.dataset.node;
-  const link = !!e.target.closest('.right');
-  const pan = canvas.classList.contains('pan') || !card;
-  drag = {id,link,pan,card,x:e.clientX,y:e.clientY,start:{...(pan ? view : item(id))}};
+  const pan = canvas.classList.contains('pan');
+  const link = !pan && !!e.target.closest('.right');
+  drag = {id,link,pan,x:e.clientX,y:e.clientY,pointer:e.pointerId,
+    keep:e.shiftKey ? selectedIds() : [],start:pan ? {...view} : id ? {...item(id)} : null};
+  // Capture immediately so even a fast first move into the sidebar reaches the canvas.
+  (card ? e.target.closest('button') || card : canvas).setPointerCapture(e.pointerId);
 };
 canvas.onpointermove = e => {
-  if (!drag) return;
-  const {id,link,pan,card,x,y,start} = drag;
+  if (!drag || drag.pointer!==e.pointerId) return;
+  const {id,link,pan,x,y,start} = drag;
   const dx = e.clientX-x, dy = e.clientY-y;
   if (!drag.moved && Math.hypot(dx,dy)<4) return;
   if (!drag.moved) {
     drag.moved = true;
     canvas.setPointerCapture(e.pointerId);
-    if (!pan && !link) {
-      choose(id,false);
-      remember();
+    if (!pan && !id) {
+      drag.box = document.createElement('div');
+      drag.box.id = 'marquee';
+      canvas.append(drag.box);
+    } else if (!pan && !link) {
+      if (!isSelected(id)) choose(id,false);
+      drag.ids = selectedIds();
+      drag.cards = [...canvas.querySelectorAll('.card')].filter(c=>isSelected(c.dataset.node));
+      canvas.classList.add('moving-cards');
     }
   }
   if (pan) {
     view.x = start.x+dx;
     view.y = start.y+dy;
     transform();
+  } else if (!id) {
+    drag.hits = rectangle(e);
   } else if (link) {
     const rect = canvas.getBoundingClientRect();
     $('#ghost')?.remove();
     $('#edges').insertAdjacentHTML('beforeend',`<path id="ghost" d="M${start.x+width/2},${start.y} L${(e.clientX-rect.left-view.x)/view.z},${(e.clientY-rect.top-view.y)/view.z}"/>`);
   } else {
-    const n = item(id);
-    n.x = clamp(Math.round(start.x+dx/view.z));
-    n.y = clamp(Math.round(start.y+dy/view.z));
-    position(card,n);
-    if ($('#x')) { $('#x').value = n.x; $('#y').value = n.y; }
-    drawEdges();
-    updateStatus();
+    const group = drag.ids.some(k=>agent(d,k)) && groupAt(e);
+    $('.drop-target')?.classList.remove('drop-target');
+    if (group) group.classList.add('drop-target');
+    const all = nodes(d);
+    const delta = (axis,pixels) => drag.ids.reduce((v,k) => {
+      const start = all[k][axis];
+      return clamp(start+v)-start;
+    },Math.round(pixels/view.z));
+    const mx = delta('x',dx), my = delta('y',dy);
+    drag.positions = {};
+    for (const card of drag.cards) {
+      const key = card.dataset.node, n = all[key];
+      const point = {x:n.x+mx,y:n.y+my};
+      all[key] = drag.positions[key] = point;
+      position(card,point);
+    }
+    drawEdges(all);
   }
 };
 canvas.onpointerup = e => {
-  if (!drag) return;
-  const {id,link,moved,pan} = drag;
-  drag = null;
-  $('#ghost')?.remove();
-  if (link && moved && !pan) {
+  if (!drag || drag.pointer!==e.pointerId) return;
+  if (drag.moved) canvas.onpointermove(e);
+  const {id,link,moved,pan,ids,positions,hits} = drag;
+  finishGesture();
+  if (pan) return;
+  if (!id) return chooseMany(hits || []);
+  if (!moved) return;
+  if (link) {
     const target = document.elementFromPoint(e.clientX,e.clientY)?.closest('.card')?.dataset.node;
     if (target) edgeDialog(id,target);
+    return;
+  }
+  const group = groupAt(e);
+  if (group || !canvas.contains(document.elementFromPoint(e.clientX,e.clientY))) {
+    drawNodes();
+    if (group) addMembers(ids,group.dataset.navGroup);
+    return;
+  }
+  if (ids.some(k=>item(k).x!==positions[k].x || item(k).y!==positions[k].y)) {
+    change(()=>ids.forEach(k=>Object.assign(item(k),positions[k])));
   }
 };
-canvas.onpointercancel = () => { drag = null; $('#ghost')?.remove(); };
+canvas.onpointercancel = cancelGesture;
+canvas.onlostpointercapture = e => {
+  if (drag?.pointer===e.pointerId && !canvas.hasPointerCapture(e.pointerId)) cancelGesture();
+};
+window.addEventListener('blur',cancelGesture);
 new ResizeObserver(() => {
   if (!d || !view) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -422,9 +520,9 @@ function renderSearch() {
 }
 $('#tree-search').addEventListener('input',renderSearch);
 function syncNavigationSelection() {
-  $('#tree-items [data-nav-overview]')?.setAttribute('aria-current',String(selection === null));
+  $('#tree-items [data-nav-overview]')?.setAttribute('aria-current',String(selection === null && !multi.size));
   document.querySelectorAll('#tree-items [data-nav-agent]').forEach(button => {
-    button.setAttribute('aria-current',String(button.dataset.navAgent === selection));
+    button.setAttribute('aria-current',String(isSelected(button.dataset.navAgent)));
   });
 }
 function renderNavigation() {
@@ -483,13 +581,14 @@ function render() {
   updateStatus();
 }
 
-function choose(id, show = true) {
+function choose(id, show = true, ids = []) {
+  multi = new Set(ids);
   treeRevealId = null;
   selection = id;
   tab = 'edit';
   syncNavigationSelection();
   document.querySelectorAll('.node').forEach(button => {
-    button.setAttribute('aria-pressed',String(button.closest('.card').dataset.node === id));
+    button.setAttribute('aria-pressed',String(isSelected(button.closest('.card').dataset.node)));
   });
   document.querySelectorAll('[data-edge]').forEach(edge => {
     edge.setAttribute('aria-pressed',String(Number(edge.dataset.edge) === id));
@@ -560,6 +659,15 @@ function inspect() {
     <div class="panel-body"></div>`;
   $('#hide').onclick = () => showPanel(false);
   const box = $('.panel-body');
+  if (multi.size) {
+    const agents = selectedIds().filter(id=>agent(d,id));
+    box.innerHTML = `<h3>${t("Selected cards")} · ${multi.size}</h3>
+      <ul>${selectedIds().map(id=>`<li>${esc(label(id))}</li>`).join('')}</ul>
+      ${agents.length ? `<p>${t("Drop agents on a group name to add membership only. Channels stay outside groups.")}</p>
+      <button id="group-selection" class="outline">${t("Create group from selection")}</button>` : ''}`;
+    if (agents.length) $('#group-selection').onclick = () => manage(agents);
+    return;
+  }
   if (selection === null) {
     box.innerHTML = t("<p>Add an agent or channel to edit its settings.</p>");
     return;
@@ -771,11 +879,13 @@ $('#history').onclick = () => action(async () => {
   body.querySelectorAll('[data-run]').forEach(el=>el.onclick=()=>action(async()=>result(await request('/api/runs/'+el.dataset.run))));
 });
 $('#help').onclick = () => dialog(t("Guide"),`<h3>${t("Canvas")}</h3><p>${t("Drag a node or edit its X and Y coordinates. Click its right port or drag it to another node to connect them. Select an arrow to edit its input and output.")}</p>
-  <p>${t("Drag empty space to pan. Scroll to zoom. Click the minimap to jump to a location.")}</p>
+  <p>${t("Drag empty space to select cards. Shift-click to toggle a card. Use the hand to pan. Drop agents on a group name to add membership only.")}</p>
   <h3>${t("Shortcuts")}</h3><p>${t("V Select · H Pan · F Fit · Delete Remove")}</p><p>${t("Ctrl + S Save · Ctrl + Z Undo · Ctrl + Shift + Z Redo")}</p>
   <h3>${t("Projects")}</h3><p>${t("Import JSON from Projects to create a new copy. Use the download button to export your current edits.")}</p>`);
 document.onkeydown = e => {
+  if (e.key==='Escape' && drag) return cancelGesture();
   if (modal.open || busy || !d || e.isComposing || drag) return;
+  if (e.key==='Escape') return chooseMany([]);
   const key = e.key.toLowerCase();
   if ((e.metaKey || e.ctrlKey) && ['s','z','y'].includes(key)) {
     e.preventDefault();
@@ -802,8 +912,11 @@ action(async () => {
 });
 
 
-$('#manage').onclick = () => manageDesign({
-  d, selection, esc, dialog, action, request, mode,
-  apply(next) { change(() => { d = next; }); close(); message(t("Changes applied. Save the project.")); }
-});
+$('#manage').onclick = () => manage();
+function manage(members) {
+  return manageDesign({
+    members, d, selection, esc, dialog, action, request, mode,
+    apply(next) { change(() => { d = next; }); close(); message(t("Changes applied. Save the project.")); }
+  });
+}
 $('#board').onclick = () => action(()=>teamBoard({project,d,dirty,request,dialog,esc,action,message}));

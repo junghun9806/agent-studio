@@ -278,6 +278,99 @@ class StudioBrowserTests(unittest.TestCase):
                     page.locator(f'[data-job="{job["id"]}"]').click()
                     expect(page.locator("#oc-content")).to_have_attribute("data-status", "succeeded")
 
+    def nested_canvas(self):
+        page = self.page
+        page.locator('#projects').click()
+        page.locator('[data-example="nested-teams"]').click()
+        expect(page.locator('[data-nav-group="empty"]')).to_be_visible()
+        return page
+
+    def drag_between(self, start, end):
+        mouse = self.page.mouse
+        mouse.move(*start)
+        mouse.down()
+        mouse.move(*end, steps=12)
+        mouse.up()
+
+    def center(self, selector):
+        box = self.page.locator(selector).bounding_box()
+        return (box['x']+box['width']/2,box['y']+box['height']/2)
+
+    def test_drop_agent_on_group(self):
+        page = self.nested_canvas()
+        original = self.save_new()['design']
+        target = '[data-nav-group="empty"]'
+        page.locator(target).click()
+        card = '[data-node="search-planner"] .node'
+        self.drag_between(self.center(card),self.center(target))
+        expect(page.locator(target+' + ul [data-nav-agent="search-planner"]')).to_be_visible(timeout=1200)
+        self.drag_between(self.center(card),self.center(target))
+        saved = self.save_draft()['design']
+        original['groups']['empty'].update(agents=['search-planner'],membership_only=['search-planner'])
+        self.assertEqual(saved,original)
+        page.reload()
+        expect(page.locator(target+' + ul [data-nav-agent="search-planner"]')).to_be_visible()
+
+    def test_select_rectangle(self):
+        page = self.nested_canvas()
+        first = '[data-node="search-planner"] .node'
+        second = '[data-node="evidence-reviewer"] .node'
+        a = page.locator(first).bounding_box()
+        b = page.locator(second).bounding_box()
+        start = (a['x']-8,a['y']-10)
+        end = (b['x']+b['width']+8,b['y']+b['height']+10)
+        self.drag_between(end,start)
+        expect(page.locator('.node[aria-pressed=true]')).to_have_count(2,timeout=1200)
+        x,y=self.center(first)
+        self.drag_between((x,y),(x+32,y+27))
+        for selector,orig in [(first,a),(second,b)]:
+            moved = page.locator(selector).bounding_box()
+            self.assertAlmostEqual(moved['x']-orig['x'],32,delta=1)
+            self.assertAlmostEqual(moved['y']-orig['y'],27,delta=1)
+        page.locator('#undo').click()
+        self.assertAlmostEqual(page.locator(second).bounding_box()['x'],b['x'],delta=1)
+        self.drag_between(start,end)
+        self.drag_between(self.center(second),self.center('[data-nav-group="empty"]'))
+        group = '[data-nav-group="empty"] + ul [data-nav-agent]'
+        expect(page.locator(group)).to_have_count(2)
+        page.locator('#undo').click()
+        expect(page.locator(group)).to_have_count(0)
+        page.locator('#redo').click()
+        expect(page.locator(group)).to_have_count(2)
+
+    def test_create_group_from_selection(self):
+        page = self.nested_canvas()
+        page.locator('[data-node="search-planner"] .node').click()
+        page.locator('[data-node="review-writer"] .node').click(modifiers=['Shift'])
+        page.locator('#group-selection').click()
+        page.locator('#item-id').fill('new-team')
+        page.locator('#item-name').fill('New team')
+        expect(page.locator('[data-member="search-planner"]')).to_have_value('only')
+        expect(page.locator('[data-member="review-writer"]')).to_have_value('only')
+        expect(page.locator('[data-member="evidence-reviewer"]')).to_have_value('')
+        page.locator('#apply-item').click()
+        expect(page.locator('[data-nav-group="new-team"] + ul [data-nav-agent]')).to_have_count(2)
+        saved = self.save_new()['design']['groups']['new-team']
+        self.assertEqual(saved['agents'],['search-planner','review-writer'])
+        self.assertEqual(saved['membership_only'],saved['agents'])
+
+    def test_cancel_drag_and_pan(self):
+        page = self.nested_canvas()
+        card = '[data-node="search-planner"] .node'
+        original = self.save_new()['design']
+        x,y = self.center(card)
+        page.mouse.move(x,y)
+        page.mouse.down()
+        page.mouse.move(x+60,y+70,steps=6)
+        page.keyboard.press('Escape')
+        page.mouse.up()
+        self.assertEqual(self.center(card),(x,y))
+        page.locator('#pan').click()
+        self.drag_between((x,y),(x+60,y+70))
+        self.assertAlmostEqual(self.center(card)[0],x+60,delta=1)
+        self.assertAlmostEqual(self.center(card)[1],y+70,delta=1)
+        self.assertEqual(self.export_design(),original)
+
     def test_role_and_drag_persist_after_reload(self):
         initial = self.save_new()
         node = self.selected_agent("search-planner")
