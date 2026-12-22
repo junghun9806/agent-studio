@@ -125,10 +125,19 @@ def execute(folder, *args, text=None, timeout=25, cancel=None):
     raise RuntimeErrorResponse((f"OpenClaw {label} JSON 응답을 확인할 수 없습니다." if korean() else f"Invalid JSON response from OpenClaw {label}."))
 
 
-def turn(folder, agent, message, session, cancel):
-    timeout = int(os.getenv("STUDIO_OPENCLAW_TURN_SECONDS", "300"))
+def turn_seconds(default):
+    try:
+        timeout = int(os.getenv("STUDIO_OPENCLAW_TURN_SECONDS", str(default)))
+    except ValueError:
+        timeout = 0
     if not 1 <= timeout <= 3600:
         raise RuntimeErrorResponse(tr("Model timeout must be 1–3600 seconds.", "모델 응답 제한은 1–3600초입니다."))
+    return timeout
+
+
+def turn(folder, agent, message, session, cancel, timeout=None):
+    if timeout is None:
+        timeout = turn_seconds(300)
     data = execute(folder, "agent", "--agent", agent, "--session-id", session, "--message-file", "-",
                    "--json", "--timeout", str(timeout), text=message, timeout=timeout+30, cancel=cancel)
     result = data.get("result", data)

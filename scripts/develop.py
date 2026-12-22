@@ -62,6 +62,8 @@ def wait(db, job):
     last = None
     while True:
         summary = {k:job.get(k) for k in ("id","status","round","running_agents","tokens_used","stop_reason","error")}
+        if job.get("loop", {}).get("final_answer") and job.get("logs"):
+            summary["latest_event"] = job["logs"][-1]
         if summary != last:
             display(summary)
             last = summary

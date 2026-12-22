@@ -32,7 +32,7 @@ def _events(response):
             yield json.loads(data)
 
 
-def stream_turn(folder, agent, message, session, cancel, publish):
+def stream_turn(folder, agent, message, session, cancel, publish, timeout=330):
     config = json.loads((folder / "openclaw.json").read_bytes())
     gateway = config["gateway"]
     if not gateway.get("http", {}).get("endpoints", {}).get("chatCompletions", {}).get("enabled"):
@@ -42,9 +42,9 @@ def stream_turn(folder, agent, message, session, cancel, publish):
     if cancel():
         raise Problem(tr("Run stopped", "실행 중지"), 409)
     # No proxy, redirects or user-supplied host. Bind each request to a fresh session.
-    conn = HTTPConnection("127.0.0.1", gateway["port"], timeout=330)
+    conn = HTTPConnection("127.0.0.1", gateway["port"], timeout=timeout)
     finished = threading.Event()
-    deadline = time.monotonic() + 330
+    deadline = time.monotonic() + timeout
     watcher = None
     try:
         conn.request("POST", "/v1/chat/completions", headers={

@@ -57,8 +57,14 @@ def check_draft(root, job, spec, edits):
         return {"passed":True, "tree":tree, "optional_checks_skipped":skipped}
 
 
-def conversation(agent, message, job, request, progress, cancel, folder, *, root=None, spec=None):
+def conversation(agent, message, job, request, progress, cancel, folder, *, root=None, spec=None, request_time=None):
     instructions = CONTRACT
+    if request_time:
+        instructions += (
+            ' If more time is needed, return an interim response such as '
+            '{"status":"working","action":"request_time","additional_seconds":300,"reason":"Check test results"}. '
+            'Give a short reason and positive integer seconds. This delays the next call alert only. '
+            'The shared job deadline and token limit still apply.')
     draft = []
     if spec:
         instructions += (" Required answer field: " + FIELDS[agent] +
@@ -108,6 +114,11 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             action = obj.get("action")
             if action == "continue":
                 result = "Continue your task. Return final when ready."
+            elif action == "request_time" and request_time:
+                seconds, reason = obj.get("additional_seconds"), obj.get("reason")
+                require(type(seconds) is int and seconds > 0 and isinstance(reason,str)
+                        and 0 < len(reason.strip()) <= 400, "Invalid time request.")
+                result = request_time(seconds)
             elif spec and action == "read":
                 name, line = obj["file"], obj["line"]
                 require(name in spec["sources"] and type(line) is int and line>0, "Invalid read scope.")

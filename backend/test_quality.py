@@ -77,6 +77,55 @@ class LoopTest(unittest.TestCase):
         self.assertTrue(all(s["status"]=="final" for s in job["steps"]))
         self.assertEqual(len(job["steps"]),4)
 
+    def test_soft_wait_and_requested_extension_share_deadline(self):
+        clock = [0]
+        calls = []
+        def reply(folder, agent, text, session, cancel, timeout):
+            calls.append((session, timeout, json.loads(text)))
+            if len(calls) == 1:
+                clock[0] = 601
+                self.assertFalse(cancel())
+                self.assertFalse(cancel())
+                body = dict(status="working",action="request_time",additional_seconds=300,reason="Review")
+            else:
+                if len(calls) == 2:
+                    clock[0] += 601
+                    self.assertFalse(cancel())
+                body = dict(status="final",answer=answer() if agent=="d" else {"result":agent})
+            return dict(agent=agent,output=json.dumps(body),usage={"total":10})
+        with patch("time.monotonic",side_effect=lambda:clock[0]), patch("backend.runtime.turn",side_effect=reply), \
+                patch.dict("os.environ",{"STUDIO_OPENCLAW_TURN_SECONDS":"600"}):
+            job = self.start(loop={"final_answer":True,"max_seconds":1800})
+        self.assertEqual(job["stop_reason"],"passed",job.get("error"))
+        self.assertEqual([c[1] for c in calls],[1800,1199,598,598,598])
+        self.assertEqual(calls[0][0],calls[1][0])
+        self.assertEqual(calls[1][2]["observation"],dict(granted_seconds=300,
+                         remaining_job_seconds=1199,next_alert_seconds=900))
+        self.assertEqual(job["steps"][0]["actions"],["request_time"])
+        self.assertEqual(job["tokens_used"],50)
+        self.assertEqual(sum("600s" in line or "600초" in line for line in job["logs"]),1)
+
+    def test_extension_cannot_override_deadline_or_stop(self):
+        for stop in (False,True):
+            clock = [0]
+            def reply(folder,agent,text,session,cancel,timeout):
+                if api.call_count == 1:
+                    body = dict(status="working",action="request_time",additional_seconds=9999,reason="Review")
+                    return dict(agent=agent,output=json.dumps(body),usage={"total":10})
+                self.assertEqual(json.loads(text)["observation"]["next_alert_seconds"],750)
+                if stop:
+                    with self.rt.lock():
+                        (self.rt.root / (self.rt.active_jobs()[0]["id"]+".stop")).touch()
+                else:
+                    clock[0] = 750
+                self.assertTrue(cancel())
+                raise Problem("Stopped",409)
+            with patch("time.monotonic",side_effect=lambda:clock[0]), patch("backend.runtime.turn",side_effect=reply) as api:
+                job = self.start(loop={"final_answer":True,"max_seconds":750})
+            self.assertEqual(api.call_count,2)
+            self.assertEqual(job["status"] if stop else job["stop_reason"],"stopped" if stop else "time_limit")
+            self.assertFalse(job["steps"])
+
     def test_intermediate_usage_blocks_further_calls(self):
         with patch("backend.runtime.turn",return_value=dict(agent="a",usage={"total":10},
                    output='{"status":"working","action":"continue"}')) as api:

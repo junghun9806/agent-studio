@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -17,7 +18,7 @@ import time
 from uuid import uuid4
 
 from . import designer, account, workflow, quality
-from .openclaw_cli import ROOT, RuntimeErrorResponse as Problem, binary, environment, execute, redact, terminate, turn
+from .openclaw_cli import ROOT, RuntimeErrorResponse as Problem, binary, environment, execute, redact, terminate, turn, turn_seconds
 
 
 # OpenClaw 2026.12.15's Sign in with ChatGPT starter model.
@@ -454,11 +455,47 @@ class Runtime:
                 message = quality.prompt(job,plan,agent,message)
             session = str(uuid4())
 
+            if strict:
+                interval = turn_seconds(600)
+                next_alert = interval
+
+            def request_time(seconds):
+                nonlocal next_alert
+                if cancel():
+                    raise Problem(tr("Run stopped.", "실행 중지"),409)
+                remaining = max(0, math.floor(deadline - time.monotonic()))
+                next_alert = min(remaining, interval + seconds)
+                granted = max(0, next_alert - interval)
+                save(agent + (f" 다음 지연 알림 {granted}초 연장" if korean() else
+                              f" next delay alert extended by {granted}s"))
+                return dict(granted_seconds=granted, remaining_job_seconds=remaining,
+                            next_alert_seconds=next_alert)
+
             def request(text):
+                nonlocal next_alert
+                check, limits = cancel, ()
+                if strict:
+                    started_call = time.monotonic()
+                    remaining = math.ceil(deadline - started_call)
+                    if remaining <= 0 or cancel():
+                        raise Problem(tr("Run stopped.", "실행 중지"),409)
+                    limits = (remaining,)
+                    alert, next_alert = next_alert, interval
+                    # Streaming may check cancellation from both reader and watcher.
+                    notices = iter([True])
+
+                    def check():
+                        if cancel():
+                            return True
+                        if time.monotonic() - started_call >= alert and next(notices, False):
+                            save(agent + (f" 응답 지연 · {alert}초 경과" if korean() else
+                                          f" still waiting for response after {alert}s"))
+                        return False
+
                 if job["stream"]:
                     from .streaming import stream_turn
-                    return stream_turn(folder,agent,text,session,cancel,publish)
-                return turn(folder,agent,text,session,cancel)
+                    return stream_turn(folder,agent,text,session,check,publish,*limits)
+                return turn(folder,agent,text,session,check,*limits)
 
             if strict:
                 from .agent_turn import conversation
@@ -470,7 +507,8 @@ class Runtime:
                         job["elapsed"] = elapsed + time.monotonic() - started
                         self.store(job)
 
-                step = conversation(agent,message,job,request,progress,cancel,folder,root=ROOT,spec=spec)
+                step = conversation(agent,message,job,request,progress,cancel,folder,root=ROOT,spec=spec,
+                                    request_time=request_time)
             else:
                 step = request(message)
             step = plan.decode(agent, step)
