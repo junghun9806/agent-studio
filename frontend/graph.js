@@ -4,6 +4,30 @@ export const clamp = v => Math.min(100000, Math.max(0, v));
 export const nodes = d => ({...d.agents, ...d.channels});
 export const agent = (d,id) => Object.hasOwn(d.agents,id);
 
+// Preserve source order and leave the saved design untouched.
+export function sidebarTree(d) {
+  const ids = Object.keys(d.groups);
+  const children = new Map(ids.map(id => [id, []]));
+  const members = new Set();
+  for (const id of ids) {
+    const parent = d.groups[id].parent;
+    if (parent !== id && Object.hasOwn(d.groups,parent)) children.get(parent).push(id);
+  }
+  const seen = new Set();
+  function visit(id) {
+    if (seen.has(id)) return null;
+    seen.add(id);
+    const direct = [...new Set([...(d.groups[id].agents || []), ...(d.groups[id].membership_only || [])])]
+      .filter(member => agent(d,member));
+    direct.forEach(member => members.add(member));
+    return {id, members:direct, children:children.get(id).map(visit).filter(Boolean)};
+  }
+  const roots = ids.filter(id => !Object.hasOwn(d.groups,d.groups[id].parent) || d.groups[id].parent === id)
+    .map(visit);
+  for (const id of ids) if (!seen.has(id)) roots.push(visit(id));
+  return {roots, ungrouped:Object.keys(d.agents).filter(id => !members.has(id))};
+}
+
 export function route(d, source, target, index = -1) {
   const other = d.connections.filter((_,i) => i !== index);
   if (source === target) return t("Choose a different node.");

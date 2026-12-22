@@ -86,7 +86,7 @@ Trace one task from Experiment Designer through Result Analyst and Icon Designer
 
 ## 1. Browse nested teams
 
-- [ ] Build a sidebar tree from existing parent and membership fields. Show subgroups, direct members and an Ungrouped section.
+- [x] Build a sidebar tree from existing parent and membership fields. Show subgroups, direct members and an Ungrouped section. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/index.html](../frontend/index.html) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 - [ ] Expand the path to a search result. Show the full path when names repeat.
 - [ ] Select an agent in the tree to reveal its canvas node. Highlight every matching membership when the canvas selection changes.
 - [ ] Report missing parents and cycles without hiding affected groups or entering an infinite loop.
