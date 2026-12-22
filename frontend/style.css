@@ -114,6 +114,22 @@ header {
 
 /* Tool rail */
 main { display: flex; min-height: 0; flex: 1; position: relative; }
+#tree { flex: 0 0 220px; min-width: 0; overflow: auto; border-right: 1px solid var(--line); background: white; }
+#tree summary { cursor: pointer; padding: 12px; font-weight: 600; }
+#tree-items { padding: 0 8px 16px; }
+#tree-items ul { list-style: none; margin: 0; padding-left: 14px; }
+#tree-items li { margin: 2px 0; }
+#tree-items button { width: 100%; text-align: left; padding: 5px 8px; border: 0; border-radius: 5px; background: transparent; overflow-wrap: anywhere; cursor: pointer; }
+#tree-items button:hover, #tree-items button[aria-current=true] { background: var(--wash); color: var(--blue); }
+#tree-items button:focus-visible, #tree summary:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+#tree-items [data-nav-group]::before { content: '▾ '; }
+#tree-items [data-nav-group][aria-expanded=false]::before { content: '▸ '; }
+#tree-items h3 { margin: 12px 8px 4px; font-size: 12px; }
+@media (max-width: 800px) {
+  #tree { flex-basis: min(180px, 42vw); }
+  #tree:has(details:not([open])) { flex-basis: 42px; }
+  #tree:has(details:not([open])) summary { writing-mode: vertical-rl; }
+}
 nav {
   scrollbar-width: thin;
   display: flex;

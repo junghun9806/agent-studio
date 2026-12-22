@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { bounds, camera, edgePath, nodes, removeNode, route, suggestedPath, zoomAt } from './graph.js';
+import { bounds, camera, edgePath, nodes, removeNode, route, sidebarTree, suggestedPath, zoomAt } from './graph.js';
 
 const example = name => JSON.parse(readFileSync(new URL('../agent-designer/examples/'+name+'.json',import.meta.url)));
 const taskflow = example('task-review');
@@ -57,4 +57,51 @@ test('deletion removes only references to the selected agent', () => {
   assert.deepEqual(d.connections,[]);
   assert.deepEqual(d.resources,before.resources);
   assert.deepEqual(d.custom,{keep:true});
+});
+
+test('sidebar keeps direct and shared memberships, fallback roots and input unchanged', () => {
+  const d = {
+    agents:{icon:{},analyst:{},loose:{}},
+    groups:{
+      team:{agents:['icon','analyst','analyst','missing'],membership_only:['analyst']},
+      subgroup:{parent:'team',agents:['icon']},
+      other:{membership_only:['analyst']},
+      empty:{agents:[]},
+      orphan:{parent:'missing',agents:['missing']},
+      self:{parent:'self'},
+      cycleA:{parent:'cycleB'},cycleB:{parent:'cycleA'}
+    }
+  };
+  const snapshot = structuredClone(d);
+  const freeze = value => {
+    if (value && typeof value === 'object') {
+      Object.values(value).forEach(freeze);
+      Object.freeze(value);
+    }
+  };
+  freeze(d);
+  const tree = sidebarTree(d);
+  assert.deepEqual(tree.roots.map(group => group.id),
+    ['team','other','empty','orphan','self','cycleA']);
+  assert.deepEqual(tree.roots[0].members,['icon','analyst']);
+  assert.deepEqual(tree.roots[0].children.map(group => group.id),['subgroup']);
+  assert.deepEqual(tree.roots[0].children[0].members,['icon']);
+  assert.deepEqual(tree.roots[1].members,['analyst']);
+  assert.deepEqual(tree.roots[3].members,[]);
+  assert.deepEqual(tree.roots[5].children.map(group => group.id),['cycleB']);
+  assert.deepEqual(tree.ungrouped,['loose']);
+  assert.deepEqual(sidebarTree({agents:{},groups:{}}),{roots:[],ungrouped:[]});
+  assert.deepEqual(sidebarTree(d),tree);
+  assert.deepEqual(d,snapshot);
+});
+
+test('sidebar resolves HTML-sensitive IDs by exact identity, not labels or selectors', () => {
+  const id = 'agent<&"';
+  const groupId = 'group<&"';
+  const d = {agents:{[id]:{name:'A < B'},other:{}},groups:{[groupId]:{agents:[id,id,'missing<&"']}}};
+  const snapshot = structuredClone(d);
+  assert.deepEqual(sidebarTree(d),{
+    roots:[{id:groupId,members:[id],children:[]}],ungrouped:['other']
+  });
+  assert.deepEqual(d,snapshot);
 });

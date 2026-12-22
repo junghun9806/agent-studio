@@ -2,7 +2,7 @@ import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
 import { openClaw } from './openclaw.js';
-import { agent, bounds, camera, clamp, edgePath, height, nodes, removeNode, route, suggestedPath, width, zoomAt } from './graph.js';
+import { agent, bounds, camera, clamp, edgePath, height, nodes, removeNode, route, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
 
 const $ = s => document.querySelector(s);
 setupLanguage(discard);
@@ -367,9 +367,52 @@ function showPanel(visible) {
 mobile.addEventListener?.('change',()=>showPanel(!mobile.matches));
 $('#toggle').onclick = () => showPanel(panel.hidden);
 
+const collapsedGroups = new Set();
+function syncNavigationSelection() {
+  $('#tree-items [data-nav-overview]')?.setAttribute('aria-current',String(selection === null));
+  document.querySelectorAll('#tree-items [data-nav-agent]').forEach(button => {
+    button.setAttribute('aria-current',String(button.dataset.navAgent === selection));
+  });
+}
+function renderNavigation() {
+  const container = $('#tree-items');
+  const focused = document.activeElement?.closest?.('#tree-items [data-nav-agent], #tree-items [data-nav-group], #tree-items [data-nav-overview]');
+  const focusKind = focused?.hasAttribute('data-nav-agent') ? 'navAgent'
+    : focused?.hasAttribute('data-nav-group') ? 'navGroup'
+    : focused?.hasAttribute('data-nav-overview') ? 'navOverview' : null;
+  const focusId = focusKind && focused.dataset[focusKind];
+  const entry = id => `<li><button type="button" data-nav-agent="${esc(id)}">${esc(label(id))}</button></li>`;
+  function group(node) {
+    const expanded = !collapsedGroups.has(node.id);
+    return `<li><button type="button" data-nav-group="${esc(node.id)}" aria-expanded="${expanded}">${esc(d.groups[node.id].name || node.id)}</button>
+      <ul ${expanded ? '' : 'hidden'}>${node.children.map(group).join('')}${node.members.map(entry).join('')}</ul></li>`;
+  }
+  const tree = sidebarTree(d);
+  $('#tree').setAttribute('aria-label',t("Project navigation"));
+  $('#tree summary').textContent = t("Project navigation");
+  container.innerHTML = `<button type="button" data-nav-overview>${t("Project overview")}</button>
+    <ul>${tree.roots.map(group).join('')}</ul>
+    <h3>${t("Ungrouped")}</h3><ul>${tree.ungrouped.map(entry).join('')}</ul>`;
+  container.querySelector('[data-nav-overview]').onclick = () => choose(null);
+  container.querySelectorAll('[data-nav-agent]').forEach(button => {
+    button.onclick = () => choose(button.dataset.navAgent);
+  });
+  container.querySelectorAll('[data-nav-group]').forEach(button => {
+    button.onclick = () => {
+      const id = button.dataset.navGroup;
+      if (collapsedGroups.has(id)) collapsedGroups.delete(id);
+      else collapsedGroups.add(id);
+      renderNavigation();
+    };
+  });
+  syncNavigationSelection();
+  if (focusKind) [...container.querySelectorAll('[data-nav-agent], [data-nav-group], [data-nav-overview]')]
+    .find(button => button.dataset[focusKind] === focusId)?.focus();
+}
 function render() {
   bindField($('#project-name'),d,'name');
   drawNodes();
+  renderNavigation();
   inspect();
   updateStatus();
 }
@@ -377,6 +420,7 @@ function render() {
 function choose(id, show = true) {
   selection = id;
   tab = 'edit';
+  syncNavigationSelection();
   document.querySelectorAll('.node').forEach(button => {
     button.setAttribute('aria-pressed',String(button.closest('.card').dataset.node === id));
   });
@@ -403,7 +447,19 @@ function bindField(control, object, key) {
     object[key] = value;
     if (object !== d && ['name','role','account','x','y'].includes(key)) {
       drawNodes();
-      if (key === 'name') $('.identity strong').textContent = label(selection);
+      if (key === 'name') {
+        $('.identity strong').textContent = label(selection);
+        // Update labels in place: replacing the sidebar or editor loses input focus.
+        const agentId = Object.keys(d.agents).find(id => d.agents[id] === object);
+        const groupId = Object.keys(d.groups).find(id => d.groups[id] === object);
+        if (agentId !== undefined || groupId !== undefined) {
+          const attribute = agentId !== undefined ? 'navAgent' : 'navGroup';
+          const id = agentId ?? groupId;
+          document.querySelectorAll('#tree-items [data-nav-agent], #tree-items [data-nav-group]').forEach(button => {
+            if (button.dataset[attribute] === id) button.textContent = value || id;
+          });
+        }
+      }
     }
     updateStatus();
   };
