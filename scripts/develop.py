@@ -158,7 +158,17 @@ def legacy_steps(db, job):
     return steps
 
 
-def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None):
+def carry_limits(loop, job):
+    """Keep previously granted time and rounds while validating all other policy fields."""
+    if job.get("resumed_from"):
+        for key, cap in (("max_seconds",86400),("max_rounds",50)):
+            value = job["loop"][key]
+            if type(value) is int and loop[key] <= value <= cap:
+                loop[key] = value
+    return loop
+
+
+def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, rounds=None):
     """Revalidate a stopped proposal and start a fresh developer round on current main."""
     previous = json.loads(job["input"])
     old = roadmap.plan(root, previous["task"], previous["base"])
@@ -167,12 +177,18 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None):
     limit = cfg["loop"]["max_tokens"]
     expected = dict(job["loop"], max_tokens=limit)
     prior_cfg = roadmap.task_config(cfg,previous)["loop"]
-    if resume and expected["max_seconds"] >= prior_cfg["max_seconds"]:
-        prior_cfg["max_seconds"] = expected["max_seconds"]
+    carry_limits(prior_cfg, job)
+    extra_round = rounds is not None
+    if extra_round:
+        require(not resume and job["status"] == "succeeded" and job.get("stop_reason") == "round_limit"
+                and job["round"] == job["loop"]["max_rounds"] and type(rounds) is int
+                and job["round"] < rounds <= 50,
+                "Use a higher total round limit (up to 50) after a round stop.",
+                "회차 한도에 도달한 작업에 더 큰 총회차를 지정하세요(최대 50).")
     eligible = (job["status"] in ("failed","stopped") if resume else
                 job["status"] == "succeeded" and job.get("stop_reason") in
                 ("token_limit","author_required","repeated_objection") and job["round"] < job["loop"]["max_rounds"])
-    require(job["mode"] == "parallel" and eligible
+    require(job["mode"] == "parallel" and (eligible or extra_round)
             and not job.get("continued_by") and not job.get("approved")
             and all(job.get(k) == cfg[k] for k in ("project_id","version","path"))
             and job["loop"]["max_tokens"] <= limit
@@ -189,7 +205,7 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None):
     if resume:
         from backend.agent_turn import validate
         checkpoint = deepcopy(job)
-        checkpoint.update(input=json.dumps(packet,ensure_ascii=False),loop=roadmap.task_config(cfg,packet)["loop"])
+        checkpoint.update(input=json.dumps(packet,ensure_ascii=False),loop=carry_limits(roadmap.task_config(cfg,packet)["loop"], job))
         seconds = job["loop"]["max_seconds"] if minutes is None else minutes*60
         require(job["loop"]["max_seconds"] <= seconds <= 86400 and seconds > job["elapsed"]
                 and limit > job["tokens_used"] and not job.get("missing_usage"),
@@ -213,6 +229,14 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None):
     data = dict(limits={"max_tokens":limit})
     budget_stop = job["stop_reason"] == "token_limit"
     targets = ["developer"]
+    if extra_round:
+        last = job["reviews"][-1]
+        require(last.get("reason") == "round_limit" and last.get("round") == job["round"]
+                and last.get("targets") and last.get("feedback","").strip()
+                and all(r.get("verdict") in ("pass","revise") for r in reports.values()),
+                "A concrete revision request is required.", "구체적인 수정 요청이 필요합니다.")
+        targets, feedback = last["targets"], last["feedback"]
+        data["limits"]["max_rounds"] = rounds
     if job["stop_reason"] == "repeated_objection":
         last = job["reviews"][-1]
         require(last.get("reason") == "repeated_objection" and "browser_checks" in packet
@@ -231,11 +255,13 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None):
         quality.advance(checkpoint,graph,dict(targets=targets,issues=[] if issues == ["review-feedback"] else issues,
                                               feedback=feedback))
     checkpoint["feedback"]["issues"] = quality.issue_ids(checkpoint["feedback"]["issues"], reports)
-    checkpoint.update(input=json.dumps(packet,ensure_ascii=False),loop=roadmap.task_config(cfg,packet)["loop"])
+    checkpoint.update(input=json.dumps(packet,ensure_ascii=False),loop=carry_limits(roadmap.task_config(cfg,packet)["loop"], job))
+    if extra_round:
+        checkpoint["loop"]["max_rounds"] = rounds
     return spec, checkpoint
 
 
-def repair(db, cfg, job_id, run, *, resume=False, minutes=None):
+def repair(db, cfg, job_id, run, *, resume=False, minutes=None, rounds=None):
     job = call(db,"openclaw_job",job_id=job_id)
     if job.get("continued_by"):
         child = call(db,"openclaw_job",job_id=job["continued_by"])
@@ -244,10 +270,10 @@ def repair(db, cfg, job_id, run, *, resume=False, minutes=None):
             display(dict(continued_by=child["id"], status=child["status"], paid=False))
             return None
         return roadmap.plan(ROOT,packet["task"],packet["base"]), child
-    spec, checkpoint = repair_checkpoint(ROOT,cfg,job,resume=resume,minutes=minutes,db=db)
+    spec, checkpoint = repair_checkpoint(ROOT,cfg,job,resume=resume,minutes=minutes,db=db,rounds=rounds)
     packet = spec["packet"]
     display(dict(task=packet["task"], previous_base=json.loads(job["input"])["base"],base=packet["base"],
-                 retained=[s["agent"] for s in checkpoint["steps"]],round=checkpoint["round"],
+                 retained=[s["agent"] for s in checkpoint["steps"]],round=checkpoint["round"],max_rounds=checkpoint["loop"]["max_rounds"],
                  tokens_used=checkpoint["tokens_used"], max_tokens=checkpoint["loop"]["max_tokens"],
                  elapsed=checkpoint["elapsed"], max_seconds=checkpoint["loop"]["max_seconds"], files=list(packet["excerpts"])))
     if not run:
@@ -278,6 +304,7 @@ def main():
     mode.add_argument("--resume", metavar="JOB", help=tr("Resume a failed or stopped round with --run",
                                                         "실패하거나 멈춘 회차를 --run으로 재개"))
     parser.add_argument("--minutes", type=int, help=tr("Total minutes for --resume", "재개 시 누적 제한 시간(분)"))
+    parser.add_argument("--rounds", type=int, help=tr("New total rounds for --repair", "수정 검토의 새 총회차 한도"))
     mode.add_argument("--repair", metavar="JOB", help=tr("Recheck inputs and request a revised proposal with --run",
                                                           "기존 입력 재검증 후 --run으로 수정 요청"))
     mode.add_argument("--continue", dest="extend", metavar="JOB",
@@ -294,6 +321,7 @@ def main():
     args = parser.parse_args()
     if ((args.task or args.input or args.retry or args.check) and not args.roadmap
             or args.run and not (args.extend or args.roadmap or args.repair or args.resume)
+            or args.rounds is not None and not args.repair
             or args.minutes is not None and not args.resume
             or args.retry and not args.run or sum((args.input, args.run, args.check)) > 1
             or args.confirm and (not args.git or args.git[0] != "merge")
@@ -332,8 +360,8 @@ def main():
             if args.resume:
                 result = repair(db,cfg,args.resume,args.run,resume=True,minutes=args.minutes)
             else:
-                handler = repair if args.repair else extend
-                result = handler(db, cfg, args.repair or args.extend, args.run)
+                result = (repair(db,cfg,args.repair,args.run,rounds=args.rounds) if args.repair
+                          else extend(db,cfg,args.extend,args.run))
             if result is None:
                 return
             spec, child = result
@@ -344,8 +372,7 @@ def main():
                 "검토가 중단되었습니다. 작업 기록을 확인하세요.")
     if job.get("loop") != cfg["loop"]:
         cfg = roadmap.task_config(cfg, spec["packet"])
-        if job.get("resumed_from") and cfg["loop"]["max_seconds"] <= job["loop"]["max_seconds"] <= 86400:
-            cfg["loop"]["max_seconds"] = job["loop"]["max_seconds"]
+        carry_limits(cfg["loop"], job)
     cycle = roadmap.RoadmapCycle(ROOT, spec, job, cfg)
     display(cycle.execute(action, job.get("approved"), args.confirm))
     if action == "sync":

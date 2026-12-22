@@ -67,6 +67,8 @@ When both reviews are available and the team now has the missing evidence, inspe
 ./run-development --repair JOB --run
 ```
 
+After a round limit with actionable feedback, preview one more round with `./run-development --repair JOB --rounds 5` if the previous limit was four. Add `--run` to start. This sets the cumulative round limit and retains the previous draft, elapsed time and token usage. Human decisions still require review.
+
 Use the original Studio language and deployment. Repair accepts a token stop or a request for human input on an unapproved job. It preserves the original record, elapsed time, reported usage and upstream steps. The developer receives the proposal and reviewer objections. Both reviewers and the maintainer must evaluate the revised proposal. Repeating the command rejoins the child job.
 
 If main advanced, the original commit must be an ancestor and both roadmaps and all previously selected source files must be unchanged. The new round uses the current commit and test fixtures. Changes to the original scope require a fresh review. Final Git checks still require an exact match.

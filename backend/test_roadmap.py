@@ -317,6 +317,27 @@ class RoadmapTests(unittest.TestCase):
         job["reviews"][0]["issues"] = ["second"]
         self.assertEqual(quality.evaluate(job,graph)["reason"],"repeated_objection")
 
+    def test_explicit_round_extension_retains_draft_and_cumulative_limits(self):
+        job = self.reviewed()
+        job.update(round=4, stop_reason="round_limit", elapsed=1703, tokens_used=653458,
+                   resumed_from="previous", reviews=[dict(round=4,reason="round_limit",targets=["developer"],
+                   feedback="Refresh labels immediately",issues=["nav-live"])])
+        job["loop"] = dict(roadmap.task_config(self.cfg,self.spec["packet"])["loop"],max_seconds=3600)
+        reviewer = next(s for s in job["steps"] if s["agent"]=="reviewer")
+        reviewer["output"] = json.dumps(dict(verdict="revise"))
+        for limit in (None,4,51):
+            with self.assertRaises(ValueError):
+                develop.repair_checkpoint(self.root,self.cfg,job,rounds=limit)
+        _, child = develop.repair_checkpoint(self.root,self.cfg,job,rounds=5)
+        self.assertEqual((child["round"],child["loop"]["max_rounds"],job["round"]),(5,5,4))
+        self.assertEqual((child["elapsed"],child["loop"]["max_seconds"],child["tokens_used"]),(1703,3600,653458))
+        self.assertEqual({s["agent"] for s in child["steps"]},{"planner","architect","qa"})
+        self.assertEqual(json.loads(child["feedback"]["previous"]["developer"])["edits"],self.edits)
+        self.assertEqual(child["feedback"]["feedback"],"Refresh labels immediately")
+        reviewer["output"] = json.dumps(dict(verdict="needs_author"))
+        with self.assertRaises(ValueError):
+            develop.repair_checkpoint(self.root,self.cfg,job,rounds=5)
+
     def test_resume_failed_developer_without_new_round(self):
         job = self.stopped()
         job.update(status="failed",round=4,elapsed=822,tokens_used=306295,loop=roadmap.task_config(
