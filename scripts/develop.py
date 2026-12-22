@@ -169,8 +169,19 @@ def carry_limits(loop, job):
     return loop
 
 
-def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, rounds=None, recheck=False, recheck_note=None):
+def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, rounds=None, recheck=False, recheck_note=None, tokens=None):
     """Revalidate a stopped proposal and start a fresh developer round on current main."""
+    if tokens is not None:
+        budget = job.get("roadmap_budget",{})
+        require(resume and job["status"]=="succeeded" and job.get("stop_reason")=="token_limit"
+                and job["reviews"] and job["reviews"][-1].get("reason")=="token_limit"
+                and job["reviews"][-1].get("round")==job["round"]
+                and budget and budget["max_tokens"]==job["loop"]["max_tokens"]
+                and type(tokens) is int and max(budget["max_tokens"],job["tokens_used"])<tokens<=10_000_000
+                and budget["offset"]+job["round"]<=budget["max_rounds"],
+                "Check the interrupted campaign and new token limit.", "중단된 자동 작업과 새 토큰 한도를 확인하세요.")
+        job = dict(job,status="stopped",stop_reason=None,reviews=job["reviews"][:-1],
+                   roadmap_budget=dict(budget,max_tokens=tokens),loop=dict(job["loop"],max_tokens=tokens))
     previous = json.loads(job["input"])
     old = roadmap.plan(root, previous["task"], previous["base"])
     spec = roadmap.plan(root, previous["task"])
@@ -319,7 +330,7 @@ def set_budget(db, cfg, key, minutes, tokens, rounds):
                 remaining_seconds=round(minutes*60-job["elapsed"],2), paid=False)
 
 
-def repair(db, cfg, job_id, run, *, resume=False, minutes=None, rounds=None, recheck=False, recheck_note=None):
+def repair(db, cfg, job_id, run, *, resume=False, minutes=None, rounds=None, recheck=False, recheck_note=None, tokens=None):
     job = call(db,"openclaw_job",job_id=job_id)
     if job.get("continued_by"):
         child = call(db,"openclaw_job",job_id=job["continued_by"])
@@ -328,7 +339,7 @@ def repair(db, cfg, job_id, run, *, resume=False, minutes=None, rounds=None, rec
             display(dict(continued_by=child["id"], status=child["status"], paid=False))
             return None
         return roadmap.plan(ROOT,packet["task"],packet["base"]), child
-    spec, checkpoint = repair_checkpoint(ROOT,cfg,job,resume=resume,minutes=minutes,db=db,rounds=rounds,recheck=recheck,recheck_note=recheck_note)
+    spec, checkpoint = repair_checkpoint(ROOT,cfg,job,resume=resume,minutes=minutes,db=db,rounds=rounds,recheck=recheck,recheck_note=recheck_note,tokens=tokens)
     packet = spec["packet"]
     display(dict(task=packet["task"], previous_base=json.loads(job["input"])["base"],base=packet["base"],
                  retained=[s["agent"] for s in checkpoint["steps"]],round=checkpoint["round"],max_rounds=checkpoint["loop"]["max_rounds"],
@@ -393,7 +404,8 @@ def main():
             or args.run and not (args.auto or args.extend or args.roadmap or args.repair or args.resume)
             or (args.compare or args.restore is not None or args.test_round is not None) and not args.history
             or args.set_budget and None in (args.minutes,args.tokens,args.rounds)
-            or args.tokens is not None and not args.set_budget
+            or args.tokens is not None and not (args.set_budget or args.auto)
+            or args.tokens is not None and (args.recheck or args.resume_failed)
             or (args.resume_failed or args.next_base or args.recheck) and not args.auto
             or args.recheck_note is not None and not args.recheck
             or args.recheck and args.resume_failed
@@ -430,7 +442,7 @@ def main():
     cfg = configure(db)
     if args.auto:
         from scripts.automatic import run
-        return run(db,cfg,args.auto,args.run,resume_failed=args.resume_failed,next_base=args.next_base,rounds=args.rounds,recheck=args.recheck,recheck_note=args.recheck_note)
+        return run(db,cfg,args.auto,args.run,resume_failed=args.resume_failed,next_base=args.next_base,rounds=args.rounds,recheck=args.recheck,recheck_note=args.recheck_note,tokens=args.tokens)
     if args.set_budget:
         return display(set_budget(db,cfg,args.set_budget,args.minutes,args.tokens,args.rounds))
     if args.deploy:

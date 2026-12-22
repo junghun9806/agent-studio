@@ -653,6 +653,26 @@ class RoadmapTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             develop.repair_checkpoint(self.root,self.cfg,job,rounds=5)
 
+    def test_token_stop_preserves_partial_round(self):
+        job = self.stopped()
+        job["loop"] = roadmap.task_config(self.cfg,self.spec["packet"])["loop"]
+        job["roadmap_budget"] = dict(max_tokens=job["loop"]["max_tokens"],offset=5,max_rounds=15)
+        job["reviews"][-1]["round"] = 1
+        job["tokens_used"] = job["loop"]["max_tokens"]+42
+        job["steps"] = [dict(agent="planner",status="final",output='{"steps":["plan"]}')]
+        _,child = develop.repair_checkpoint(self.root,self.cfg,job,resume=True,tokens=8000000)
+        self.assertEqual(child["reviews"],[])
+        self.assertEqual(child["roadmap_budget"]["max_tokens"],8000000)
+        self.assertEqual(child["loop"]["max_tokens"],8000000)
+        for key in ("elapsed","tokens_used","round","steps"):
+            self.assertEqual(child[key],job[key])
+        self.assertEqual(job["reviews"][-1]["reason"],"token_limit")
+        for limit in (job["tokens_used"],10000001):
+            with self.assertRaises(ValueError):
+                develop.repair_checkpoint(self.root,self.cfg,job,resume=True,tokens=limit)
+        with self.assertRaises(ValueError):
+            develop.repair_checkpoint(self.root,self.cfg,dict(job,stop_reason="passed"),resume=True,tokens=8000000)
+
     def test_resume_failed_developer_without_new_round(self):
         job = self.stopped()
         job.update(status="failed",round=4,elapsed=822,tokens_used=306295,loop=roadmap.task_config(

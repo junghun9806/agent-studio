@@ -185,7 +185,7 @@ def reload_synced(base, state, job, budget):
                              "--rounds",str(budget["max_rounds"]),"--run"])
 
 
-def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,recheck=False,recheck_note=None):
+def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,recheck=False,recheck_note=None,tokens=None):
     rt = Runtime(db.db_path)
     with (DATA/"automatic.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -202,10 +202,15 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
         display(dict(job=job["id"],budget=budget,round=job["round"],interval=5,
                      publish_and_merge=execute,remaining_tokens=budget["max_tokens"]-job["tokens_used"],
                      remaining_seconds=int(budget["max_seconds"]-job["elapsed"])))
+        extend = tokens is not None and job["id"]==key
+        if tokens is not None and not extend:
+            require(budget["max_tokens"] == tokens, "Check the latest campaign budget.", "최근 작업 예산을 확인하세요.")
         resume = resume_failed and job["id"] == key and job["status"] in ("failed","stopped")
         retry = (recheck and job["id"] == key and job.get("stop_reason") == "repeated_objection"
                  and job["round"]+budget["offset"] < budget["max_rounds"])
         if not execute:
+            if extend:
+                return repair(db,cfg,key,False,resume=True,tokens=tokens)
             if retry:
                 return repair(db,cfg,key,False,recheck=True,recheck_note=recheck_note)
             if job.get("stop_reason") == "passed" and job.get("approved"):
@@ -236,6 +241,8 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
         base = roadmap.git(ROOT,"rev-parse","HEAD").strip()
         # On restart the remote may already contain a merge waiting for local sync.
         repo = None if job.get("stop_reason")=="passed" else check_remote(ROOT,base)
+        if extend:
+            _,job = repair(db,cfg,key,True,resume=True,tokens=tokens)
         if resume:
             refresh_gateway(rt,job)
             _,job = repair(db,cfg,key,True,resume=True)

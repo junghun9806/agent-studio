@@ -168,3 +168,5 @@ During an automatic run, a repeated objection triggers a local recheck if the cu
 Keep Python as the controller. Track interventions per merged task, time spent waiting on models, test duration, worker memory and recovery after a restart. Separate orchestration, test execution and status reporting behind versioned interfaces. Verify that restarts preserve budgets and never duplicate a publication.
 
 If measurements show process supervision is a bottleneck, benchmark a small Go supervisor against the Python implementation. If changes to the API repeatedly break the editor, compare generated schemas with shared TypeScript types. Record migration and maintenance costs before proposing any language change.
+
+After a token stop, preview `./run-development --auto JOB --tokens 8000000` with the stopped job ID and the authorized cumulative limit. Add `--run` to resume the interrupted round. The controller retains validated final answers and prior usage. Time and round limits stay unchanged.
