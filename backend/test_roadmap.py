@@ -96,6 +96,88 @@ class RoadmapTests(unittest.TestCase):
         self.git("merge","--ff-only",branch)
         self.assertEqual(roadmap.plan(self.root)["packet"]["task"], "1.2")
 
+    def test_round_history_resume_diff_restore_and_retest(self):
+        from .round_history import inspect
+        parent = self.reviewed()
+        parent.update(continued_by="a"*32)
+        parent["reviews"] = [dict(round=1,reason="retry")]
+        base = self.git("rev-parse","HEAD")
+        first = inspect(self.root,parent,None)
+        self.assertEqual(first["rounds"][0]["reason"],"retry")
+        self.git("commit","--allow-empty","-qm","new controller")
+        self.spec = roadmap.plan(self.root)
+        self.edits = [dict(e,after=e["after"].replace("1","2")) for e in self.edits]
+        child = self.reviewed()
+        child.update(id=parent["continued_by"],resumed_from=parent["id"],round=2,rounds=[parent["steps"]])
+        def view(**kwargs):
+            return inspect(self.root,child,lambda key:parent,**kwargs)
+        result = view()
+        a,b = result["rounds"]
+        self.assertEqual(result,view())
+        self.assertEqual(first["branch"],result["branch"])
+        self.assertEqual(self.git("rev-parse",b["commit"]+"^"),a["commit"])
+        self.assertEqual(self.git("rev-parse",a["commit"]+"^"),base)
+        self.assertEqual(self.git("diff","HEAD",b["commit"],"--","docs"),"")
+        self.assertIn("+export const count = 2;",view(compare=[1,2]))
+        self.assertEqual(view(compare=[2,2]),"")
+        saved = self.root/view(restore=1)["restored"]
+        self.assertIn("count = 1",(saved/"frontend/graph.js").read_text())
+        self.assertEqual(self.git("-C",str(saved),"rev-parse","HEAD"),a["commit"])
+        with self.assertRaises(ValueError):
+            view(restore=1)
+        with patch("backend.git_cycle.run_tests",return_value=False) as suite:
+            def run(work,log):
+                self.assertIn("count = 2",(work/"frontend/graph.js").read_text())
+                log.write_text("OK")
+                return False
+            suite.side_effect = run
+            self.assertEqual(view(test_round=2)["tested"]["round"],2)
+        self.assertEqual(self.git("branch","--show-current"),"main")
+        self.assertEqual(self.git("status","--porcelain"),"")
+        self.assertFalse(self.git("branch","--list","studio/*"))
+        self.git("branch","-f",result["branch"],"HEAD")
+        with self.assertRaises(ValueError):
+            view()
+
+    def test_round_history_rejects_private_or_unlinked_edits(self):
+        from .round_history import archive
+        self.edits[0]["after"] = "password = 'example_only'"
+        job = self.reviewed()
+        with self.assertRaises(ValueError):
+            archive(self.root,job,None)
+        self.assertEqual(self.git("branch","--list","development/*"),"")
+        with self.assertRaises(ValueError):
+            archive(self.root,dict(job,resumed_from="x"),lambda _:job)
+
+    def test_worker_archives_final_draft_before_approval(self):
+        from .runtime import Runtime, write
+        (self.root/"backend").mkdir()
+        (self.root/"backend/agent_turn.py").write_text("# explicit completion\n")
+        self.git("add","backend")
+        self.git("commit","-qm","enable final")
+        packet = roadmap.plan(self.root)["packet"]
+        cfg = roadmap.task_config(self.cfg,packet)
+        rt = Runtime(self.database)
+        write(rt.active,dict(project_id=cfg["project_id"],version=cfg["version"],generation="mock"))
+        def turn(folder,agent,*rest):
+            body = {"planner":{"steps":["plan"]},"architect":{"design":"design"},
+                    "qa":{"acceptance_tests":["check"]},"developer":{"edits":self.edits},
+                    "maintainer":dict(decision="author_review",critical_errors=0,
+                    scores=dict(correctness=99,coverage=98),issues=[],targets=[],feedback="")}
+            answer = body.get(agent,{"verdict":"pass"})
+            return dict(agent=agent,output=json.dumps(dict(status="final",answer=answer)),usage={"total":5})
+        with patch("backend.runtime.ROOT",self.root), patch.object(rt,"healthy",return_value=True), \
+                patch.object(rt,"launch"), patch("backend.runtime.alive",return_value=True), \
+                patch("backend.runtime.turn",side_effect=turn):
+            job = rt.start(dict(cfg,mode="parallel",input=json.dumps(packet,ensure_ascii=False)))
+            rt.work(job["id"])
+            result = rt.job(job["id"])
+        self.assertEqual(result.get("stop_reason"),"passed",result.get("error"))
+        branch = self.git("branch","--list","development/*","--format=%(refname:short)")
+        self.assertIn("count = 1",self.git("show",branch+":frontend/graph.js"))
+        self.assertEqual(packet["base"],self.git("rev-parse","HEAD"))
+        self.assertTrue(any("Git "+branch in line for line in result["logs"]))
+
     def test_invalid_edits_and_vote(self):
         job = self.reviewed()
         next(s for s in job["steps"] if s["agent"]=="qc")["output"] = '{"verdict":"revise"}'

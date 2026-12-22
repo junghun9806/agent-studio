@@ -198,7 +198,7 @@ def materialize(spec, job, cfg):
     return draft(spec, outputs["developer"]["edits"], job["id"])
 
 
-def draft(spec, edits, job_id):
+def draft(spec, edits, job_id, *, complete=True):
     """Validate and render candidate edits without asserting review or approval."""
     packet = spec["packet"]
     require(isinstance(edits, list) and 1 <= len(edits) <= 12, "Expected 1–12 edits.", "수정은 1~12건이어야 합니다.")
@@ -230,7 +230,7 @@ def draft(spec, edits, job_id):
             compile(value, name, "exec", dont_inherit=True)
         changed[name] = value
     links = " · ".join(f"[{name}](../{name})" for name in sorted(changed))
-    for name, line in zip(DOCS, spec["lines"]):
+    for name, line in zip(DOCS if complete else (), spec["lines"]):
         require(spec["docs"][name].splitlines().count(line) == 1, "Ambiguous task.", "항목이 중복됩니다.")
         changed[name] = "".join("- [x] "+line[6:]+" — "+links+"\n" if row == line+"\n" else row
                                 for row in spec["docs"][name].splitlines(True))
@@ -249,8 +249,8 @@ class RoadmapCycle(GitCycle):
         self._init(root, spec["packet"]["base"], change, hashes)
 
     @classmethod
-    def preview_draft(cls, root, spec, edits, job_id):
-        change, hashes = draft(spec, edits, job_id)
+    def preview_draft(cls, root, spec, edits, job_id, *, complete=True):
+        change, hashes = draft(spec, edits, job_id, complete=complete)
         candidate = cls.__new__(cls)
         candidate._init(root, spec["packet"]["base"], change, hashes)
         return candidate

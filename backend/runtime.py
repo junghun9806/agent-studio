@@ -538,6 +538,15 @@ class Runtime:
                 except Problem:
                     if not quality.budget(job,deadline):
                         raise
+                finally:
+                    if spec and any(s["agent"] == "developer" for s in job["steps"]):
+                        from .round_history import archive
+                        try:
+                            history, _ = archive(ROOT,job,self.job)
+                            save("Git " + history["branch"] + " " + history["rounds"][-1]["commit"])
+                        except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:
+                            raise Problem(tr("Draft archive failed. Check --history before resuming.",
+                                             "수정안 저장 실패. 재개 전에 --history를 확인하세요.")) from exc
                 if stop.exists():
                     break
                 reason = quality.budget(job,deadline)

@@ -212,7 +212,7 @@ OpenClaw 연동은 선택 사항입니다. 실제 실행에서는 입력과 단�
 
 [Git 브랜치, 테스트, PR과 승인 후 병합](docs/git-workflow_ko.md)
 
-[로드맵 기반 개발](docs/roadmap-development_ko.md)은 `./run-development --roadmap`으로 대상 파일과 한도를 확인하고 `--run`을 붙여 유료 작업을 시작합니다.
+[로드맵 기반 개발](docs/roadmap-development_ko.md)은 `./run-development --roadmap`으로 대상 파일과 한도를 확인하고 `--run`을 붙여 유료 작업을 시작합니다. `./run-development --history JOB`으로 [회차별 수정안](docs/roadmap-development_ko.md#로컬-회차별-수정-이력)을 로컬 Git 커밋으로 저장하고 비교할 수 있습니다.
 
 ## CLI와 MCP
 

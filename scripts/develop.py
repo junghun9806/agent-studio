@@ -300,6 +300,11 @@ def main():
     parser = argparse.ArgumentParser(description=tr("Preview one roadmap item. Only --run starts paid work.",
                                                    "로드맵 한 항목을 미리 봅니다. --run만 유료 작업을 시작합니다."))
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--history", metavar="JOB", help=tr("Save and list local draft commits", "로컬 회차별 커밋 저장 및 조회"))
+    view = parser.add_mutually_exclusive_group()
+    view.add_argument("--compare", nargs=2, type=int, metavar=("FROM","TO"), help=tr("Compare draft files", "회차별 파일 비교"))
+    view.add_argument("--restore", type=int, metavar="N", help=tr("Create a detached draft worktree", "별도 작업 폴더에 회차 복원"))
+    view.add_argument("--test-round", type=int, metavar="N", help=tr("Run isolated draft tests", "회차별 격리 테스트"))
     mode.add_argument("--roadmap", action="store_true", help=tr("Select the next item", "다음 항목 선택"))
     mode.add_argument("--resume", metavar="JOB", help=tr("Resume a failed or stopped round with --run",
                                                         "실패하거나 멈춘 회차를 --run으로 재개"))
@@ -321,6 +326,7 @@ def main():
     args = parser.parse_args()
     if ((args.task or args.input or args.retry or args.check) and not args.roadmap
             or args.run and not (args.extend or args.roadmap or args.repair or args.resume)
+            or (args.compare or args.restore is not None or args.test_round is not None) and not args.history
             or args.rounds is not None and not args.repair
             or args.minutes is not None and not args.resume
             or args.retry and not args.run or sum((args.input, args.run, args.check)) > 1
@@ -342,6 +348,15 @@ def main():
     if args.run or args.deploy:
         os.environ["STUDIO_OPENCLAW_ENABLED"] = "1"
     db = Service(DATA/"studio.sqlite3")
+    if args.history:
+        from backend.round_history import inspect
+        def lookup(key):
+            return call(db,"openclaw_job",job_id=key)
+        job = lookup(args.history)
+        require(job.get("path") == roadmap.improvement.PATH and job.get("mode") == "parallel",
+                "Select a roadmap job.", "로드맵 작업을 선택하세요.")
+        result = inspect(ROOT,job,lookup,compare=args.compare,restore=args.restore,test_round=args.test_round)
+        return print(result,end="") if args.compare else display(result)
     cfg = configure(db)
     if args.deploy:
         provision(db, cfg, replace=True)

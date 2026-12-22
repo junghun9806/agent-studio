@@ -101,3 +101,22 @@ In final-answer workflows Studio logs a delay once after 600 seconds while the c
 An agent can return `{"status":"working","action":"request_time","additional_seconds":300,"reason":"Check test results"}`. Studio checks the budget and continues the same session. This example delays the next call’s alert to 900 seconds if time permits. Later calls revert to the usual interval. Each follow-up uses tokens. The request cannot extend the job deadline.
 
 Use `./run-development --resume JOB` to preview recovery of a failed or stopped round. Add `--run` to submit it. If needed, `--minutes 40` sets the cumulative budget to 40 minutes. Recovery checks the original source and reuses validated completed steps, including pre-upgrade planning, architecture and QA records. Prior reported spend and elapsed time carry over. Timed-out calls may leave unreported usage.
+
+## Local draft history
+
+At the end of each roadmap round, Studio saves the developer’s completed proposal as a local Git commit on `development/task-<task>-<series>`. The suffix distinguishes independent attempts. Linked continuations share a branch. Each commit has the preceding draft as its parent and records its actual source base. The first draft starts at its original base. A draft leaves roadmap checkboxes open. Publishing still requires the separate review, test and approval workflow.
+
+Replace `JOB` with the latest job ID in the series. The first command also imports older rounds from the local database. Repeating it verifies existing commits. These operations make no model calls.
+
+```sh
+./run-development --history JOB
+./run-development --history JOB --compare 2 3
+./run-development --history JOB --restore 2
+./run-development --history JOB --test-round 2
+```
+
+- Compare scores and stop reasons alongside the commit IDs. Missing scores mean the round has no recorded evaluation. Higher scores alone do not establish that a version works.
+- The comparison shows files edited by either proposal. Empty output means those files match. If the source base changed, a full Git diff can also include unrelated updates.
+- Restore creates a detached worktree under `data/git-cycles/` and prints its path. The active checkout stays intact. The command refuses to overwrite a previous restoration. Use `git worktree remove PATH` after saving any local edits.
+- The test command reconstructs the archived tree in a temporary directory and runs the isolated suite. It ignores changes in restored worktrees. Check the log and skipped checks before choosing a draft.
+- Draft branches stay local. Push `main` explicitly to keep drafts private. Avoid `git push --all`. If verification fails, inspect the branch and job chain before resuming.

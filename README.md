@@ -212,7 +212,7 @@ Access shown in the design is calculated from the project. Real folder mounts re
 
 [Manage branches, tests, pull requests and approvals](docs/git-workflow.md)
 
-[Run a roadmap item](docs/roadmap-development.md) with `./run-development --roadmap`. Preview the selected files and limits before adding `--run` for a paid cycle.
+[Run a roadmap item](docs/roadmap-development.md) with `./run-development --roadmap`. Preview the selected files and limits before adding `--run` for a paid cycle. Use `./run-development --history JOB` to save and compare [local draft commits](docs/roadmap-development.md#local-draft-history) across review rounds.
 
 ## CLI and MCP
 

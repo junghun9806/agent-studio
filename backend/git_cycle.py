@@ -160,7 +160,7 @@ class GitCycle:
     def test(self, work, log):
         return run_tests(work, log)
 
-    def checkout_candidate(self, tmp):
+    def candidate_tree(self, tmp):
         patch = self.change["patch"].encode()
         added = "\n".join(line[1:] for line in self.change["patch"].splitlines() if line.startswith("+"))
         require(not PRIVATE.search(added), "Potential secret or personal data in changes.",
@@ -177,6 +177,11 @@ class GitCycle:
         tree = self.git("write-tree", env=index)
         require(self.matches(tree),
                 "Candidate content mismatch.", "수정안 내용이 일치하지 않습니다.")
+        return tree
+
+    def checkout_candidate(self, tmp):
+        tree = self.candidate_tree(tmp)
+        index = {"GIT_INDEX_FILE": str(Path(tmp)/"index")}
         work = Path(tmp)/"candidate"
         work.mkdir()
         self.git("checkout-index", "--all", "--prefix="+str(work)+"/", env=index)
