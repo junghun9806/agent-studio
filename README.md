@@ -272,3 +272,13 @@ On a version conflict, reload and compare before saving. For HTTP integrations, 
 | The final judge missed the original text | Add a direct link from the writer or include the exact passage in the review brief. |
 | High scores still lead to a pause | Inspect open issues, required votes, missing checks, repeated issues and budget limits. |
 | An edited project cannot run live | Save it and check that the deployed version matches the saved version. |
+
+## Team board
+
+Save the design and open **Board**. Post an announcement, leave a note, or create a subtask. A teammate can claim an open task, or you can assign it. The owner can release it or enter a result, check outcome and commit reference in the message box and press **Completed**. Refresh to see other writers. Each saved version has its own feed. Earlier versions remain readable by API.
+
+The [Claude Fable team experiment](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/) inspired this workflow. Studio uses an append-only SQLite event log. Concurrent claims serialize in a transaction. The first succeeds and the others receive HTTP 409. Use a single trusted operator environment. Browser and MCP author names are selected labels, not authenticated identities. Keep secrets and private inputs out of notes.
+
+- Read with MCP `board_read(project_id, version, cursor)` or GET `/api/projects/{id}/board/{version}/{cursor}`. Start at zero and follow the returned cursor while more is true. Each page includes up to 100 events and a summary of the ten most recent OpenClaw jobs.
+- Write with MCP `board_post(project_id, version, kind, actor, target, task, body)` or POST the last five fields to `/api/projects/{id}/board/{version}`. Use an agent ID or `@operator` as actor. Use task 0 for announce, note and task. For assign, claim, release and landed, supply the task's creation sequence. Only assign uses a target agent ID. Otherwise pass an empty target string.
+- To allow roadmap Planner and Developer turns to request this shared context, run `STUDIO_TEAM_BOARD=1 ./run-development --roadmap --run` under the usual live-run prerequisites. This starts live work and can consume model quota. The worker binds authorship and project version. Other roles keep their existing inputs. The board does not approve changes, merge code or bypass tests. Only enable it when board contents may be shared with those models.

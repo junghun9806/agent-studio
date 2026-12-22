@@ -22,13 +22,22 @@ class TurnTests(unittest.TestCase):
         self.calls = []
         self.costs = []
 
-    def run_role(self, messages, role="developer"):
+    def run_role(self, messages, role="developer", board=None):
         def request(prompt):
             self.calls.append(json.loads(prompt))
             value = messages[len(self.calls)-1]
             return {"agent":role,"output":json.dumps(value),"usage":{"total":4}}
         return conversation(role,"task",self.job,request,lambda u,n:self.costs.append(u["total"]),
-                            lambda:False,self.root,root=self.root,spec=self.spec)
+                            lambda:False,self.root,root=self.root,spec=self.spec,board=board)
+
+    def test_board_round_trip(self):
+        step=self.run_role([dict(status="working", action="board_read", cursor=0),
+                            dict(status="working", action="board_post",kind="note",body="checked"),
+                            dict(status="final", answer=dict(use_draft=True))],
+                           board=lambda obj:dict(received=obj["action"]))
+        self.assertEqual(step["actions"],["board_read","board_post"])
+        self.assertEqual(self.calls[1]["observation"]["received"],"board_read")
+        self.assertEqual(step["status"],"final")
 
     def test_scoped_tools_then_final(self):
         with patch("backend.agent_turn.check_draft",return_value={"passed":True}) as suite:

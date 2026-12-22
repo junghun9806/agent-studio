@@ -8,7 +8,7 @@ import re
 import sqlite3
 from uuid import uuid4
 
-from . import designer
+from . import designer, board
 
 
 _SCHEMA = """
@@ -62,7 +62,7 @@ class Service:
         with closing(self._connect()) as db:
             if db.execute("PRAGMA user_version").fetchone()[0] > 1:
                 raise ValueError(tr("This database was created with a newer version.", "새 버전에서 만든 데이터베이스입니다."))
-            db.executescript(_SCHEMA)
+            db.executescript(_SCHEMA + board.SCHEMA)
 
     def _connect(self):
         db = sqlite3.connect(self.db_path)
@@ -92,6 +92,9 @@ class Service:
             return 503, {"error": tr("Cannot access the database. Try again later.", "데이터베이스에 접근하지 못했습니다. 잠시 후 다시 시도하세요.")}
 
     def _dispatch(self, db, method, path, body):
+        match = re.fullmatch(r"/api/projects/([a-f0-9]{32})/board/([1-9][0-9]{0,17})(?:/([0-9]{1,18}))?", path)
+        if match and (method == "GET" or (method == "POST" and match[3] is None)):
+            return board.handle(db, match[1], int(match[2]), int(match[3] or 0), method, body)
         if path == "/api/projects":
             if method == "GET":
                 rows = db.execute("SELECT id, name, version FROM projects ORDER BY rowid DESC")

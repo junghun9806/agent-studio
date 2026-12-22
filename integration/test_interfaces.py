@@ -107,7 +107,8 @@ class StudioIntegration(unittest.TestCase):
     def test_interop(self):
         with self.mcp() as (send, call):
             listed = {item['name'] for item in send('tools/list', {})['result']['tools']}
-            self.assertEqual(len([name for name in listed if not name.startswith('openclaw_')]), 15)
+            self.assertEqual(len([name for name in listed if not name.startswith('openclaw_')]), 17)
+            self.assertTrue({'board_read','board_post'} <= listed)
             self.assertTrue({'save_loop_profile','get_loop_profile','openclaw_preview',
                              'openclaw_approve','openclaw_continue'} <= listed)
             self.assertTrue({'openclaw_status', 'openclaw_run', 'openclaw_gateway'} <= listed)
@@ -116,6 +117,9 @@ class StudioIntegration(unittest.TestCase):
             created = call('create_project', design=sample)
             url = '/api/projects/' + created['id']
             self.assertEqual(self.http('GET', url), created)
+            scope = dict(project_id=created['id'],version=1)
+            call('board_post',**scope,actor='search-planner',task=0,target='',kind='task',body='Check evidence')
+            self.assertEqual(call('board_read',**scope,cursor=0),self.http('GET',url+'/board/1/0'))
             args = dict(project_id=created['id'], version=1, agent_id='search-planner', changes={'role':'검색'})
             self.assertEqual(call('preview_agent_edit', **args)['after'], args['changes'])
             self.assertEqual(self.http('GET', url), created)

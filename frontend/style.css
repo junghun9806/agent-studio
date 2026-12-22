@@ -527,3 +527,10 @@ dialog #error { position: static; transform: none; max-width: 100%; margin: 0 20
 #oc .oc-profile button { flex: 1; justify-content: center; }
 #oc-preview-result:not(:empty) { display: block; margin-top: 8px; color: var(--ink); font-weight: 600; }
 #oc-bounds summary, #oc-action summary { color: var(--blue); font-weight: 600; }
+
+#team-board article { border-top: 1px solid var(--line); padding: 12px 0; }
+#team-board article p { white-space: pre-wrap; margin: 6px 0; }
+#team-board .row { flex-wrap: wrap; gap: 8px; }
+#team-board select { width: auto; max-width: 100%; min-width: 0; flex: 1; }
+#team-board label { flex: 1; min-width: 0; }
+#team-board textarea { width: 100%; margin: 12px 0; }

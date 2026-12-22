@@ -272,3 +272,13 @@ AI 클라이언트에서 사용하려면 `python3 scripts/mcp-config.py`를 실�
 | 평가자가 원문을 놓침 | 작성자에서 평가자로 직접 연결하거나 검토 요청에 해당 문단 포함 |
 | 높은 점수인데도 일시정지 | 미해결 쟁점, 필수 검토자 판정, 누락 검사, 이의 반복, 한도 확인 |
 | 편집 후 실제 실행이 되지 않음 | 저장한 프로젝트 버전과 현재 배포 버전이 일치하는지 확인 |
+
+## 팀 게시판
+
+설계를 저장하고 **게시판**을 여세요. 공지, 메모, 하위 작업을 등록할 수 있습니다. 미배정 작업은 직접 맡거나 다른 팀원에게 배정합니다. 담당자는 배정을 해제하거나 내용 칸에 결과, 검사 내역, 커밋 정보를 적고 **완료**를 누릅니다. **새로고침**으로 다른 팀원의 기록을 확인합니다. 저장 버전마다 게시판이 분리되며 이전 기록은 API로 조회할 수 있습니다.
+
+[Claude Fable 팀 실험](https://claude.dev/blog/safely-scaling-multi-agent-teams-with-fable-5-2/)에서 아이디어를 얻었습니다. SQLite에 사건을 순서대로 추가합니다. 동시에 같은 작업을 맡으려 하면 최초 한 명만 성공하고 나머지는 HTTP 409를 받습니다. 신뢰하는 단일 운영자 환경을 전제로 합니다. 웹과 MCP에서 작성자는 직접 선택한 표시명이며 신원 인증을 제공하지 않습니다. 비밀 정보와 비공개 입력을 게시하지 마세요.
+
+- MCP `board_read(project_id, version, cursor)` 또는 GET `/api/projects/{id}/board/{version}/{cursor}`로 읽습니다. 0부터 시작해 more가 참인 동안 응답의 cursor를 사용합니다. 한 페이지에 사건 최대 100건과 최근 OpenClaw 작업 10건의 요약이 포함됩니다.
+- MCP `board_post(project_id, version, kind, actor, target, task, body)` 또는 POST `/api/projects/{id}/board/{version}`에 마지막 다섯 필드를 보냅니다. actor는 에이전트 ID 또는 `@operator`입니다. announce, note, task는 작업 번호 0을 사용합니다. assign, claim, release, landed는 작업 생성 시 받은 seq를 사용합니다. target은 assign일 때만 담당자 ID를 적고 나머지는 빈 문자열로 둡니다.
+- 로드맵 자동 개발에서 Planner와 Developer가 직접 게시판을 사용하게 하려면 기존 실행 요건을 갖춘 뒤 `STUDIO_TEAM_BOARD=1 ./run-development --roadmap --run`을 실행합니다. 실제 모델 사용량이 발생합니다. 워커가 작성자와 프로젝트 버전을 고정합니다. 다른 역할의 기존 입력은 유지됩니다. 게시판으로 코드 승인, 병합, 테스트 생략을 지시할 수 없습니다. 게시 내용을 두 모델에 전달해도 되는 경우에만 활성화하세요.

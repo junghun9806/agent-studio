@@ -1,3 +1,4 @@
+import { teamBoard } from './board.js';
 import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
@@ -805,3 +806,4 @@ $('#manage').onclick = () => manageDesign({
   d, selection, esc, dialog, action, request, mode,
   apply(next) { change(() => { d = next; }); close(); message(t("Changes applied. Save the project.")); }
 });
+$('#board').onclick = () => action(()=>teamBoard({project,d,dirty,request,dialog,esc,action,message}));

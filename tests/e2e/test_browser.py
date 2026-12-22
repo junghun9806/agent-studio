@@ -89,6 +89,21 @@ class StudioBrowserTests(unittest.TestCase):
         self.page.goto("/")
         expect(self.page.locator('[data-node="search-planner"]')).to_be_visible()
 
+    def test_team_board(self):
+        page=self.page
+        self.save_new()
+        page.locator('#board').click()
+        page.locator('#board-kind').select_option('task')
+        page.locator('#board-draft').fill('<b>Check results</b>')
+        page.locator('#board-form button').click()
+        page.locator('[data-op=claim]').click()
+        page.locator('[data-op=landed]').wait_for()
+        page.locator('#board-draft').fill('Checks passed')
+        page.locator('[data-op=landed]').click()
+        expect(page.locator('#team-board')).to_contain_text('Checks passed')
+        expect(page.locator('#team-board')).to_contain_text('<b>Check results</b>')
+        expect(page.locator('[data-op=claim]')).to_have_count(0)
+
     def test_language_switch_preserves_design(self):
         page = self.page
         expect(page.locator("html")).to_have_attribute("lang", "en")
