@@ -5,9 +5,10 @@ import os
 import shutil
 from pathlib import Path
 
-from backend import quality, roadmap
+from backend import account, quality, roadmap
 from backend.git_cycle import GitCycle, require
-from backend.runtime import Runtime, now
+from backend.runtime import Runtime, now, read
+from backend.openclaw_cli import execute as cli
 from backend.i18n import tr
 from backend.workflow import Workflow
 from scripts.develop import (ROOT, DATA, carry_limits, display, latest, preflight,
@@ -104,6 +105,31 @@ def next_task(db,cfg,job,repo):
         return child
 
 
+def review_summary(job):
+    last = next((row for row in reversed(job.get("reviews",[])) if row["round"] == job["round"]),{})
+    return dict(total_rounds=job["roadmap_budget"]["offset"] + job["round"],
+                reason=job.get("stop_reason") or job["status"],scores=last.get("scores"),votes=last.get("votes"))
+
+
+def refresh_gateway(rt, job):
+    """Reload shared OAuth on explicit recovery only. Never retry an in-flight call."""
+    if not (job.get("stop_reason") == "model_auth" or
+            (job.get("error") or "").startswith(("OpenClaw agent failed (exit", "OpenClaw agent 명령 실패"))):
+        return
+    with rt.lock():
+        dep = read(rt.active)
+        require(dep.get("generation") == job["deployment"] and not rt.current(),
+                "Check deployment and running jobs before restart.", "배포와 실행 중인 작업을 확인하세요.")
+        if dep.get("auth_method") != "siwc":
+            return
+        failed = [agent for agent in job["path"]
+                  if any(line.endswith((" "+agent+" failed"," "+agent+" 실패")) for line in job["logs"])]
+        for agent in failed:
+            status = cli(rt.folder(),"models","status","--agent",agent,"--json",timeout=60)
+            require(account.connected(status), "Check ChatGPT OAuth for "+agent, agent+"의 ChatGPT 인증을 확인하세요.")
+        rt.control("restart")
+
+
 def run(db,cfg,key,execute,*,resume_failed=False):
     rt = Runtime(db.db_path)
     with (DATA/"automatic.lock").open("a") as lock:
@@ -137,14 +163,14 @@ def run(db,cfg,key,execute,*,resume_failed=False):
         # On restart the remote may already contain a merge waiting for local sync.
         repo = None if job.get("stop_reason")=="passed" else check_remote(ROOT,base)
         if resume:
+            refresh_gateway(rt,job)
             _,job = repair(db,cfg,key,True,resume=True)
         while job:
             job = wait(db,job)
             budget = job["roadmap_budget"]
             used = budget["offset"] + job["round"]
             reason = job.get("stop_reason")
-            last = (job.get("reviews") or [{}])[-1]
-            display(dict(total_rounds=used,reason=reason,scores=last.get("scores"),votes=last.get("votes")))
+            display(review_summary(job))
             if reason == "round_limit" and used < budget["max_rounds"]:
                 if job["reviews"][-1].get("reason") == "round_limit":
                     # Re-evaluate at a batch boundary before resetting the history.

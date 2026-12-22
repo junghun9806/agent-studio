@@ -568,6 +568,8 @@ class Runtime:
             job["error"] = str(error) if isinstance(error, Problem) else tr("Failed to process OpenClaw response", "OpenClaw 응답 처리 실패")
             if isinstance(error, Problem) and error.status == 504:
                 job["stop_reason"] = "turn_timeout"
+            elif isinstance(error, Problem) and error.status == 401:
+                job["stop_reason"] = "model_auth"
         finally:
             with self.lock():
                 if stop.exists():

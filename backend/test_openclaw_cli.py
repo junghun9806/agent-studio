@@ -39,3 +39,12 @@ print(json.dumps({"digest": hashlib.sha256(data).hexdigest()}))
             self.run_stub("import time; time.sleep(10)", text="x"*250000, timeout=.35,
                           cancel=lambda: False)
         self.assertEqual(caught.exception.status, 504)
+
+    def test_agent_profile_error_does_not_expose_stderr(self):
+        with TemporaryDirectory() as folder, patch("backend.openclaw_cli.binary",return_value=sys.executable), \
+                patch("backend.openclaw_cli.environment",return_value={}):
+            (Path(folder)/"agent").write_text("import sys\nsys.exit('No credentials found for profile private-id')\n")
+            with self.assertRaises(RuntimeErrorResponse) as caught:
+                execute(Path(folder),"agent")
+        self.assertEqual(caught.exception.status,401)
+        self.assertNotIn("private-id",str(caught.exception))

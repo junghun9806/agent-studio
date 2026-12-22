@@ -202,6 +202,27 @@ class RoadmapTests(unittest.TestCase):
         _, second = develop.repair_checkpoint(self.root,self.cfg,child)
         self.assertEqual((second["round"],second["loop"]["max_rounds"]),(6,10))
 
+    def test_auth_recovery_and_current_round_summary(self):
+        from scripts import automatic
+        from .runtime import Runtime,write
+        rt = Runtime(self.database)
+        write(rt.active,dict(generation="deployment",auth_method="siwc"))
+        job = dict(round=5,roadmap_budget=dict(offset=0),reviews=[dict(round=4,scores={"coverage":90})],
+                   status="failed",deployment="deployment",logs=["time developer failed"],path=["developer"],
+                   error="OpenClaw agent failed (exit 1). Check configuration and authentication.")
+        self.assertIsNone(automatic.review_summary(job)["scores"])
+        with patch.object(automatic,"cli",return_value={}) as cli,patch.object(rt,"control") as control:
+            with self.assertRaises(ValueError):
+                automatic.refresh_gateway(rt,job)
+            control.assert_not_called()
+            cli.return_value = {"auth":{"oauth":{"profiles":[{"provider":"openai","status":"ok"}]}}}
+            automatic.refresh_gateway(rt,job)
+            self.assertIn("developer",cli.call_args.args)
+            control.assert_called_once_with("restart")
+            with patch.object(rt,"current",return_value=True),self.assertRaises(ValueError):
+                automatic.refresh_gateway(rt,job)
+            control.assert_called_once()
+
     def test_automatic_publish_gates_and_follow_up(self):
         from scripts import automatic
         from .runtime import Runtime, write

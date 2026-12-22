@@ -83,7 +83,7 @@ def execute(folder, *args, text=None, timeout=25, cancel=None):
     try:
         with subprocess.Popen([executable, *args], env=environment(folder), cwd=folder,
                               stdin=subprocess.PIPE if text is not None else subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True) as proc:
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE if label=="agent" else subprocess.DEVNULL, start_new_session=True) as proc:
             deadline = time.monotonic() + timeout
             payload = text.encode() if text is not None else None
             # Keep one continuous pipe writer. Retrying communicate(None) after a
@@ -99,7 +99,7 @@ def execute(folder, *args, text=None, timeout=25, cancel=None):
                             raise subprocess.TimeoutExpired(label, timeout)
                         done, _ = wait([transfer], timeout=min(.25, remaining) if cancel else remaining)
                         if done:
-                            output, _ = transfer.result()
+                            output, diagnostic = transfer.result()
                             break
                         if cancel and cancel():
                             raise RuntimeErrorResponse(tr("Stop requested.", "중지 요청을 받았습니다."), 409)
@@ -109,6 +109,11 @@ def execute(folder, *args, text=None, timeout=25, cancel=None):
                     # Terminate before joining the I/O thread so a blocked pipe is released.
                     terminate(proc)
             if proc.returncode:
+                # Match only known diagnostics. Never persist stderr or profile identifiers.
+                if label == "agent" and any(b"No credentials found for profile" in stream
+                                            for stream in (diagnostic or b"",output)):
+                    raise RuntimeErrorResponse(tr("OpenClaw could not load the model authentication profile.",
+                                                  "OpenClaw가 모델 인증 프로필을 불러오지 못했습니다."),401)
                 if label == "skills" and b"connect EPERM" in output:
                     raise RuntimeErrorResponse(tr("Gateway connection blocked during skill lookup.", "스킬 조회를 위한 Gateway 연결이 차단되었습니다."))
                 raise RuntimeErrorResponse((f"OpenClaw {label} 명령 실패 (종료 코드 {proc.returncode}). 설정과 인증을 확인하세요." if korean() else f"OpenClaw {label} failed (exit {proc.returncode}). Check configuration and authentication."))
