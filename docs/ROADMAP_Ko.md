@@ -90,7 +90,7 @@
 - [x] 검색 결과까지 경로를 펼치고 이름이 중복되면 전체 경로를 보여줍니다. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/index.html](../frontend/index.html) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 - [x] 조직도에서 에이전트를 선택하면 캔버스에서 해당 노드를 보여줍니다. 캔버스에서 선택하면 모든 소속 위치를 강조합니다. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 - [x] 상위 그룹 누락과 순환을 알리면서 관련 그룹을 계속 표시하고 무한 반복을 막습니다. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/index.html](../frontend/index.html) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
-- [ ] 깊은 계층, 중복 소속, 빈 그룹, 그룹이 없는 프로젝트를 포함한 예제와 테스트를 만듭니다.
+- [x] 깊은 계층, 중복 소속, 빈 그룹, 그룹이 없는 프로젝트를 포함한 예제와 테스트를 만듭니다. — [agent-designer/examples/ko/nested-teams.json](../agent-designer/examples/ko/nested-teams.json) · [agent-designer/examples/nested-teams.json](../agent-designer/examples/nested-teams.json) · [frontend/app.js](../frontend/app.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/ko.js](../frontend/ko.js) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 
 **완료 기준** — 아이콘 디자이너를 찾고, 어느 팀에서든 결과 분석가를 선택한 뒤 전체 화면으로 복귀할 수 있습니다. 저장된 설계가 바뀌거나 에이전트가 중복 생성되지 않습니다.
 

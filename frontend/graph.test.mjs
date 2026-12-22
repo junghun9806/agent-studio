@@ -5,6 +5,39 @@ import { bounds, camera, edgePath, nodes, removeNode, reveal, route, groupDiagno
 
 const example = name => JSON.parse(readFileSync(new URL('../agent-designer/examples/'+name+'.json',import.meta.url)));
 const taskflow = example('task-review');
+const nested = example('nested-teams');
+const nestedKo = JSON.parse(readFileSync(new URL('../agent-designer/examples/ko/nested-teams.json',import.meta.url)));
+
+test('shipped nested teams retain canonical identities, deep paths and empty groups in both languages', () => {
+  for (const d of [nested,nestedKo]) {
+    const snapshot = structuredClone(d);
+    const tree = sidebarTree(d);
+    const walk = node => [node.id,...node.children.flatMap(walk)];
+    assert.deepEqual(tree.roots.flatMap(walk),['research','analysis','structure','icons','glyphs','empty']);
+    assert.deepEqual(tree.roots.find(root => root.id === 'empty').members,[]);
+    assert.deepEqual(tree.ungrouped,['review-writer']);
+    assert.deepEqual(searchOccurrences(d,'search-planner').map(hit => hit.groups),[['structure','icons','glyphs']]);
+    assert.deepEqual(searchOccurrences(d,'evidence-reviewer').map(hit => hit.groups),[['research','analysis'],['structure']]);
+    assert.equal(Object.keys(d.agents).length,3);
+    assert.deepEqual(groupDiagnostics(d),[]);
+    assert.deepEqual(d,snapshot);
+  }
+  assert.equal(nested.agents['search-planner'].name,'Icon Designer');
+  assert.equal(nested.agents['evidence-reviewer'].name,'Result Analyst');
+  assert.deepEqual(nestedKo.connections.map(({source,target}) => [source,target]),
+    nested.connections.map(({source,target}) => [source,target]));
+});
+
+test('projects without groups expose all agents as ungrouped and empty projects search safely', () => {
+  const d = structuredClone(taskflow);
+  assert.deepEqual(sidebarTree(d),{roots:[],ungrouped:Object.keys(d.agents)});
+  assert.deepEqual(searchOccurrences(d,'search-planner').map(hit => hit.groups),[[]]);
+  assert.deepEqual(groupDiagnostics(d),[]);
+  d.agents = {};
+  assert.deepEqual(sidebarTree(d),{roots:[],ungrouped:[]});
+  assert.deepEqual(searchOccurrences(d,'any'),[]);
+  assert.deepEqual(groupDiagnostics(d),[]);
+});
 
 test('viewport uses node centers, leaves source data intact and keeps the zoom anchor', () => {
   const snapshot = structuredClone(taskflow);

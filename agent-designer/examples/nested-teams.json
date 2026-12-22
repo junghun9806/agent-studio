@@ -1,0 +1,22 @@
+{
+  "name": "Nested teams",
+  "agents": {
+    "search-planner": {"name":"Icon Designer","role":"Design icons for the interface.","input":"Design brief","output":"Icon set","model":"","x":125,"y":170,"skills":{}},
+    "evidence-reviewer": {"name":"Result Analyst","role":"Review the results and identify gaps.","input":"Icon set and research","output":"Reviewed results","model":"","x":375,"y":170,"skills":{}},
+    "review-writer": {"name":"Review Writer","role":"Summarize the review.","input":"Reviewed results","output":"Action plan","model":"","x":625,"y":170,"skills":{}}
+  },
+  "channels": {},
+  "groups": {
+    "research": {"name":"Research","parent":"","agents":[],"x":120,"y":140},
+    "analysis": {"name":"Analysis","parent":"research","agents":["evidence-reviewer"],"x":120,"y":140},
+    "structure": {"name":"Structure","parent":"","agents":["evidence-reviewer"],"membership_only":["evidence-reviewer"],"x":120,"y":140},
+    "icons": {"name":"Icons","parent":"structure","agents":[],"x":120,"y":140},
+    "glyphs": {"name":"Glyphs","parent":"icons","agents":["search-planner"],"x":120,"y":140},
+    "empty": {"name":"Future team","parent":"","agents":[],"x":120,"y":140}
+  },
+  "resources": {},
+  "connections": [
+    {"source":"search-planner","target":"evidence-reviewer","input":"Icon set","output":"Reviewed results"},
+    {"source":"evidence-reviewer","target":"review-writer","input":"Reviewed results","output":"Action plan"}
+  ]
+}
