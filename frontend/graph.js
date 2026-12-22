@@ -28,6 +28,31 @@ export function sidebarTree(d) {
   return {roots, ungrouped:Object.keys(d.agents).filter(id => !members.has(id))};
 }
 
+// One occurrence per group path, even when an agent belongs to several teams.
+export function searchOccurrences(d, query) {
+  const term = query.trim().toLocaleLowerCase();
+  if (!term) return [];
+  const all = [];
+  function visit(node, path) {
+    const groups = [...path, node.id];
+    for (const id of node.members) all.push({id, groups});
+    node.children.forEach(child => visit(child, groups));
+  }
+  const tree = sidebarTree(d);
+  tree.roots.forEach(root => visit(root, []));
+  tree.ungrouped.forEach(id => all.push({id, groups:[]}));
+  const named = all.map(({id, groups}) => ({
+    id, groups, key:JSON.stringify([groups,id]),
+    path:[...groups.map(group => d.groups[group].name || group),
+      ...(groups.length ? [] : [t("Ungrouped")]), d.agents[id].name || id].join(' / ')
+  }));
+  const counts = new Map();
+  for (const occurrence of named) counts.set(occurrence.path,(counts.get(occurrence.path) || 0) + 1);
+  return named.filter(({id}) => (d.agents[id].name || id).toLocaleLowerCase().includes(term) || id.toLocaleLowerCase().includes(term))
+    .map(occurrence => ({...occurrence, display:occurrence.path +
+      (counts.get(occurrence.path) > 1 ? ` (${occurrence.key})` : '')}));
+}
+
 export function route(d, source, target, index = -1) {
   const other = d.connections.filter((_,i) => i !== index);
   if (source === target) return t("Choose a different node.");

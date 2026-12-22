@@ -87,7 +87,7 @@
 ## 1. 중첩 팀 탐색
 
 - [x] 기존 상위 그룹과 소속 정보를 이용해 사이드바에 하위 그룹, 직접 소속 구성원, 미소속 항목을 표시합니다. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/index.html](../frontend/index.html) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
-- [ ] 검색 결과까지 경로를 펼치고 이름이 중복되면 전체 경로를 보여줍니다.
+- [x] 검색 결과까지 경로를 펼치고 이름이 중복되면 전체 경로를 보여줍니다. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/index.html](../frontend/index.html) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 - [ ] 조직도에서 에이전트를 선택하면 캔버스에서 해당 노드를 보여줍니다. 캔버스에서 선택하면 모든 소속 위치를 강조합니다.
 - [ ] 상위 그룹 누락과 순환을 알리면서 관련 그룹을 계속 표시하고 무한 반복을 막습니다.
 - [ ] 깊은 계층, 중복 소속, 빈 그룹, 그룹이 없는 프로젝트를 포함한 예제와 테스트를 만듭니다.
