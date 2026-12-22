@@ -162,6 +162,22 @@ class TurnTests(unittest.TestCase):
         self.assertIn('"tree": "new"',self.calls[0]["protocol"])
         self.assertNotIn('"tree": "old"',self.calls[0]["protocol"])
 
+    def test_atomic_stage_batch(self):
+        changes = [dict(index=i,edit=dict(e,after="3")) for i,e in enumerate(self.edits)]
+        batch = dict(status="working",action="stage",changes=changes)
+        final = dict(status="final",answer=dict(use_draft=True))
+        self.job["feedback"] = {}
+        step = self.run_role([batch,final])
+        self.assertEqual(step["calls"],2)
+        self.assertEqual(json.loads(step["output"])["edits"],[c["edit"] for c in changes])
+        self.calls.clear()
+        self.job["feedback"] = {"previous":{"developer":self.job["steps"][0]["output"]}}
+        invalid = dict(index=1,edit=dict(self.edits[1],before="missing"))
+        step = self.run_role([dict(batch,changes=[changes[0],invalid]),
+                              dict(batch,changes=[changes[0],changes[0]]),final])
+        self.assertEqual(step["actions"],["invalid","invalid"])
+        self.assertEqual(json.loads(step["output"])["edits"],self.edits)
+
     def test_block(self):
         with self.assertRaisesRegex(Problem,"permission"):
             self.run_role([{"status":"blocked","reason":"permission"}])

@@ -150,6 +150,10 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                                   if s["agent"]==agent and s["output"]==previous),{})
                 draft = quality.read_output({"output":previous}).get("edits",[])
             instructions += (
+                ' Prefer one atomic batch for related changes: {"status":"working","action":"stage",'
+                '"changes":[{"index":0,"edit":{"file":"...","before":"...","after":"..."}},'
+                '{"index":1,"edit":{"file":"...","before":"...","after":"..."}}]}. '
+                'Use distinct indexes and append in order. Maximum 12 total edits. A failed batch changes nothing.'
                 ' Replace one zero-based edit or append at the end with {"status":"working",'
                 '"action":"stage","index":0,"edit":{"file":"...","before":"...","after":"..."}}. '
                 'The draft starts with the previous edits in order. Current count: '+str(len(draft))+
@@ -222,14 +226,22 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             elif spec and action == "read":
                 result = read_sources(spec,obj,seen,folder)
             elif spec and action == "stage" and agent == "developer":
-                index, edit = obj["index"], obj["edit"]
-                require(type(index) is int and 0 <= index <= len(draft) and index<12, "Invalid edit index.")
+                changes = obj.get("changes",[obj])
+                require(isinstance(changes,list) and 1<=len(changes)<=12, "Stage 1–12 changes.")
+                require("changes" not in obj or not {"edit","index"}.intersection(obj),
+                        "Use changes or one edit, not both.")
+                indexes = []
                 candidate = draft.copy()
-                candidate[index:index+1] = [edit]
-                require(candidate != draft, f"edit[{index}] already staged. Change the edit or submit it.")
+                for change in changes:
+                    index, edit = change["index"], change["edit"]
+                    require(type(index) is int and 0 <= index <= len(candidate) and index<12
+                            and index not in indexes, "Invalid or duplicate edit index.")
+                    indexes.append(index)
+                    candidate[index:index+1] = [edit]
+                require(candidate != draft, "Already staged. Change the edit or submit it.")
                 roadmap.edit_spans(scope(),candidate)
                 draft = candidate
-                result = dict(staged=index,count=len(draft))
+                result = dict(staged=indexes if "changes" in obj else indexes[0],count=len(draft))
             elif spec and action == "test" and agent in ("developer","reviewer","qc"):
                 require(len(tests)<(2 if agent=="developer" else 1), "Draft test allowance exhausted.")
                 require(not tests or tests[-1][0]!=draft, "Draft unchanged. Reuse the previous test result.")
