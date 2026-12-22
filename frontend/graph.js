@@ -28,6 +28,32 @@ export function sidebarTree(d) {
   return {roots, ungrouped:Object.keys(d.agents).filter(id => !members.has(id))};
 }
 
+// Follow parent IDs without modifying the design. Only the repeated suffix is a cycle.
+export function groupDiagnostics(d) {
+  const ids = Object.keys(d.groups);
+  const completed = new Set(), found = [];
+  const order = new Map(ids.map((id, index) => [id, index]));
+  for (const start of ids) {
+    const path = [], positions = new Map();
+    let id = start;
+    while (Object.hasOwn(d.groups, id) && !completed.has(id) && !positions.has(id)) {
+      positions.set(id, path.length);
+      path.push(id);
+      const parent = d.groups[id].parent;
+      if (parent != null && parent !== '' && !Object.hasOwn(d.groups, parent))
+        found.push({kind:'missing-parent', groupId:id, parentId:parent});
+      id = parent;
+    }
+    if (positions.has(id)) {
+      const groupIds = path.slice(positions.get(id)).sort((a,b) => order.get(a)-order.get(b));
+      found.push({kind:'cycle', groupIds});
+    }
+    path.forEach(group => completed.add(group));
+  }
+  return found.sort((a,b) => order.get(a.kind === 'cycle' ? a.groupIds[0] : a.groupId) -
+    order.get(b.kind === 'cycle' ? b.groupIds[0] : b.groupId));
+}
+
 // One occurrence per group path, even when an agent belongs to several teams.
 export function searchOccurrences(d, query) {
   const term = query.trim().toLocaleLowerCase();
