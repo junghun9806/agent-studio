@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from .agent_turn import conversation, MAX_CALLS
+from .agent_turn import conversation
 from .openclaw_cli import RuntimeErrorResponse as Problem, turn
 
 
@@ -52,11 +52,20 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(step["actions"],["invalid"]*3)
         self.assertEqual(json.loads(step["output"]),{"verdict":"revise"})
 
-    def test_limit_and_block(self):
+    def test_final_after_more_than_six_calls(self):
+        step = self.run_role([{"status":"working","action":"continue"}]*9 +
+                             [{"status":"final","answer":{"use_draft":True}}])
+        self.assertEqual(step["calls"],10)
+        self.assertEqual(step["usage"]["total"],40)
+        self.assertTrue(all("remaining" not in message for message in self.calls))
+
+    def test_cancel_stops_repeated_invalid_replies(self):
         with self.assertRaises(Problem):
-            self.run_role(["still thinking"]*MAX_CALLS)
-        self.assertEqual(len(self.costs),MAX_CALLS)
-        self.calls.clear()
+            conversation("qa","task",self.job,lambda _: {"output":"still thinking"},
+                         lambda usage,n:self.calls.append(n), lambda:len(self.calls)>=8, self.root)
+        self.assertEqual(self.calls,list(range(1,9)))
+
+    def test_block(self):
         with self.assertRaisesRegex(Problem,"permission"):
             self.run_role([{"status":"blocked","reason":"permission"}])
 

@@ -88,7 +88,7 @@ The browser probe looks for Playwright in `.venv/browser` at the repository root
 
 For new roadmap packets, Studio requests one JSON envelope per call. Other review loops can opt into the envelope with `final_answer: true`. Only the exact roadmap project and verified source packet enable the scoped tools.
 
-- `{"status":"working","action":"continue"}` keeps the same agent and session. Up to six calls are allowed per assignment. Each reported usage counts immediately.
+- `{"status":"working","action":"continue"}` keeps the same agent and session. There is no per-agent call count limit. Each call counts toward the shared token and time budgets.
 - `{"status":"final","answer":{"verdict":"revise"}}` is a completed reviewer response. The vote still requires a revision. Only the answer goes downstream.
 - `{"status":"blocked","reason":"Permission required"}` stops the workflow. An invalid response cannot become a completed step.
 

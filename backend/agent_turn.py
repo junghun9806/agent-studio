@@ -1,4 +1,5 @@
 """A bounded conversation. Only a validated final answer becomes a workflow step."""
+from itertools import count
 from pathlib import Path
 import json
 import subprocess
@@ -9,7 +10,6 @@ from .git_cycle import PRIVATE
 from .i18n import tr
 from .openclaw_cli import RuntimeErrorResponse as Problem, redact
 
-MAX_CALLS = 6
 CONTRACT = """Return ONE JSON object each turn. Put all normal role fields inside answer.
 {"status":"final","answer":{...}} completes your role. A revise vote is also a final answer.
 {"status":"blocked","reason":"..."} stops when human help is necessary.
@@ -82,7 +82,7 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
     current = json.dumps(dict(protocol=instructions,task=message),ensure_ascii=False)
     totals, actions = {}, []
     tested = False
-    for number in range(1,MAX_CALLS+1):
+    for number in count(1):
         if cancel():
             raise Problem(tr("Run stopped.", "실행 중지"),409)
         step = request(current)
@@ -131,7 +131,4 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
         except (ValueError,KeyError,TypeError,SyntaxError,RecursionError) as error:
             result = str(error) if type(error) is ValueError else "Invalid JSON or fields."
             actions.append("invalid")
-        current = json.dumps(dict(observation=result,remaining=MAX_CALLS-number,
-                                  protocol=instructions),ensure_ascii=False)
-    raise Problem(tr("No valid final answer within the agent call limit.",
-                     "호출 한도 내에 유효한 최종 답변을 받지 못했습니다."),409)
+        current = json.dumps(dict(observation=result, protocol=instructions),ensure_ascii=False)
