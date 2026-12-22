@@ -46,6 +46,52 @@ export async function verifyNavigation({$, click, tick}) {
   assert.equal(tree.querySelector('h3').nextElementSibling.querySelector('[data-nav-agent="review-writer"]').textContent,
     before.agents['review-writer'].name);
   assert.equal(tree.querySelector('test'),null);
+  // jsdom exposes transforms but cannot prove rendered visibility or overlay occlusion.
+  const canvas = $('#canvas');
+  const node = id => [...document.querySelectorAll('[data-node]')].find(card => card.dataset.node === id).querySelector('.node');
+  const view = () => [...$('#world').style.transform.matchAll(/-?\d+(?:\.\d+)?/g)].map(match => Number(match[0]));
+  const live = async () => {
+    const make = URL.createObjectURL, revoke = URL.revokeObjectURL;
+    const clickAnchor = window.HTMLAnchorElement.prototype.click;
+    let blob;
+    URL.createObjectURL = value => { blob = value; return 'blob:design'; };
+    URL.revokeObjectURL = () => {};
+    window.HTMLAnchorElement.prototype.click = () => {};
+    try { $('#download').click(); return JSON.parse(await blob.text()); }
+    finally { URL.createObjectURL = make; URL.revokeObjectURL = revoke; window.HTMLAnchorElement.prototype.click = clickAnchor; }
+  };
+  const liveBefore = await live();
+  const originalUndo = $('#undo').disabled, originalRedo = $('#redo').disabled;
+  for (let i=0; i<18; i++) canvas.onwheel({preventDefault(){},deltaY:-1,clientX:0,clientY:0});
+  const distant = view();
+  member('icons','search-planner').click();
+  const revealed = view();
+  assert.notDeepEqual(revealed,distant);
+  assert.equal(node('search-planner').getAttribute('aria-pressed'),'true');
+  const pos = before.agents['search-planner'];
+  assert.ok(revealed[0] + (pos.x-97)*revealed[2] >= 0);
+  assert.ok(revealed[0] + (pos.x+97)*revealed[2] <= canvas.clientWidth);
+  assert.ok(revealed[1] + (pos.y-62)*revealed[2] >= 0);
+  assert.ok(revealed[1] + (pos.y+62)*revealed[2] <= canvas.clientHeight);
+  member('icons','search-planner').click();
+  assert.deepEqual(view(),revealed);
+  node('evidence-reviewer').click();
+  assert.equal(member('analysis','evidence-reviewer').getAttribute('aria-current'),'true');
+  assert.equal(member('structure','evidence-reviewer').getAttribute('aria-current'),'true');
+  assert.equal(member('icons','search-planner').getAttribute('aria-current'),'false');
+  group('analysis').click();
+  assert.equal(member('analysis','evidence-reviewer').getAttribute('aria-current'),'true');
+  group('analysis').click();
+  document.querySelector('[data-edge]').dispatchEvent(new window.MouseEvent('click',{bubbles:true}));
+  assert.equal(tree.querySelectorAll('[data-nav-agent][aria-current="true"]').length,0);
+  overview().click();
+  assert.equal(tree.querySelectorAll('[data-nav-agent][aria-current="true"]').length,0);
+  assert.deepEqual(await live(),liveBefore);
+  assert.deepEqual(await read(),before);
+  assert.equal($('#undo').disabled,originalUndo);
+  assert.equal($('#redo').disabled,originalRedo);
+  assert.equal(location.hash,startingHash);
+  $('#fit').click();
   member('icons','search-planner').click();
   assert.equal(member('icons','search-planner').getAttribute('aria-current'),'true');
   member('analysis','evidence-reviewer').focus();
