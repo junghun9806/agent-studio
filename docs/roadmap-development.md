@@ -20,19 +20,19 @@ These commands preview the next open task, check the isolated tools, and print t
 
 The Planner reuses the saved OpenClaw session for the same project. To keep the scope clear after compaction or history loss, each brief includes the pinned commit, current checkbox, milestone criteria and a summary of the last completed item in that section when available. Directed feedback and operator notes accompany revisions. Other roles use separate sessions and a file map to request source on demand. See the [development model split](improvement.md).
 
-## Start or rejoin a paid cycle
+## Start or rejoin a model run
 
 ```sh
 ./run-development --roadmap --run
 ```
 
-Use Linux, Git, Python 3.10+, Bubblewrap with network namespaces, Node.js 20.10+ for frontend tasks, and authenticated OpenClaw with both models available. Keep main clean. Before submitting a new paid job, Studio checks isolation, saves or reuses the separate **Agent Studio · Roadmap** project, deploys it if there is no deployment and starts its Gateway if needed. If switching deployments, stop existing work and the Gateway, then run `./run-development --deploy`. For missing ChatGPT authentication use `./scripts/openclaw-operator.sh login-chatgpt` with the Gateway stopped. Keep the same language throughout.
+Use Linux, Git, Python 3.10+, Bubblewrap with network namespaces, Node.js 20.10+ for frontend tasks, and authenticated OpenClaw with both models available. Keep main clean. Before submitting a new model job, Studio checks isolation, saves or reuses the separate **Agent Studio · Roadmap** project, deploys it if there is no deployment and starts its Gateway if needed. If switching deployments, stop existing work and the Gateway, then run `./run-development --deploy`. For missing ChatGPT authentication use `./scripts/openclaw-operator.sh login-chatgpt` with the Gateway stopped. Keep the same language throughout.
 
-One submission allows up to four review rounds with a 20-minute and 1,000,000-token budget. In-flight calls can exceed limits. Ctrl+C detaches the terminal. Repeat the same command to find the latest matching input in SQLite and rejoin it. Check Jobs before using `--run --retry`, which requests a new paid attempt for a finished, unapproved job. A different base commit or input creates a different task identity.
+One submission allows up to four review rounds with a 20-minute and 1,000,000-token budget. In-flight calls can exceed limits. Ctrl+C detaches the terminal. Repeat the same command to find the latest matching input in SQLite and rejoin it. Check Jobs before using `--run --retry`, which requests a new model run for a finished, unapproved job. A different base commit or input creates a different task identity.
 
 Preview an earlier token stop with `./run-development --continue JOB`. Add `--run` to extend the cumulative token limit to 1,000,000 and reuse the saved steps. The time limit, prior usage and review decisions remain in effect.
 
-The developer proposes up to 12 disjoint edits in existing scoped files including code and regression tests. Both reviewers must pass. Studio applies the changes to an isolated checkout together with evidence links and both roadmap updates. Check the returned test log for skipped checks. The suite must succeed before a branch is created. If tests fail, inspect the log and retry preparation after resolving any environment issue. No automatic paid retry follows a test failure.
+The developer proposes up to 12 disjoint edits in existing scoped files including code and regression tests. Both reviewers must pass. Studio applies the changes to an isolated checkout together with evidence links and both roadmap updates. Check the returned test log for skipped checks. The suite must succeed before a branch is created. If tests fail, inspect the log and retry preparation after resolving any environment issue. No automatic model retry follows a test failure.
 
 ## Publish and advance
 
@@ -56,11 +56,11 @@ SHA=replace_with_reviewed_commit_id
 ./run-development --git sync "$JOB"
 ```
 
-Sync fast-forwards clean main to the verified merge and previews the next item. The next paid cycle needs another explicit run. A proposed checkmark becomes part of main only on merge.
+Sync fast-forwards clean main to the verified merge and previews the next item. The next model run needs another explicit run. A proposed checkmark becomes part of main only on merge.
 
 ## Rework a stopped proposal
 
-When both reviews are available and the team now has the missing evidence, inspect the checkpoint before requesting a paid repair.
+When both reviews are available and the team now has the missing evidence, inspect the checkpoint before requesting a repair.
 
 ```sh
 ./run-development --repair JOB
@@ -94,7 +94,7 @@ For new roadmap packets, Studio requests one JSON envelope per call. Other revie
 - `{"status":"final","answer":{"verdict":"revise"}}` is a completed reviewer response. The vote still requires a revision. Only the answer goes downstream.
 - `{"status":"blocked","reason":"Permission required"}` stops the workflow. An invalid response cannot become a completed step.
 
-Agents can request line ranges from approved committed sources. The developer can stage individual replacements in memory and return `{"status":"final","answer":{"use_draft":true}}` to submit the full draft. The developer, reviewer and QC can each request one isolated draft test. Studio runs these tools. Direct host commands and writes to main remain unavailable. Intermediate drafts are temporary. A timeout can lose work from the unfinished agent.
+Agents can request line ranges from approved committed sources. The developer can stage individual replacements in memory and return `{"status":"final","answer":{"use_draft":true}}` to submit the full draft. The developer, reviewer and QC can each request one isolated draft test. The developer may retest once after changing the staged edits. Studio runs these tools. Direct host commands and writes to main remain unavailable. Intermediate drafts are temporary. A timeout can lose work from the unfinished agent.
 
 In final-answer workflows Studio logs a delay once after 600 seconds while the current call continues. Set `STUDIO_OPENCLAW_TURN_SECONDS` (1–3600) at worker startup to change that alert interval. Waiting sends no additional model request. A silent call can consume the remaining job time. Manual stop and the shared budget still apply.
 
@@ -149,3 +149,12 @@ Developer edits must match a unique original span in retrieved lines or legacy o
 For a failed or stopped automatic job, preview `./run-development --auto JOB --resume-failed` before adding `--run`. Only the specified interrupted job is eligible for this retry. Incomplete edits are temporary. Verified steps and cumulative usage carry forward.
 
 After approval and sync, preview a lower cumulative limit with `./run-development --auto JOB --rounds 15`. The limit includes completed rounds and takes effect on the next task. If the controller changed, pin the new commit with `--next-base SHA`. Studio checks merged history, both roadmaps, the next task, scoped sources and browser checks. Adding `--run` enables automatic publication and merging.
+
+
+## Retest after a repeated objection
+
+Use `./run-development --auto JOB --recheck` with the stopped campaign job ID. This runs the isolated suite on the last proposal against the current base without calling a model. Model calls can consume plan allowances or incur charges depending on account settings.
+
+Add `--run` to resume review once when the recheck supplies a new failure location or a new pass with no skipped checks. Existing budgets, review gates and automatic publication still apply. Isolation errors, timeouts, missing dependencies and unchanged evidence leave the job paused. Changed requirements or scoped source require a fresh job.
+
+Use `--history JOB` to inspect summaries by role. Line numbers refer to the candidate. Models receive bounded diagnostics without raw logs. Only results matching the submitted proposal are forwarded.

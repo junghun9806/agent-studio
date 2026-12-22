@@ -160,7 +160,7 @@ def continuation_budget(job, rounds):
     return dict(budget,max_rounds=rounds)
 
 
-def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None):
+def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,recheck=False):
     rt = Runtime(db.db_path)
     with (DATA/"automatic.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -178,7 +178,11 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None):
                      publish_and_merge=execute,remaining_tokens=budget["max_tokens"]-job["tokens_used"],
                      remaining_seconds=int(budget["max_seconds"]-job["elapsed"])))
         resume = resume_failed and job["id"] == key and job["status"] in ("failed","stopped")
+        retry = (recheck and job["id"] == key and job.get("stop_reason") == "repeated_objection"
+                 and job["round"]+budget["offset"] < budget["max_rounds"])
         if not execute:
+            if retry:
+                return repair(db,cfg,key,False,recheck=True)
             if job.get("stop_reason") == "passed" and job.get("approved"):
                 packet = json.loads(job["input"])
                 spec = roadmap.plan(ROOT,packet["task"],packet["base"])
@@ -210,6 +214,8 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None):
         if resume:
             refresh_gateway(rt,job)
             _,job = repair(db,cfg,key,True,resume=True)
+        if retry:
+            _,job = repair(db,cfg,key,True,recheck=True)
         while job:
             job = wait(db,job)
             budget = job["roadmap_budget"]

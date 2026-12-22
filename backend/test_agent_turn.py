@@ -114,6 +114,40 @@ class TurnTests(unittest.TestCase):
             self.run_role([attempt]*3)
         self.assertEqual(len(self.costs),3)
 
+    def test_sanitized_suite_diagnostics(self):
+        import subprocess
+        from .suite_evidence import failure
+        log = self.root/"suite.log"
+        files = {"integration/navigation.test.mjs","backend/test_quality.py"}
+        log.write_text("""AssertionError [ERR_ASSERTION]: PRIVATE-TEXT
+    at verifyNavigation (file:///src/integration/navigation.test.mjs:75:10)
+    at file:///src/unapproved.js:321:9
+    actual: 'en',
+    expected: 'ko',
+    operator: 'strictEqual'
+""")
+        self.assertEqual(failure(log,ValueError(),files),dict(kind="test_failure",error="AssertionError",
+            locations=["integration/navigation.test.mjs:75"],actual="'en'",expected="'ko'",operator="strictEqual"))
+        log.write_text('  File "/src/backend/test_quality.py", line 46, in test_run\nAssertionError: hidden')
+        self.assertEqual(failure(log,ValueError(),files)["locations"],["backend/test_quality.py:46"])
+        log.write_text("bwrap: unavailable")
+        self.assertEqual(failure(log,ValueError(),files),dict(kind="sandbox_unavailable"))
+        self.assertEqual(failure(log,subprocess.TimeoutExpired("test",1),files),dict(kind="timeout"))
+
+    def test_retest_only_changed_draft_and_forward_matching_result(self):
+        test = dict(status="working",action="test")
+        stage = dict(status="working",action="stage",index=0,edit=dict(self.edits[0],after="3"))
+        with patch("backend.agent_turn.check_draft",side_effect=[
+                dict(passed=False,tree="old"),dict(passed=True,tree="new")]) as suite:
+            step = self.run_role([test,test,stage,test,dict(status="final",answer={"use_draft":True})])
+        self.assertEqual(suite.call_count,2)
+        self.assertEqual([r["matches_final"] for r in step["draft_tests"]],[False,True])
+        self.job["steps"] = [step]
+        self.calls.clear()
+        self.run_role([dict(status="final",answer=dict(verdict="pass"))],"reviewer")
+        self.assertIn('"tree": "new"',self.calls[0]["protocol"])
+        self.assertNotIn('"tree": "old"',self.calls[0]["protocol"])
+
     def test_block(self):
         with self.assertRaisesRegex(Problem,"permission"):
             self.run_role([{"status":"blocked","reason":"permission"}])

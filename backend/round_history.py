@@ -93,6 +93,10 @@ def archive(root, job, lookup):
             review = reviews.get(n,{})
             rows.append(dict(round=n,commit=commit,base=cycle.base,edits=count,
                              scores=review.get("scores"),reason=review.get("reason")))
+            steps = (job["rounds"]+[job["steps"]])[n-1]
+            reports = {s["agent"]:s["draft_tests"] for s in steps if s.get("draft_tests")}
+            if reports:
+                rows[-1]["draft_tests"] = reports
             candidates[n] = (cycle,commit)
             parent = commit
     return dict(branch=branch,rounds=rows), candidates

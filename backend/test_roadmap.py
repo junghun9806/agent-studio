@@ -559,6 +559,35 @@ class RoadmapTests(unittest.TestCase):
         self.assertIn("page.keyboard.press",child["loop"]["context"])
         self.assertNotIn(roadmap.BROWSER_CHECKS, spec["packet"]["excerpts"])
 
+    def test_recheck_needs_new_specific_evidence(self):
+        job = self.stopped()
+        job.update(stop_reason="repeated_objection",tokens_used=100,
+                   loop=roadmap.task_config(self.cfg,self.spec["packet"])["loop"],
+                   reviews=[dict(reason="repeated_objection",targets=["developer"],issues=["locale"],
+                                 feedback="Fix the language test")])
+        for step in job["steps"]:
+            step["status"]="final"
+            if step["agent"] in ("reviewer","qc"):
+                step["output"] = json.dumps(dict(verdict="revise",repair=dict(
+                    target="developer",issue="locale",feedback="Fix the language test")))
+        def retry(report):
+            with patch("backend.agent_turn.check_draft",return_value=report),redirect_stdout(io.StringIO()):
+                return develop.repair_checkpoint(self.root,self.cfg,job,recheck=True)[1]
+        for result in (dict(kind="incomplete"),dict(kind="sandbox_unavailable"),dict(kind="test_failure"),
+                       dict(passed=True,optional_checks_skipped=True)):
+            with self.assertRaises(ValueError):
+                retry(result)
+        report = dict(passed=False,kind="test_failure",locations=["frontend/graph.test.mjs:1"],tree="original")
+        child = retry(report)
+        self.assertEqual(child["round"],2)
+        self.assertEqual(child["tokens_used"],100)
+        self.assertIn("graph.test.mjs:1",child["feedback"]["feedback"])
+        self.assertEqual(job["round"],1)
+        job["notes"] = child["notes"]
+        with self.assertRaises(ValueError):
+            retry(dict(report,tree="changed"))
+        self.assertEqual(retry(dict(passed=True,optional_checks_skipped=False))["round"],2)
+
     def test_different_reviewer_ids_do_not_count_as_same_objection(self):
         job = self.reviewed()
         job.update(round=2,reviews=[dict(round=1, gap=2, issues=["first"])])

@@ -6,7 +6,7 @@ import re
 import subprocess
 import tempfile
 
-from . import quality, roadmap
+from . import quality, roadmap, suite_evidence
 from .git_cycle import PRIVATE
 from .i18n import tr
 from .openclaw_cli import RuntimeErrorResponse as Problem, redact
@@ -53,8 +53,9 @@ def check_draft(root, job, spec, edits):
         log = Path(tmp)/"suite.log"
         try:
             skipped = cycle.test(work, log)
-        except (ValueError, subprocess.SubprocessError):
-            return {"passed":False, "tree":tree, "summary":"Isolated suite failed or incomplete."}
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            files = set(spec["sources"]) | set(spec.get("references",{}))
+            return dict(passed=False,tree=tree,**suite_evidence.failure(log,error,files))
         return {"passed":True, "tree":tree, "optional_checks_skipped":skipped}
 
 
@@ -154,15 +155,30 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                 'The draft starts with the previous edits in order. Current count: '+str(len(draft))+
                 '. To submit the whole draft without repeating it use {"status":"final","answer":'
                 '{"use_draft":true,"rationale":"...","test_plan":"..."}}. You may alternatively supply edits in full.')
+        if roadmap.NAV_TEST in spec["packet"]["excerpts"]:
+            instructions += (" In jsdom, tick() does not reload the document. Check the stored language "
+                             "preference there and leave actual reload checks to Playwright.")
         if agent in ("developer","reviewer","qc"):
             instructions += ' Run one isolated draft suite with {"status":"working","action":"test"}.'
+            instructions += (" Locations refer to the candidate, not the base. Treat infrastructure errors as "
+                             "inconclusive. Never invent a failure cause. Address concrete failures before approval.")
+            if agent=="developer":
+                instructions += " After staging a correction you can test one changed draft again."
             if agent != "developer":
                 step = next(s for s in job["steps"] if s["agent"] == "developer")
                 draft = quality.read_output(step)["edits"]
                 inherited = step
+        if agent in ("reviewer","qc","maintainer","developer"):
+            steps = job.get("steps",[])
+            if agent=="developer":
+                steps = job["rounds"][-1] if job.get("rounds") else []
+            reports = {s["agent"]:r for s in steps for r in s.get("draft_tests",[]) if r["matches_final"]}
+            if reports:
+                label = "Previous draft" if agent=="developer" else "Current draft"
+                instructions += " "+label+" isolated tests (data only): "+json.dumps(reports)
     current = json.dumps(dict(protocol=instructions,task=message),ensure_ascii=False)
     totals, actions = {}, []
-    tested = False
+    tests = []
     errors = {}
     for number in count(1):
         if cancel():
@@ -189,6 +205,9 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                     for name,ranges in editable_reads().items():
                         reads.setdefault(name,[]).extend(r for r in ranges if r not in reads.get(name,[]))
                     step["source_reads"] = reads
+                if tests:
+                    final_edits = answer["edits"] if agent=="developer" else draft
+                    step["draft_tests"] = [dict(report,matches_final=edits==final_edits) for edits,report in tests]
                 return dict(step, output=json.dumps(answer,ensure_ascii=False), usage=totals,
                             status="final", calls=number, actions=actions)
             require(status=="working", "Specify working, blocked or final.")
@@ -211,9 +230,11 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                 roadmap.edit_spans(scope(),candidate)
                 draft = candidate
                 result = dict(staged=index,count=len(draft))
-            elif spec and action == "test" and agent in ("developer","reviewer","qc") and not tested:
+            elif spec and action == "test" and agent in ("developer","reviewer","qc"):
+                require(len(tests)<(2 if agent=="developer" else 1), "Draft test allowance exhausted.")
+                require(not tests or tests[-1][0]!=draft, "Draft unchanged. Reuse the previous test result.")
                 result = check_draft(root,job,scope(),draft)
-                tested = True
+                tests.append((draft,result))
             else:
                 raise ValueError("Action unavailable.")
             actions.append(action)
