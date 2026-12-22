@@ -25,6 +25,13 @@ def failure(log, error, files):
     if not found and not re.search(r"(?m)^(?:FAIL:|ERROR:|not ok )",text):
         return dict(kind="incomplete")
     result = dict(kind="test_failure",error=found[1] if found else "failed_test")
+    # UI errors appear as assertion messages in the editor harness. Match
+    # known symptoms without relaying arbitrary strings from the candidate.
+    symptom = re.search(r"(?m)^(?:AssertionError \[ERR_ASSERTION\]|TypeError|ReferenceError): "
+                        r"[a-zA-Z_$][\w.$]{0,63} (is not iterable|is not a function|is not defined|"
+                        r"is not a constructor)\s*$", text)
+    if symptom:
+        result["symptom"] = symptom[1]
     locations = []
     for match in LOC.finditer(text):
         if match[1] in files:

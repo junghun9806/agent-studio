@@ -14,6 +14,10 @@ from .quality import read_output
 
 BROWSER_CHECKS = "tests/e2e/navigation_checks.py"
 NAV_TEST = "integration/navigation.test.mjs"
+# Test entry points stay outside the editable source list.
+TEST_REFERENCES = {
+    NAV_TEST: ("integration/editor.mjs", "integration/editor-extra.mjs", "tests/e2e/test_browser.py"),
+}
 DOCS = ("docs/ROADMAP.md", "docs/ROADMAP_Ko.md")
 # Ranked candidates, never arbitrary paths supplied by the model.
 SCOPES = {
@@ -159,6 +163,12 @@ def plan(root, task=None, base=None):
         chunks = excerpt(source, line, budget)
         if chunks:
             packet["excerpts"][name] = chunks
+    if mapped:
+        for test, dependencies in TEST_REFERENCES.items():
+            if test in packet["excerpts"]:
+                for name in dependencies:
+                    if name in tracked and name not in full:
+                        references[name] = git(root, "show", base+":"+name)
     if NAV_TEST in packet["excerpts"] and BROWSER_CHECKS in tracked:
         # Trusted browser assertions are visible to reviewers, outside the edit scope.
         checks = git(root, "show", base+":"+BROWSER_CHECKS)

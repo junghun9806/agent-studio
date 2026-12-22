@@ -286,6 +286,28 @@ class RoadmapTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             automatic.promote(rt,job,cycle,repo,next_base=self.git("rev-parse","HEAD"))
 
+    def test_recheck_limits_and_synced_reload(self):
+        from scripts import automatic
+        budget = dict(max_rounds=15,offset=5,max_tokens=100,max_seconds=60)
+        job = dict(id="a"*32,status="succeeded",stop_reason="repeated_objection",round=2,
+                   tokens_used=70,elapsed=30,loop=dict(max_rounds=5),roadmap_budget=budget)
+        self.assertTrue(automatic.can_recheck(job))
+        for change in (dict(round=5),dict(tokens_used=100),dict(elapsed=60),dict(missing_usage=True),
+                       dict(stop_reason="author_required"),dict(status="failed")):
+            self.assertFalse(automatic.can_recheck(dict(job,**change)))
+        head = self.git("rev-parse","HEAD")
+        state = dict(stage="synced",local_main=head,merged=head)
+        with patch.object(automatic,"ROOT",self.root), patch("os.execv") as launch, patch("os.chdir"), redirect_stdout(io.StringIO()):
+            automatic.reload_synced(head,state,job,budget)
+            automatic.reload_synced("before",state,job,dict(budget,max_rounds=7))
+            launch.assert_not_called()
+            automatic.reload_synced("before",state,job,budget)
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args.args[1][-5:],["--auto",job["id"],"--rounds","15","--run"])
+            (self.root/"unexpected").touch()
+            with self.assertRaises(ValueError):
+                automatic.reload_synced("before",state,job,budget)
+
     def test_lower_campaign_limit_only_after_approval(self):
         from scripts.automatic import continuation_budget
         job = dict(roadmap_budget=dict(offset=0,max_rounds=30),round=5,stop_reason="passed",approved=True)
@@ -317,7 +339,7 @@ class RoadmapTests(unittest.TestCase):
 
     def test_source_map_and_planner_brief(self):
         from .agent_turn import read_sources
-        for name in ("backend/source_map.py","backend/agent_turn.py",roadmap.NAV_TEST,roadmap.BROWSER_CHECKS):
+        for name in ("backend/source_map.py","backend/agent_turn.py",roadmap.NAV_TEST,roadmap.BROWSER_CHECKS,"integration/editor.mjs"):
             path = self.root/name
             path.parent.mkdir(parents=True,exist_ok=True)
             path.write_text("# source only on request\n")
@@ -331,6 +353,8 @@ class RoadmapTests(unittest.TestCase):
         brief = json.loads(roadmap.planner_brief(packet,{}))
         self.assertEqual(brief["goal"],packet["goal"])
         self.assertNotIn("files",brief)
+        self.assertNotIn("integration/editor.mjs",packet["excerpts"])
+        self.assertIn("integration/editor.mjs",spec["references"])
         self.assertNotIn(roadmap.BROWSER_CHECKS,packet["excerpts"])
         self.assertIn("source only on request",read_sources(spec,dict(file=roadmap.BROWSER_CHECKS),{},self.root))
         with self.assertRaises(ValueError):
@@ -570,22 +594,25 @@ class RoadmapTests(unittest.TestCase):
             if step["agent"] in ("reviewer","qc"):
                 step["output"] = json.dumps(dict(verdict="revise",repair=dict(
                     target="developer",issue="locale",feedback="Fix the language test")))
-        def retry(report):
+        def retry(report,note=None):
             with patch("backend.agent_turn.check_draft",return_value=report),redirect_stdout(io.StringIO()):
-                return develop.repair_checkpoint(self.root,self.cfg,job,recheck=True)[1]
+                return develop.repair_checkpoint(self.root,self.cfg,job,recheck=True,recheck_note=note)[1]
         for result in (dict(kind="incomplete"),dict(kind="sandbox_unavailable"),dict(kind="test_failure"),
                        dict(passed=True,optional_checks_skipped=True)):
             with self.assertRaises(ValueError):
                 retry(result)
         report = dict(passed=False,kind="test_failure",locations=["frontend/graph.test.mjs:1"],tree="original")
-        child = retry(report)
+        with self.assertRaises(ValueError):
+            retry(report,"x"*601)
+        child = retry(report,"Check callback arity")
+        self.assertIn("Check callback arity",child["feedback"]["feedback"])
         self.assertEqual(child["round"],2)
         self.assertEqual(child["tokens_used"],100)
         self.assertIn("graph.test.mjs:1",child["feedback"]["feedback"])
         self.assertEqual(job["round"],1)
         job["notes"] = child["notes"]
         with self.assertRaises(ValueError):
-            retry(dict(report,tree="changed"))
+            retry(dict(report,tree="changed"),"A different hint")
         self.assertEqual(retry(dict(passed=True,optional_checks_skipped=False))["round"],2)
 
     def test_different_reviewer_ids_do_not_count_as_same_objection(self):

@@ -3,6 +3,7 @@ import fcntl
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 
 from backend import account, quality, roadmap
@@ -160,7 +161,31 @@ def continuation_budget(job, rounds):
     return dict(budget,max_rounds=rounds)
 
 
-def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,recheck=False):
+def can_recheck(job):
+    """Try a local diagnostic only while another review fits in the existing allocation."""
+    budget = job["roadmap_budget"]
+    return (job.get("stop_reason")=="repeated_objection" and job["status"]=="succeeded"
+            and not job.get("missing_usage") and not job.get("approved")
+            and job["round"] < job["loop"]["max_rounds"]
+            and job["round"]+budget["offset"] < budget["max_rounds"]
+            and job["tokens_used"] < budget["max_tokens"] and job["elapsed"] < budget["max_seconds"])
+
+
+def reload_synced(base, state, job, budget):
+    """Re-enter through the persisted approved job before planning on new code."""
+    if (base == state["merged"] or state["local_main"] != state["merged"]
+            or job["round"]+budget["offset"] >= budget["max_rounds"]):
+        return
+    require(state["stage"]=="synced" and roadmap.git(ROOT,"rev-parse","HEAD").strip()==state["merged"]
+            and not roadmap.git(ROOT,"status","--porcelain"),
+            "Check synced checkout before reload.", "재시작 전 동기화 상태를 확인하세요.")
+    display(dict(stage="reload",base=state["merged"]))
+    os.chdir(ROOT)
+    os.execv(sys.executable,[sys.executable,"-B","-m","scripts.develop","--auto",job["id"],
+                             "--rounds",str(budget["max_rounds"]),"--run"])
+
+
+def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,recheck=False,recheck_note=None):
     rt = Runtime(db.db_path)
     with (DATA/"automatic.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -182,7 +207,7 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
                  and job["round"]+budget["offset"] < budget["max_rounds"])
         if not execute:
             if retry:
-                return repair(db,cfg,key,False,recheck=True)
+                return repair(db,cfg,key,False,recheck=True,recheck_note=recheck_note)
             if job.get("stop_reason") == "passed" and job.get("approved"):
                 packet = json.loads(job["input"])
                 spec = roadmap.plan(ROOT,packet["task"],packet["base"])
@@ -215,13 +240,17 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
             refresh_gateway(rt,job)
             _,job = repair(db,cfg,key,True,resume=True)
         if retry:
-            _,job = repair(db,cfg,key,True,recheck=True)
+            _,job = repair(db,cfg,key,True,recheck=True,recheck_note=recheck_note)
         while job:
             job = wait(db,job)
             budget = job["roadmap_budget"]
             used = budget["offset"] + job["round"]
             reason = job.get("stop_reason")
             display(review_summary(job))
+            if can_recheck(job):
+                display(dict(stage="recheck",round=used))
+                _,job = repair(db,cfg,job["id"],True,recheck=True)
+                continue
             if reason == "round_limit" and used < budget["max_rounds"]:
                 if job["reviews"][-1].get("reason") == "round_limit":
                     # Re-evaluate at a batch boundary before resetting the history.
@@ -244,4 +273,6 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
                 repo = cycle.remote()
             state = promote(rt,job,cycle,repo,next_base=next_base)
             display(dict(stage=state["stage"],merged=state["merged"],pr=state["url"]))
-            job = next_task(db,cfg,dict(job,roadmap_budget=continuation_budget(job,rounds)),repo)
+            limits = continuation_budget(job,rounds)
+            reload_synced(base,state,job,limits)
+            job = next_task(db,cfg,dict(job,roadmap_budget=limits),repo)

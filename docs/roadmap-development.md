@@ -158,3 +158,13 @@ Use `./run-development --auto JOB --recheck` with the stopped campaign job ID. T
 Add `--run` to resume review once when the recheck supplies a new failure location or a new pass with no skipped checks. Existing budgets, review gates and automatic publication still apply. Isolation errors, timeouts, missing dependencies and unchanged evidence leave the job paused. Changed requirements or scoped source require a fresh job.
 
 Use `--history JOB` to inspect summaries by role. Line numbers refer to the candidate. Models receive bounded diagnostics without raw logs. Only results matching the submitted proposal are forwarded.
+
+The optional `--recheck-note "Check callback arguments"` adds a public diagnostic hypothesis for this job only. It cannot replace fresh test evidence. Never include private details in command arguments.
+
+During an automatic run, a repeated objection triggers a local recheck if the current batch still has budget. Only new actionable evidence can reopen review. After a merge changes main, the controller reloads the synced code and follows the approved job before planning the next item. One-time diagnostic hints are never carried to the next item.
+
+## Longer-term architecture roadmap
+
+Keep Python as the controller. Track interventions per merged task, time spent waiting on models, test duration, worker memory and recovery after a restart. Separate orchestration, test execution and status reporting behind versioned interfaces. Verify that restarts preserve budgets and never duplicate a publication.
+
+If measurements show process supervision is a bottleneck, benchmark a small Go supervisor against the Python implementation. If changes to the API repeatedly break the editor, compare generated schemas with shared TypeScript types. Record migration and maintenance costs before proposing any language change.

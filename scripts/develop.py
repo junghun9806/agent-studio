@@ -169,7 +169,7 @@ def carry_limits(loop, job):
     return loop
 
 
-def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, rounds=None, recheck=False):
+def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, rounds=None, recheck=False, recheck_note=None):
     """Revalidate a stopped proposal and start a fresh developer round on current main."""
     previous = json.loads(job["input"])
     old = roadmap.plan(root, previous["task"], previous["base"])
@@ -267,6 +267,12 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
                     and not job.get("missing_usage") and job["tokens_used"]<limit
                     and job["elapsed"]<job["loop"]["max_seconds"] and job["round"]<job["loop"]["max_rounds"],
                     "Check review, confirmation and remaining budget.", "검토 결과와 남은 예산을 확인하세요.")
+            hint = ""
+            if recheck_note is not None:
+                require(0<len(recheck_note.strip())<=600 and recheck_note.isprintable()
+                        and len(recheck_note)<=600 and not roadmap.PRIVATE.search(recheck_note),
+                        "Provide a short public diagnostic hint.", "공개 가능한 짧은 진단 메모를 입력하세요.")
+                hint = "Operator hypothesis (verify separately): "+recheck_note+" "
             started = time.monotonic()
             result = check_draft(root,job,roadmap.with_reads(spec,step),quality.read_output(step)["edits"])
             job = dict(job,elapsed=job["elapsed"]+time.monotonic()-started)
@@ -282,7 +288,7 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
             require(evidence not in prior, "No new test evidence.", "새로운 검사 근거가 없습니다.")
             feedback = ("Isolated recheck of the previous draft (candidate line numbers): "+json.dumps(result)+
                         ". Repair the identified failure and address remaining review gaps. Retest the changed draft. "
-                        +last.get("feedback",""))[:3000]
+                        +hint+last.get("feedback",""))[:3000]
     if not budget_stop:
         data.update(note=feedback, targets=targets)
     checkpoint = quality.continuation(deepcopy(job),data,graph)
@@ -313,7 +319,7 @@ def set_budget(db, cfg, key, minutes, tokens, rounds):
                 remaining_seconds=round(minutes*60-job["elapsed"],2), paid=False)
 
 
-def repair(db, cfg, job_id, run, *, resume=False, minutes=None, rounds=None, recheck=False):
+def repair(db, cfg, job_id, run, *, resume=False, minutes=None, rounds=None, recheck=False, recheck_note=None):
     job = call(db,"openclaw_job",job_id=job_id)
     if job.get("continued_by"):
         child = call(db,"openclaw_job",job_id=job["continued_by"])
@@ -322,7 +328,7 @@ def repair(db, cfg, job_id, run, *, resume=False, minutes=None, rounds=None, rec
             display(dict(continued_by=child["id"], status=child["status"], paid=False))
             return None
         return roadmap.plan(ROOT,packet["task"],packet["base"]), child
-    spec, checkpoint = repair_checkpoint(ROOT,cfg,job,resume=resume,minutes=minutes,db=db,rounds=rounds,recheck=recheck)
+    spec, checkpoint = repair_checkpoint(ROOT,cfg,job,resume=resume,minutes=minutes,db=db,rounds=rounds,recheck=recheck,recheck_note=recheck_note)
     packet = spec["packet"]
     display(dict(task=packet["task"], previous_base=json.loads(job["input"])["base"],base=packet["base"],
                  retained=[s["agent"] for s in checkpoint["steps"]],round=checkpoint["round"],max_rounds=checkpoint["loop"]["max_rounds"],
@@ -354,6 +360,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--auto", metavar="JOB", help=tr("Run bounded roadmap reviews and GitHub merges with --run", "--run으로 한도 내 로드맵 검토와 GitHub 병합 자동 진행"))
     parser.add_argument("--next-base",metavar="SHA",help=tr("Pin updated main after sync for an unchanged next task", "동기화 후 다음 과제가 그대로일 때 갱신된 main 커밋 지정"))
+    parser.add_argument("--recheck-note",help=tr("Optional non-sensitive diagnostic hint for the named recheck", "지정한 재검사에만 추가할 공개 가능한 진단 메모"))
     parser.add_argument("--recheck",action="store_true",help=tr("Retest a repeated objection once before resuming", "반복 지적으로 멈춘 수정안을 한 번 재검사"))
     parser.add_argument("--resume-failed",action="store_true",help=tr("Resume the named interrupted auto job once", "지정한 자동 작업의 중단 회차를 한 번 재개"))
     mode.add_argument("--history", metavar="JOB", help=tr("Save and list local draft commits", "로컬 회차별 커밋 저장 및 조회"))
@@ -388,6 +395,7 @@ def main():
             or args.set_budget and None in (args.minutes,args.tokens,args.rounds)
             or args.tokens is not None and not args.set_budget
             or (args.resume_failed or args.next_base or args.recheck) and not args.auto
+            or args.recheck_note is not None and not args.recheck
             or args.recheck and args.resume_failed
             or args.rounds is not None and not (args.repair or args.set_budget or args.auto)
             or args.minutes is not None and not (args.resume or args.set_budget)
@@ -422,7 +430,7 @@ def main():
     cfg = configure(db)
     if args.auto:
         from scripts.automatic import run
-        return run(db,cfg,args.auto,args.run,resume_failed=args.resume_failed,next_base=args.next_base,rounds=args.rounds,recheck=args.recheck)
+        return run(db,cfg,args.auto,args.run,resume_failed=args.resume_failed,next_base=args.next_base,rounds=args.rounds,recheck=args.recheck,recheck_note=args.recheck_note)
     if args.set_budget:
         return display(set_budget(db,cfg,args.set_budget,args.minutes,args.tokens,args.rounds))
     if args.deploy:

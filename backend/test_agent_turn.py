@@ -134,6 +134,20 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(failure(log,ValueError(),files),dict(kind="sandbox_unavailable"))
         self.assertEqual(failure(log,subprocess.TimeoutExpired("test",1),files),dict(kind="timeout"))
 
+    def test_editor_assertion_preserves_nested_cause(self):
+        from .suite_evidence import failure
+        log = self.root/"suite.log"
+        log.write_text("AssertionError [ERR_ASSERTION]: path is not iterable\n"
+                       "    at click (file:///src/integration/editor.mjs:22:10)\n"
+                       "    at async file:///src/integration/editor.mjs:116:1 {\n")
+        report = failure(log,ValueError(),{"integration/editor.mjs"})
+        self.assertEqual(report["locations"],["integration/editor.mjs:22","integration/editor.mjs:116"])
+        self.assertEqual(report["symptom"],"is not iterable")
+        log.write_text("TypeError: sensitiveName is not a function")
+        report = failure(log,ValueError(),set())
+        self.assertEqual(report["symptom"],"is not a function")
+        self.assertNotIn("sensitiveName",str(report))
+
     def test_retest_only_changed_draft_and_forward_matching_result(self):
         test = dict(status="working",action="test")
         stage = dict(status="working",action="stage",index=0,edit=dict(self.edits[0],after="3"))
