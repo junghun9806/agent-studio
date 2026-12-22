@@ -222,7 +222,7 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
         for step in job["steps"]:
             require(step.get("status") == "final" or step in inherited,
                     "Cannot reuse unconfirmed work.", "확인되지 않은 결과는 재사용할 수 없습니다.")
-            validate(step["agent"],quality.read_output(step),spec,job,[])
+            validate(step["agent"],quality.read_output(step),roadmap.with_reads(spec,step),job,[])
         return spec, checkpoint
     require(all(k in graph.done for k in ("developer","reviewer","qc")),
             "Complete both reviews first.", "먼저 두 검토를 완료하세요.")
@@ -326,6 +326,7 @@ def main():
                                                    "로드맵 한 항목을 미리 봅니다. --run만 유료 작업을 시작합니다."))
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--auto", metavar="JOB", help=tr("Run bounded roadmap reviews and GitHub merges with --run", "--run으로 한도 내 로드맵 검토와 GitHub 병합 자동 진행"))
+    parser.add_argument("--resume-failed",action="store_true",help=tr("Resume the named interrupted auto job once", "지정한 자동 작업의 중단 회차를 한 번 재개"))
     mode.add_argument("--history", metavar="JOB", help=tr("Save and list local draft commits", "로컬 회차별 커밋 저장 및 조회"))
     view = parser.add_mutually_exclusive_group()
     view.add_argument("--compare", nargs=2, type=int, metavar=("FROM","TO"), help=tr("Compare draft files", "회차별 파일 비교"))
@@ -357,6 +358,7 @@ def main():
             or (args.compare or args.restore is not None or args.test_round is not None) and not args.history
             or args.set_budget and None in (args.minutes,args.tokens,args.rounds)
             or args.tokens is not None and not args.set_budget
+            or args.resume_failed and not args.auto
             or args.rounds is not None and not (args.repair or args.set_budget)
             or args.minutes is not None and not (args.resume or args.set_budget)
             or args.retry and not args.run or sum((args.input, args.run, args.check)) > 1
@@ -390,7 +392,7 @@ def main():
     cfg = configure(db)
     if args.auto:
         from scripts.automatic import run
-        return run(db,cfg,args.auto,args.run)
+        return run(db,cfg,args.auto,args.run,resume_failed=args.resume_failed)
     if args.set_budget:
         return display(set_budget(db,cfg,args.set_budget,args.minutes,args.tokens,args.rounds))
     if args.deploy:

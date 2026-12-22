@@ -104,7 +104,7 @@ def next_task(db,cfg,job,repo):
         return child
 
 
-def run(db,cfg,key,execute):
+def run(db,cfg,key,execute,*,resume_failed=False):
     rt = Runtime(db.db_path)
     with (DATA/"automatic.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -120,7 +120,10 @@ def run(db,cfg,key,execute):
         display(dict(job=job["id"],budget=budget,round=job["round"],interval=5,
                      publish_and_merge=execute,remaining_tokens=budget["max_tokens"]-job["tokens_used"],
                      remaining_seconds=int(budget["max_seconds"]-job["elapsed"])))
+        resume = resume_failed and job["id"] == key and job["status"] in ("failed","stopped")
         if not execute:
+            if resume:
+                return repair(db,cfg,key,False,resume=True)
             if job.get("stop_reason") == "round_limit" and job["round"]+budget["offset"] < budget["max_rounds"]:
                 repair(db,cfg,job["id"],False)
             return
@@ -133,6 +136,8 @@ def run(db,cfg,key,execute):
         base = roadmap.git(ROOT,"rev-parse","HEAD").strip()
         # On restart the remote may already contain a merge waiting for local sync.
         repo = None if job.get("stop_reason")=="passed" else check_remote(ROOT,base)
+        if resume:
+            _,job = repair(db,cfg,key,True,resume=True)
         while job:
             job = wait(db,job)
             budget = job["roadmap_budget"]

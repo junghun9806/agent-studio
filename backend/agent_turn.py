@@ -2,6 +2,7 @@
 from itertools import count
 from pathlib import Path
 import json
+import re
 import subprocess
 import tempfile
 
@@ -57,6 +58,59 @@ def check_draft(root, job, spec, edits):
         return {"passed":True, "tree":tree, "optional_checks_skipped":skipped}
 
 
+def read_sources(spec, obj, seen, folder):
+    """Send only unseen lines, recording permissions only after the entire batch succeeds."""
+    requests = obj.get("ranges",[obj])
+    require(isinstance(requests,list) and 1 <= len(requests) <= 8, "Request 1–8 files or ranges.")
+    pending = dict(seen)
+    blocks = []
+    size = 0
+    for item in requests:
+        name = item["file"]
+        require(name in spec["packet"]["excerpts"], "File outside read scope.")
+        lines = spec["sources"][name].splitlines(True)
+        start,end = item.get("line",1),item.get("end",len(lines))
+        if "function" in item:
+            symbol = item["function"]
+            require(isinstance(symbol,str) and re.fullmatch(r"[A-Za-z_]\w*",symbol), "Invalid function name.")
+            matches = [n for n,line in enumerate(lines,1)
+                       if re.match(r"\s*(?:export )?(?:async )?(?:function|def) "+symbol+r"\s*\(",line)]
+            require(len(matches)==1, "Function not unique or not found. Select a line range.")
+            start = matches[0]
+            indent = len(lines[start-1])-len(lines[start-1].lstrip())
+            end = next((n for n in range(start,len(lines)) if lines[n].strip()
+                        and len(lines[n])-len(lines[n].lstrip()) <= indent
+                        and re.match(r"\s*(?:export )?(?:async )?(?:function|def|class) ",lines[n])),len(lines))
+        require(type(start) is int and type(end) is int and 1<=start<=end<=len(lines),
+                f"{name} has {len(lines)} lines. Request a valid inclusive range.")
+        covered = {n for a,b in pending.get(name,[]) for n in range(a,b+1)}
+        cursor = start
+        while cursor <= end:
+            if cursor in covered:
+                cursor += 1
+                continue
+            first = cursor
+            while cursor <= end and cursor not in covered:
+                cursor += 1
+            text = "".join(lines[first-1:cursor-1])
+            size += len(text)
+            require(size<=65536, "Batch exceeds 65536 characters. Request smaller ranges.")
+            require(not PRIVATE.search(text) and redact(text,folder)==text, "Private content withheld.")
+            blocks.append(f"{name} lines {first}-{cursor-1}\n"+text)
+        covered.update(range(start,end+1))
+        intervals = []
+        for n in sorted(covered):
+            if intervals and intervals[-1][1] == n-1:
+                intervals[-1][1] = n
+            else:
+                intervals.append([n,n])
+        pending[name] = intervals
+    require(len(blocks)<=64, "Too many disjoint ranges.")
+    require(blocks, "Already read in this session. Reuse the previous source.")
+    seen.update(pending)
+    return "\n".join(blocks)
+
+
 def conversation(agent, message, job, request, progress, cancel, folder, *, root=None, spec=None, request_time=None):
     instructions = CONTRACT
     if request_time:
@@ -66,13 +120,21 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             'Give a short reason and positive integer seconds. This delays the next call alert only. '
             'The shared job deadline and token limit still apply.')
     draft = []
+    seen, inherited = {}, {}
+    def scope():
+        return roadmap.with_reads(roadmap.with_reads(spec,inherited),{"source_reads":seen})
+
     if spec:
         instructions += (" Required answer field: " + FIELDS[agent] +
-            '. Read approved source lines with {"status":"working","action":"read","file":"...","line":1}. '
-            "Allowed files: " + json.dumps(list(spec["sources"])))
+            '. Read full files together with {"status":"working","action":"read","ranges":[{"file":"..."}]}. '
+            'Up to 8 files, 65536 characters total. Optional line/end (inclusive) or function name. '
+            'Only new lines are returned. Use initial excerpts or read exact originals before editing. '
+            "Allowed files (characters): " + json.dumps({n:len(spec["sources"][n]) for n in spec["packet"]["excerpts"]}))
         if agent == "developer":
             previous = job.get("feedback",{}).get("previous",{}).get(agent)
             if previous:
+                inherited = next((s for steps in reversed(job.get("rounds",[])) for s in steps
+                                  if s["agent"]==agent and s["output"]==previous),{})
                 draft = quality.read_output({"output":previous}).get("edits",[])
             instructions += (
                 ' Replace one zero-based edit or append at the end with {"status":"working",'
@@ -85,9 +147,11 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             if agent != "developer":
                 step = next(s for s in job["steps"] if s["agent"] == "developer")
                 draft = quality.read_output(step)["edits"]
+                inherited = step
     current = json.dumps(dict(protocol=instructions,task=message),ensure_ascii=False)
     totals, actions = {}, []
     tested = False
+    errors = {}
     for number in count(1):
         if cancel():
             raise Problem(tr("Run stopped.", "실행 중지"),409)
@@ -107,7 +171,12 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                 raise Problem(tr("Agent blocked: ","에이전트 진행 불가: ")+redact(reason,folder),409)
             if status == "final":
                 require(set(obj)=={"status","answer"}, "Final requires only status and answer.")
-                answer = validate(agent,obj["answer"],spec,job,draft)
+                answer = validate(agent,obj["answer"],scope() if spec else None,job,draft)
+                if spec and agent == "developer":
+                    reads = {k:list(v) for k,v in inherited.get("source_reads",{}).items()}
+                    for name,ranges in seen.items():
+                        reads.setdefault(name,[]).extend(r for r in ranges if r not in reads.get(name,[]))
+                    step["source_reads"] = reads
                 return dict(step, output=json.dumps(answer,ensure_ascii=False), usage=totals,
                             status="final", calls=number, actions=actions)
             require(status=="working", "Specify working, blocked or final.")
@@ -120,21 +189,18 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                         and 0 < len(reason.strip()) <= 400, "Invalid time request.")
                 result = request_time(seconds)
             elif spec and action == "read":
-                name, line = obj["file"], obj["line"]
-                require(name in spec["sources"] and type(line) is int and line>0, "Invalid read scope.")
-                text = "\n".join(spec["sources"][name].splitlines()[line-1:line+59])[:4000]
-                require(not PRIVATE.search(text), "Private content withheld.")
-                result = redact(text,folder)
+                result = read_sources(spec,obj,seen,folder)
             elif spec and action == "stage" and agent == "developer":
                 index, edit = obj["index"], obj["edit"]
                 require(type(index) is int and 0 <= index <= len(draft) and index<12, "Invalid edit index.")
-                require(isinstance(edit,dict) and edit["file"] in spec["packet"]["excerpts"]
-                        and isinstance(edit["before"],str) and isinstance(edit["after"],str)
-                        and len(edit["after"])<=12000, "Invalid edit.")
-                draft[index:index+1] = [edit]
+                candidate = draft.copy()
+                candidate[index:index+1] = [edit]
+                require(candidate != draft, f"edit[{index}] already staged. Change the edit or submit it.")
+                roadmap.edit_spans(scope(),candidate)
+                draft = candidate
                 result = dict(staged=index,count=len(draft))
             elif spec and action == "test" and agent in ("developer","reviewer","qc") and not tested:
-                result = check_draft(root,job,spec,draft)
+                result = check_draft(root,job,scope(),draft)
                 tested = True
             else:
                 raise ValueError("Action unavailable.")
@@ -142,4 +208,8 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
         except (ValueError,KeyError,TypeError,SyntaxError,RecursionError) as error:
             result = str(error) if type(error) is ValueError else "Invalid JSON or fields."
             actions.append("invalid")
-        current = json.dumps(dict(observation=result, protocol=instructions),ensure_ascii=False)
+            if spec:
+                errors[result] = errors.get(result,0)+1
+                if errors[result] >= 3:
+                    raise Problem(tr("Repeated validation error: ","동일 검증 오류 반복: ")+redact(result,folder)[:300],409)
+        current = json.dumps(dict(observation=result, protocol="Return one JSON object: working, blocked or final."),ensure_ascii=False)

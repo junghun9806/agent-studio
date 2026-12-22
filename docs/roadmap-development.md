@@ -139,3 +139,11 @@ An operator can opt into automatic delivery for a job stopped at its round limit
 A job at round four gets one round before the first checkpoint. A remaining actionable objection can carry the proposal into rounds 6–10. Repeated objections, stagnation, a request for human input and budget exhaustion can stop the run sooner. A passing review can proceed immediately. Each new task starts fresh on synced main with at most five rounds in its first batch and the remaining overall budget.
 
 Publication requires final developer, reviewer, QC and maintainer outputs, both reviewers passing, correctness at least 95, coverage score at least 90, zero critical errors and a successful isolated suite without skipped checks. Scores are model assessments. The tested commit is bound to the PR and automatic approval. An integration failure can leave a published branch or open PR. Branch protection still applies. The next task waits for verified sync. Draft history stays local.
+
+## Reading and editing sources
+
+The opening packet contains excerpts to help agents choose files. An agent can request whole approved files in a single call, for example `{"status":"working","action":"read","ranges":[{"file":"frontend/app.js"},{"file":"integration/navigation.test.mjs"}]}`. Use `line` and `end` for an inclusive range or `function` for a named declaration and nearby code. Requests allow up to eight selections and 65,536 new source characters. Studio omits lines already returned in this session and rejects a batch containing sensitive text.
+
+Developer edits must match a unique original span in the opening excerpts or retrieved lines. Studio records the read ranges separately from model output and checks them against the pinned sources for review, recovery, history and publication. Three occurrences of the same validation error during a role stop that turn. Follow-ups use a short JSON reminder. The provider may still account for previous context.
+
+For a failed or stopped automatic job, preview `./run-development --auto JOB --resume-failed` before adding `--run`. Only the specified interrupted job is eligible for this retry. Incomplete edits are temporary. Verified steps and cumulative usage carry forward.

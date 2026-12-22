@@ -55,7 +55,7 @@ def drafts(root, job, lookup):
         spec = specs[base]
         require(spec["packet"] == packet, "Draft input changed.", "수정안의 입력이 바뀌었습니다.")
         edits = read_output(step)["edits"]
-        cycle = roadmap.RoadmapCycle.preview_draft(root,spec,edits,source["id"],complete=False)
+        cycle = roadmap.RoadmapCycle.preview_draft(root,roadmap.with_reads(spec,step),edits,source["id"],complete=False)
         yield f"development/task-{task}-{key}", n, cycle, len(edits)
 
 

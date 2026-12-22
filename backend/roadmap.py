@@ -195,36 +195,75 @@ def materialize(spec, job, cfg):
     outputs = {s["agent"]:read_output(s) for s in job["steps"] if s["agent"] in ("reviewer","qc","developer")}
     require(all(outputs[k]["verdict"] == "pass" for k in ("reviewer","qc")),
             "Both reviews must pass.", "두 검토 모두 통과해야 합니다.")
-    return draft(spec, outputs["developer"]["edits"], job["id"])
+    developer = next(s for s in job["steps"] if s["agent"] == "developer")
+    return draft(with_reads(spec,developer), outputs["developer"]["edits"], job["id"])
+
+
+def with_reads(spec, step):
+    """Rebuild the allowed text from host-recorded ranges on the pinned sources."""
+    if not step.get("source_reads"):
+        return spec
+    excerpts = {name:list(parts) for name,parts in spec["packet"]["excerpts"].items()}
+    for name, ranges in step["source_reads"].items():
+        require(name in excerpts, "Unknown source.", "허용되지 않은 파일입니다.")
+        lines = spec["sources"][name].splitlines(True)
+        for start,end in ranges:
+            require(type(start) is int and type(end) is int and 1 <= start <= end <= len(lines),
+                    "Invalid read range.", "원문 조회 범위 오류")
+            text = "".join(lines[start-1:end])
+            require(not PRIVATE.search(text), "Private content withheld.", "민감 정보가 포함된 구간입니다.")
+            excerpts[name].append(text)
+    return dict(spec,packet=dict(spec["packet"],excerpts=excerpts))
+
+
+def edit_span(spec, edit, index):
+    label = f"edit[{index}]"
+    require(isinstance(edit,dict) and edit.get("file") in spec["packet"]["excerpts"],
+            f"{label} outside approved files.", f"{label} 허용 파일 외부입니다.")
+    name = edit["file"]
+    label += " "+name
+    before, after = edit.get("before"), edit.get("after")
+    require(isinstance(before,str) and before.strip() and isinstance(after,str)
+            and before != after and len(after)<=12000 and "\0" not in after,
+            f"{label} invalid replacement.", f"{label} 교체 내용 오류")
+    source = spec["sources"][name]
+    start = source.find(before)
+    require(start >= 0, f"{label} original text missing. Read the base file.", f"{label} 기준 파일에 원문이 없습니다.")
+    require(source.find(before,start+1)<0, f"{label} ambiguous. Include surrounding lines.", f"{label} 원문 중복. 주변 줄을 포함하세요.")
+    line = source.count("\n",0,start)+1
+    require(any(before in part for part in spec["packet"]["excerpts"][name]),
+            f"{label} read original lines starting at {line} before editing.", f"{label} {line}행부터 원문을 먼저 읽으세요.")
+    return start,start+len(before),after
+
+
+def edit_spans(spec, edits):
+    spans = defaultdict(list)
+    for i,edit in enumerate(edits):
+        start,end,after = edit_span(spec,edit,i)
+        name = edit["file"]
+        for left,right,_,j in spans[name]:
+            require(end <= left or start >= right, f"{name} edit[{i}] overlaps edit[{j}]. Combine them.",
+                    f"{name} 수정 [{i}]와 [{j}] 범위 중복. 병합하세요.")
+        spans[name].append((start,end,after,i))
+    return spans
 
 
 def draft(spec, edits, job_id, *, complete=True):
     """Validate and render candidate edits without asserting review or approval."""
     packet = spec["packet"]
     require(isinstance(edits, list) and 1 <= len(edits) <= 12, "Expected 1–12 edits.", "수정은 1~12건이어야 합니다.")
-    spans = defaultdict(list)
-    for edit in edits:
-        name, before, after = (edit[k] for k in ("file","before","after"))
-        require(name in packet["excerpts"] and isinstance(before,str) and before.strip()
-                and isinstance(after,str) and before != after and len(after) <= 12000
-                and "\0" not in after and any(before in part for part in packet["excerpts"][name])
-                and spec["sources"][name].count(before) == 1, "Invalid file or original span.", "파일 또는 교체할 원문 오류")
-        start = spec["sources"][name].index(before)
-        spans[name].append((start, start+len(before), after))
+    spans = edit_spans(spec,edits)
     require(any(map(is_test, spans)) and any(not is_test(p) for p in spans),
             "Include implementation and regression tests.", "구현과 회귀 검사를 함께 제출하세요.")
     if NAV_TEST in packet["excerpts"] and any(name in spans for name in
             ("frontend/app.js","frontend/index.html","frontend/manage.js")):
-        require(NAV_TEST in spans and any("assert." in after for _,_,after in spans[NAV_TEST]),
+        require(NAV_TEST in spans and any("assert." in after for _,_,after,_ in spans[NAV_TEST]),
                 "Include UI regression assertions.", "화면 동작에 대한 회귀 검사가 필요합니다.")
     changed = {}
     for name, changes in spans.items():
         value = spec["sources"][name]
-        boundary = len(value)
-        for start, end, after in sorted(changes, reverse=True):
-            require(end <= boundary, "Overlapping edits.", "수정 범위가 겹칩니다.")
+        for start, end, after, _ in sorted(changes, reverse=True):
             value = value[:start]+after+value[end:]
-            boundary = start
         require(value.endswith("\n") and value != spec["sources"][name], "Invalid result.", "수정 결과 오류")
         if name.endswith(".py"):
             compile(value, name, "exec", dont_inherit=True)

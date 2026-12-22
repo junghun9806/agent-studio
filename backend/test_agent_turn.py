@@ -65,6 +65,55 @@ class TurnTests(unittest.TestCase):
                          lambda usage,n:self.calls.append(n), lambda:len(self.calls)>=8, self.root)
         self.assertEqual(self.calls,list(range(1,9)))
 
+    def test_full_batch_opens_only_returned_lines_and_keeps_packet_immutable(self):
+        from . import roadmap
+        name = "frontend/graph.js"
+        self.source[name] += "const target = 403;\n"
+        edit = dict(file=name,before="403",after="404")
+        stage = dict(status="working",action="stage",index=0,edit=edit)
+        batch = dict(status="working",action="read",ranges=[dict(file=n) for n in self.source])
+        step = self.run_role([stage,batch,stage,dict(status="final",answer=dict(use_draft=True))])
+        self.assertIn("edit[0]",self.calls[1]["observation"])
+        self.assertIn("403",self.calls[2]["observation"])
+        self.assertIn("test(1)",self.calls[2]["observation"])
+        self.assertEqual(step["source_reads"][name],[[1,2]])
+        edits = json.loads(step["output"])["edits"]
+        with self.assertRaises(ValueError):
+            roadmap.draft(self.spec,edits,self.job["id"])
+        roadmap.draft(roadmap.with_reads(self.spec,step),edits,self.job["id"])
+        self.job.update(rounds=[[dict(step,agent="developer")]],feedback={"previous":{"developer":step["output"]}})
+        self.calls.clear()
+        next_step = self.run_role([dict(status="final",answer=dict(use_draft=True))])
+        self.assertEqual(next_step["source_reads"],step["source_reads"])
+
+    def test_overlap_read_private_batch_and_named_function(self):
+        from .agent_turn import read_sources
+        seen = {}
+        name = "frontend/graph.js"
+        self.source[name] = "one\ntwo\nfunction demo() {\n  return 3;\n}\nfunction other() {}\n"
+        def read(**opts):
+            return read_sources(self.spec,dict(file=name,**opts),seen,self.root)
+        read(line=1,end=2)
+        self.assertNotIn("two",read(line=2,end=3))
+        block = read(function="demo")
+        self.assertIn("return 3",block)
+        self.assertNotIn("other",block)
+        with self.assertRaisesRegex(ValueError,"Already read"):
+            read(line=1,end=5)
+        self.source["frontend/graph.test.mjs"] = "password = 'private_example'"
+        with self.assertRaisesRegex(ValueError,"Private content"):
+            read(ranges=[dict(file=n) for n in self.source])
+        self.assertEqual(seen,{name:[[1,5]]})
+
+    def test_unread_source_claim_and_repeated_error_stop(self):
+        name = "frontend/graph.js"
+        self.source[name] += "const target = 403;\n"
+        edit = dict(file=name,before="403",after="404")
+        attempt = dict(status="final",answer=dict(edits=[edit,self.edits[1]],source_reads={name:[[1,2]]}))
+        with self.assertRaisesRegex(Problem,"Repeated validation error"):
+            self.run_role([attempt]*3)
+        self.assertEqual(len(self.costs),3)
+
     def test_block(self):
         with self.assertRaisesRegex(Problem,"permission"):
             self.run_role([{"status":"blocked","reason":"permission"}])
