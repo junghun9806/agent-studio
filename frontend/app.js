@@ -2,7 +2,7 @@ import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
 import { openClaw } from './openclaw.js';
-import { agent, bounds, camera, clamp, edgePath, height, nodes, removeNode, route, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
+import { agent, bounds, camera, clamp, edgePath, height, nodes, removeNode, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
 
 const $ = s => document.querySelector(s);
 setupLanguage(discard);
@@ -122,6 +122,8 @@ function load(design,record) {
   baseline = JSON.stringify(d);
   undo = [];
   redo = [];
+  collapsedGroups.clear();
+  $('#tree-search').value = '';
   selection = Object.keys(nodes(d))[0] ?? null;
   tab = 'edit';
   render();
@@ -368,6 +370,29 @@ mobile.addEventListener?.('change',()=>showPanel(!mobile.matches));
 $('#toggle').onclick = () => showPanel(panel.hidden);
 
 const collapsedGroups = new Set();
+function renderSearch() {
+  const box = $('#tree-results');
+  const query = $('#tree-search').value;
+  box.hidden = !query.trim();
+  if (box.hidden) { box.replaceChildren(); return; }
+  const matches = searchOccurrences(d,query);
+  box.innerHTML = matches.length ? matches.map(({id, groups, key, display}) =>
+    `<button type="button" data-result="${esc(key)}">${esc(display)}</button>`).join('') :
+    `<p>${t("No matching agents.")}</p>`;
+  box.querySelectorAll('[data-result]').forEach(button => {
+    button.onclick = () => {
+      const [groups,id] = JSON.parse(button.dataset.result);
+      groups.forEach(group => collapsedGroups.delete(group));
+      $('#tree').querySelector('details').open = true;
+      $('#tree-search').value = '';
+      renderNavigation();
+      choose(id);
+      [...$('#tree-items').querySelectorAll('[data-nav-agent]')]
+        .find(entry => entry.dataset.navOccurrence === button.dataset.result)?.focus();
+    };
+  });
+}
+$('#tree-search').addEventListener('input',renderSearch);
 function syncNavigationSelection() {
   $('#tree-items [data-nav-overview]')?.setAttribute('aria-current',String(selection === null));
   document.querySelectorAll('#tree-items [data-nav-agent]').forEach(button => {
@@ -381,18 +406,20 @@ function renderNavigation() {
     : focused?.hasAttribute('data-nav-group') ? 'navGroup'
     : focused?.hasAttribute('data-nav-overview') ? 'navOverview' : null;
   const focusId = focusKind && focused.dataset[focusKind];
-  const entry = id => `<li><button type="button" data-nav-agent="${esc(id)}">${esc(label(id))}</button></li>`;
-  function group(node) {
+  const focusOccurrence = focused?.dataset.navOccurrence;
+  const entry = (id, groups) => `<li><button type="button" data-nav-agent="${esc(id)}" data-nav-occurrence="${esc(JSON.stringify([groups,id]))}">${esc(label(id))}</button></li>`;
+  function group(node, path = []) {
+    const groups = [...path,node.id];
     const expanded = !collapsedGroups.has(node.id);
     return `<li><button type="button" data-nav-group="${esc(node.id)}" aria-expanded="${expanded}">${esc(d.groups[node.id].name || node.id)}</button>
-      <ul ${expanded ? '' : 'hidden'}>${node.children.map(group).join('')}${node.members.map(entry).join('')}</ul></li>`;
+      <ul ${expanded ? '' : 'hidden'}>${node.children.map(child => group(child,groups)).join('')}${node.members.map(id => entry(id,groups)).join('')}</ul></li>`;
   }
   const tree = sidebarTree(d);
   $('#tree').setAttribute('aria-label',t("Project navigation"));
   $('#tree summary').textContent = t("Project navigation");
   container.innerHTML = `<button type="button" data-nav-overview>${t("Project overview")}</button>
-    <ul>${tree.roots.map(group).join('')}</ul>
-    <h3>${t("Ungrouped")}</h3><ul>${tree.ungrouped.map(entry).join('')}</ul>`;
+    <ul>${tree.roots.map(root => group(root)).join('')}</ul>
+    <h3>${t("Ungrouped")}</h3><ul>${tree.ungrouped.map(id => entry(id,[])).join('')}</ul>`;
   container.querySelector('[data-nav-overview]').onclick = () => choose(null);
   container.querySelectorAll('[data-nav-agent]').forEach(button => {
     button.onclick = () => choose(button.dataset.navAgent);
@@ -405,9 +432,11 @@ function renderNavigation() {
       renderNavigation();
     };
   });
+  $('#tree-search-label').textContent = t("Find agent");
   syncNavigationSelection();
+  renderSearch();
   if (focusKind) [...container.querySelectorAll('[data-nav-agent], [data-nav-group], [data-nav-overview]')]
-    .find(button => button.dataset[focusKind] === focusId)?.focus();
+    .find(button => focusOccurrence ? button.dataset.navOccurrence === focusOccurrence : button.dataset[focusKind] === focusId)?.focus();
 }
 function render() {
   bindField($('#project-name'),d,'name');
@@ -458,6 +487,7 @@ function bindField(control, object, key) {
           document.querySelectorAll('#tree-items [data-nav-agent], #tree-items [data-nav-group]').forEach(button => {
             if (button.dataset[attribute] === id) button.textContent = value || id;
           });
+          renderSearch();
         }
       }
     }

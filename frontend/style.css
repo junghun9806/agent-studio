@@ -116,6 +116,12 @@ header {
 main { display: flex; min-height: 0; flex: 1; position: relative; }
 #tree { flex: 0 0 220px; min-width: 0; overflow: auto; border-right: 1px solid var(--line); background: white; }
 #tree summary { cursor: pointer; padding: 12px; font-weight: 600; }
+#tree-search-panel { padding: 0 8px 10px; }
+#tree-search-label { display: block; font-size: 12px; margin: 3px 8px; }
+#tree-search { width: 100%; min-width: 0; }
+#tree-results { max-height: 220px; overflow: auto; }
+#tree-results button { display: block; width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; padding: 7px; cursor: pointer; }
+#tree-results p { font-size: 12px; padding: 4px 8px; }
 #tree-items { padding: 0 8px 16px; }
 #tree-items ul { list-style: none; margin: 0; padding-left: 14px; }
 #tree-items li { margin: 2px 0; }

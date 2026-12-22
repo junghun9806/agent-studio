@@ -110,4 +110,110 @@ export async function verifyNavigation({$, click, tick}) {
   expected.groups.research.name = 'Research <updated>';
   assert.deepEqual(await read(),expected);
   assert.equal(document.querySelectorAll('[data-node]').length,3);
+
+  // Run search scenarios after the original save regression: Manage rewrites group fields.
+  const search = $('#tree-search');
+  const results = () => [...$('#tree-results').querySelectorAll('[data-result]')];
+  const find = value => { search.value = value; search.dispatchEvent(new Event('input',{bubbles:true})); };
+  const occurrence = groups => results().find(button => JSON.stringify(JSON.parse(button.dataset.result)[0]) === JSON.stringify(groups));
+  const saved = await read(), status = $('#status').textContent;
+  const undoDisabled = $('#undo').disabled, redoDisabled = $('#redo').disabled;
+  group('structure').click();
+  group('icons').click();
+  find('Icon Designer');
+  assert.deepEqual(results().map(button => button.textContent),['Structure / Icons / Icon Designer']);
+  occurrence(['structure','icons']).click();
+  assert.equal(group('structure').getAttribute('aria-expanded'),'true');
+  assert.equal(group('icons').getAttribute('aria-expanded'),'true');
+  assert.equal(document.activeElement,member('icons','search-planner'));
+  assert.equal(document.querySelector('[data-node="search-planner"] .node').getAttribute('aria-pressed'),'true');
+  assert.equal(search.value,'');
+  group('research').click();
+  group('analysis').click();
+  group('structure').click();
+  find('Updated <Analyst>');
+  assert.deepEqual(results().map(button => button.textContent),
+    ['Research <updated> / Analysis <test> / Updated <Analyst>','Structure / Updated <Analyst>']);
+  assert.equal($('#tree-results').querySelector('test'),null);
+  occurrence(['research','analysis']).click();
+  assert.equal(group('research').getAttribute('aria-expanded'),'true');
+  assert.equal(group('analysis').getAttribute('aria-expanded'),'true');
+  assert.equal(group('structure').getAttribute('aria-expanded'),'false');
+  assert.equal(document.activeElement,member('analysis','evidence-reviewer'));
+  find('Updated <Analyst>');
+  occurrence(['structure']).click();
+  assert.equal(document.activeElement,member('structure','evidence-reviewer'));
+  assert.equal(tree.querySelectorAll('[data-nav-agent="evidence-reviewer"]').length,2);
+  find('no such agent');
+  assert.match($('#tree-results').textContent,/No matching agents/);
+  find('review-writer');
+  assert.match(results()[0].textContent,/Ungrouped \/ /);
+  results()[0].click();
+  find('');
+  assert.equal($('#tree-results').hidden,true);
+  overview().click();
+  assert.equal(overview().getAttribute('aria-current'),'true');
+  assert.equal($('#undo').disabled,undoDisabled);
+  assert.equal($('#redo').disabled,redoDisabled);
+  assert.equal($('#status').textContent,status);
+  assert.equal(location.hash,startingHash);
+  assert.equal(document.querySelectorAll('[data-node]').length,3);
+  assert.deepEqual(await read(),saved);
+
+  member('icons','search-planner').click();
+  $('#name').value = 'Updated <Analyst>';
+  $('#name').oninput();
+  find('Updated <Analyst>');
+  assert.equal(results().length,3);
+  occurrence(['structure','icons']).click();
+  assert.equal(document.activeElement,member('icons','search-planner'));
+  assert.equal(document.querySelector('[data-node="search-planner"] .node').getAttribute('aria-pressed'),'true');
+  find('Updated <Analyst>');
+  occurrence(['research','analysis']).click();
+  assert.equal(document.activeElement,member('analysis','evidence-reviewer'));
+
+  const renameGroup = async (id, name) => {
+    $('#manage').click();
+    document.querySelector(`#body [data-item="${id}"]`).click();
+    $('#item-name').value = name;
+    $('#apply-item').click();
+    await tick();
+    assert.equal($('#error').hidden,true,$('#error').textContent);
+  };
+  await renameGroup('structure','Research <updated>');
+  await renameGroup('icons','Analysis <test>');
+  find('Updated <Analyst>');
+  const collisions = results().filter(button => button.textContent.startsWith('Research <updated> / Analysis <test> / Updated <Analyst>'));
+  assert.equal(collisions.length,2);
+  assert.notEqual(collisions[0].textContent,collisions[1].textContent);
+  assert.equal($('#tree-results').querySelector('test'),null);
+  const collision = groups => collisions.find(button => JSON.stringify(JSON.parse(button.dataset.result)[0]) === JSON.stringify(groups));
+  collision(['structure','icons']).click();
+  assert.equal(document.activeElement,member('icons','search-planner'));
+  assert.equal(document.querySelector('[data-node="search-planner"] .node').getAttribute('aria-pressed'),'true');
+  find('Updated <Analyst>');
+  occurrence(['research','analysis']).click();
+  assert.equal(document.activeElement,member('analysis','evidence-reviewer'));
+  assert.equal(document.querySelector('[data-node="evidence-reviewer"] .node').getAttribute('aria-pressed'),'true');
+
+  member('icons','search-planner').click();
+  $('#name').value = 'Icon & "Designer" <test>';
+  $('#name').oninput();
+  find('Icon & "Designer" <test>');
+  assert.equal(results().length,1);
+  assert.equal(results()[0].textContent,'Research <updated> / Analysis <test> / Icon & "Designer" <test>');
+  assert.equal(results()[0].querySelector('test'),null);
+  results()[0].click();
+  assert.equal(document.activeElement,member('icons','search-planner'));
+  assert.equal(member('icons','search-planner').textContent,'Icon & "Designer" <test>');
+  assert.equal(document.querySelector('[data-node="search-planner"] .node').getAttribute('aria-pressed'),'true');
+  assert.deepEqual(await read(),saved);
+
+  // jsdom does not reload on language changes; browser checks cover reload and viewport.
+  const language = window.localStorage.getItem('agent-studio-language');
+  $('#language').click();
+  assert.notEqual(window.localStorage.getItem('agent-studio-language'),language);
+  const ko = (await import('../frontend/ko.js')).default;
+  assert.equal(ko['Find agent'],'에이전트 찾기');
+  assert.equal(ko['No matching agents.'],'일치하는 에이전트가 없습니다.');
 }

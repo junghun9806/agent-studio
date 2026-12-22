@@ -55,6 +55,8 @@ export default {
   "Project navigation": "프로젝트 탐색",
   "Project overview": "프로젝트 개요",
   "Ungrouped": "미분류",
+  "Find agent": "에이전트 찾기",
+  "No matching agents.": "일치하는 에이전트가 없습니다.",
   "None": "없음",
   "Resource access": "리소스 권한",
   "<p>No resources defined.</p>": "<p>등록된 리소스가 없습니다.</p>",

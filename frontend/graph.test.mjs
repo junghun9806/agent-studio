@@ -105,3 +105,31 @@ test('sidebar resolves HTML-sensitive IDs by exact identity, not labels or selec
   });
   assert.deepEqual(d,snapshot);
 });
+
+test('search occurrences distinguish shared membership and duplicate paths without edits', async () => {
+  const {searchOccurrences} = await import('./graph.js');
+  const id = 'a<&"/b', other = 'a', third = 'third';
+  const d = {agents:{[id]:{name:'Same <&"'},[other]:{name:'Same <&"'},[third]:{name:'Same <&"'},loose:{name:'Loose'}},
+    groups:{root:{name:'R / <&"',agents:[id,id,'missing']},
+      child:{name:'Twin',parent:'root',membership_only:[id,other]},
+      same:{name:'Twin',parent:'root',agents:[third]},
+      empty:{name:'Empty',agents:[]},orphan:{parent:'missing'},
+      self:{parent:'self'},cycleA:{parent:'cycleB',agents:[other]},cycleB:{parent:'cycleA'}}};
+  const snapshot = structuredClone(d);
+  const freeze = value => { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } };
+  freeze(d);
+  const found = searchOccurrences(d,' same ');
+  assert.deepEqual(found.map(x => [x.id,x.groups]),[
+    [id,['root']],[id,['root','child']],[other,['root','child']],
+    [third,['root','same']],[other,['cycleA']]]);
+  assert.equal(new Set(found.map(x => x.key)).size,found.length);
+  assert.ok(found.slice(1,4).every(x => x.path === 'R / <&" / Twin / Same <&"'));
+  assert.ok(found.slice(1,4).every(x => x.display.includes(x.key)));
+  assert.equal(found[0].display,found[0].path);
+  assert.deepEqual(searchOccurrences(d,'loose').map(x => x.groups),[[]]);
+  assert.deepEqual(searchOccurrences(d,id).map(x => x.id),[id,id]);
+  assert.deepEqual(searchOccurrences(d,'no match'),[]);
+  assert.deepEqual(searchOccurrences(d,'  '),[]);
+  assert.deepEqual(searchOccurrences({agents:{},groups:{}},'any'),[]);
+  assert.deepEqual(d,snapshot);
+});
