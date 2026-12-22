@@ -2,7 +2,7 @@ import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
 import { openClaw } from './openclaw.js';
-import { agent, bounds, camera, clamp, edgePath, height, nodes, removeNode, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
+import { agent, bounds, camera, clamp, edgePath, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
 
 const $ = s => document.querySelector(s);
 setupLanguage(discard);
@@ -283,9 +283,26 @@ function transform() {
   canvas.style.backgroundSize = size+'px '+size+'px';
   minimap();
 }
+let treeRevealId = null, canvasSize;
 function fit() {
-  view = camera(nodes(d),canvas.clientWidth,canvas.clientHeight);
+  treeRevealId = null;
+  canvasSize = {w:canvas.clientWidth,h:canvas.clientHeight};
+  view = camera(nodes(d),canvasSize.w,canvasSize.h);
   transform();
+}
+function revealAgent(id) {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  // Reserve the canvas toolbars when there is room, without changing the zoom for visible nodes.
+  const rect = {left:12, right:w-12, top:h>310 ? 80 : 8, bottom:h>310 ? h-130 : h-8};
+  view = reveal(view,d.agents[id],rect);
+  transform();
+}
+function activateTreeAgent(id) {
+  choose(id);
+  treeRevealId = id;
+  // On narrow screens the inspector overlays the canvas rather than resizing it.
+  if (mobile.matches) showPanel(false);
+  revealAgent(id);
 }
 function zoom(z,x=canvas.clientWidth/2,y=canvas.clientHeight/2) {
   view = zoomAt(view,x,y,Math.max(.001,Math.min(3,z)));
@@ -357,7 +374,17 @@ canvas.onpointerup = e => {
   }
 };
 canvas.onpointercancel = () => { drag = null; $('#ghost')?.remove(); };
-new ResizeObserver(() => { if (d) fit(); }).observe(canvas);
+new ResizeObserver(() => {
+  if (!d || !view) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvasSize?.w === w && canvasSize?.h === h) return;
+  if (canvasSize) {
+    view = {...view, x:view.x + (w-canvasSize.w)/2, y:view.y + (h-canvasSize.h)/2};
+  }
+  canvasSize = {w,h};
+  if (treeRevealId && agent(d,treeRevealId)) revealAgent(treeRevealId);
+  else transform();
+}).observe(canvas);
 
 
 const mobile = window.matchMedia?.('(max-width: 800px)') ?? {matches:false};
@@ -386,7 +413,7 @@ function renderSearch() {
       $('#tree').querySelector('details').open = true;
       $('#tree-search').value = '';
       renderNavigation();
-      choose(id);
+      activateTreeAgent(id);
       [...$('#tree-items').querySelectorAll('[data-nav-agent]')]
         .find(entry => entry.dataset.navOccurrence === button.dataset.result)?.focus();
     };
@@ -422,7 +449,7 @@ function renderNavigation() {
     <h3>${t("Ungrouped")}</h3><ul>${tree.ungrouped.map(id => entry(id,[])).join('')}</ul>`;
   container.querySelector('[data-nav-overview]').onclick = () => choose(null);
   container.querySelectorAll('[data-nav-agent]').forEach(button => {
-    button.onclick = () => choose(button.dataset.navAgent);
+    button.onclick = () => activateTreeAgent(button.dataset.navAgent);
   });
   container.querySelectorAll('[data-nav-group]').forEach(button => {
     button.onclick = () => {
@@ -447,6 +474,7 @@ function render() {
 }
 
 function choose(id, show = true) {
+  treeRevealId = null;
   selection = id;
   tab = 'edit';
   syncNavigationSelection();

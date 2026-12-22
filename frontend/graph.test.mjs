@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { bounds, camera, edgePath, nodes, removeNode, route, sidebarTree, suggestedPath, zoomAt } from './graph.js';
+import { bounds, camera, edgePath, nodes, removeNode, reveal, route, sidebarTree, suggestedPath, zoomAt } from './graph.js';
 
 const example = name => JSON.parse(readFileSync(new URL('../agent-designer/examples/'+name+'.json',import.meta.url)));
 const taskflow = example('task-review');
@@ -17,6 +17,34 @@ test('viewport uses node centers, leaves source data intact and keeps the zoom a
   assert.ok(Math.abs((200-view.x)/view.z - (200-zoom.x)/zoom.z) < 1e-8);
   assert.ok(Math.abs((115-view.y)/view.z - (115-zoom.y)/zoom.z) < 1e-8);
   assert.deepEqual(taskflow,snapshot);
+});
+
+test('reveal translates only as needed, preserves zoom and source geometry', () => {
+  const view = {x:0,y:0,z:1}, rect = {left:20,top:30,right:320,bottom:230};
+  const center = {x:160,y:120};
+  assert.equal(reveal(view,center,rect),view);
+  for (const [node,axis,delta] of [
+    [{x:0,y:120},'x',117], [{x:400,y:120},'x',-177],
+    [{x:160,y:0},'y',92], [{x:160,y:400},'y',-232]
+  ]) {
+    const result = reveal(view,node,rect);
+    assert.equal(result[axis],delta);
+    assert.equal(result.z,1);
+    assert.equal(result[axis === 'x' ? 'y' : 'x'],0);
+    assert.equal(reveal(result,node,rect),result);
+  }
+  const zoomed = {x:-100,y:-50,z:2};
+  assert.equal(reveal(zoomed,{x:150,y:110},{left:0,top:0,right:400,bottom:300}),zoomed);
+  const tight = {left:40,top:60,right:220,bottom:160};
+  const large = {x:500,y:400};
+  const shrunk = reveal(zoomed,large,tight);
+  assert.equal(shrunk.z,Math.min(2,180/194,100/124));
+  assert.equal(shrunk.x + large.x*shrunk.z,130);
+  assert.equal(shrunk.y + large.y*shrunk.z,110);
+  assert.equal(reveal(shrunk,large,tight),shrunk);
+  assert.equal(reveal(view,large,{left:0,top:0,right:0,bottom:100}),view);
+  assert.equal(reveal(view,null,rect),view);
+  assert.deepEqual(large,{x:500,y:400});
 });
 
 test('proposed path ends before a cycle, original cycle retained', () => {

@@ -99,6 +99,19 @@ export function zoomAt(view,x,y,z) {
   return {x:x-(x-view.x)*z/view.z, y:y-(y-view.y)*z/view.z, z};
 }
 
+// The rectangle is in canvas pixels; node positions and the saved design never change.
+export function reveal(view, node, rect) {
+  const w = rect.right - rect.left, h = rect.bottom - rect.top;
+  if (!node || !view || !Number.isFinite(view.z) || view.z <= 0 || w <= 0 || h <= 0) return view;
+  const z = Math.min(view.z, w / width, h / height);
+  if (z !== view.z) return {z, x:(rect.left + rect.right)/2 - node.x*z,
+    y:(rect.top + rect.bottom)/2 - node.y*z};
+  const left = view.x + (node.x - width/2)*z, top = view.y + (node.y - height/2)*z;
+  const dx = left < rect.left ? rect.left - left : left + width*z > rect.right ? rect.right - left - width*z : 0;
+  const dy = top < rect.top ? rect.top - top : top + height*z > rect.bottom ? rect.bottom - top - height*z : 0;
+  return dx || dy ? {...view, x:view.x+dx, y:view.y+dy} : view;
+}
+
 export function edgePath(a,b,items) {
   const x = a.x + width/2 + 6, u = b.x - width/2 - 6;
   const obstructed = Object.values(items).some(p => p.x > x && p.x < u &&
