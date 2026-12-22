@@ -1,5 +1,6 @@
 """Small, non-shell boundary to the operator's local OpenClaw installation."""
 from .i18n import tr, korean
+from concurrent.futures import ThreadPoolExecutor, wait
 import json
 import os
 from pathlib import Path
@@ -85,19 +86,28 @@ def execute(folder, *args, text=None, timeout=25, cancel=None):
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True) as proc:
             deadline = time.monotonic() + timeout
             payload = text.encode() if text is not None else None
-            try:
-                while True:
+            # Keep one continuous pipe writer. Retrying communicate(None) after a
+            # poll timeout can abandon a partially written input and never send EOF.
+            with ThreadPoolExecutor(max_workers=1) as io:
+                try:
                     if cancel and cancel():
                         raise RuntimeErrorResponse(tr("Stop requested.", "중지 요청을 받았습니다."), 409)
-                    if time.monotonic() > deadline:
-                        raise RuntimeErrorResponse((f"OpenClaw {label} 시간 초과" if korean() else f"OpenClaw {label} timed out"), 504)
-                    try:
-                        output, _ = proc.communicate(payload, timeout=.25 if cancel else timeout)
-                        break
-                    except subprocess.TimeoutExpired:
-                        payload = None
-            finally:
-                terminate(proc)
+                    transfer = io.submit(proc.communicate, payload, timeout=timeout)
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            raise subprocess.TimeoutExpired(label, timeout)
+                        done, _ = wait([transfer], timeout=min(.25, remaining) if cancel else remaining)
+                        if done:
+                            output, _ = transfer.result()
+                            break
+                        if cancel and cancel():
+                            raise RuntimeErrorResponse(tr("Stop requested.", "중지 요청을 받았습니다."), 409)
+                except subprocess.TimeoutExpired:
+                    raise RuntimeErrorResponse((f"OpenClaw {label} 시간 초과" if korean() else f"OpenClaw {label} timed out"), 504) from None
+                finally:
+                    # Terminate before joining the I/O thread so a blocked pipe is released.
+                    terminate(proc)
             if proc.returncode:
                 if label == "skills" and b"connect EPERM" in output:
                     raise RuntimeErrorResponse(tr("Gateway connection blocked during skill lookup.", "스킬 조회를 위한 Gateway 연결이 차단되었습니다."))
