@@ -243,7 +243,7 @@ class Runtime:
             ids = db.execute("SELECT id FROM openclaw_jobs WHERE status IN ('running','stopping')").fetchall()
         return [job for i, in ids if (job := self.job(i))["status"] in ("running", "stopping")]
 
-    def start(self, data, *, resume=False):
+    def start(self, data, *, resume=False, campaign=None):
         design = self.project(data)
         dep = read(self.active)
         if any(dep.get(k) != data[k] for k in ("project_id", "version")):
@@ -266,8 +266,10 @@ class Runtime:
         if "loop" in data:
             cfg = quality.policy(data["loop"],plan)
             extra = dict(loop=cfg,round=1,rounds=[],reviews=[],tokens_used=0,elapsed=0)
+            if campaign:
+                extra.update(campaign)
             if resume:
-                for field in ("round","rounds","reviews","feedback","tokens_used","elapsed","missing_usage","seed_job","notes","reset_after"):
+                for field in ("roadmap_budget","round","rounds","reviews","feedback","tokens_used","elapsed","missing_usage","seed_job","notes","reset_after"):
                     if field in data:
                         extra[field] = data[field]
             elif data.get("seed_job") and "id" not in data:

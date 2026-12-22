@@ -178,6 +178,81 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(packet["base"],self.git("rev-parse","HEAD"))
         self.assertTrue(any("Git "+branch in line for line in result["logs"]))
 
+    def test_campaign_budget_stops_at_five_and_preserves_original_job(self):
+        from .runtime import Runtime
+        rt = Runtime(self.database)
+        job = self.reviewed()
+        job.update(round=4, stop_reason="round_limit", elapsed=1703, tokens_used=653458,
+                   resumed_from="previous", reviews=[dict(round=4,reason="round_limit",targets=["developer"],
+                   feedback="Refresh labels",issues=["nav-live"])])
+        job["loop"] = dict(roadmap.task_config(self.cfg,self.spec["packet"])["loop"],max_seconds=3600)
+        next(s for s in job["steps"] if s["agent"]=="reviewer")["output"] = '{"verdict":"revise"}'
+        rt.store(job)
+        with patch.object(develop,"ROOT",self.root):
+            result = develop.set_budget(self.db,self.cfg,job["id"],180,5000000,30)
+        self.assertEqual((result["checkpoint"],result["remaining_tokens"]),(5,4346542))
+        saved = rt.job(job["id"])
+        self.assertEqual(saved["loop"],job["loop"])
+        _, child = develop.repair_checkpoint(self.root,self.cfg,saved)
+        self.assertEqual((child["loop"]["max_seconds"],child["loop"]["max_tokens"]),(10800,5000000))
+        self.assertEqual(child["loop"]["max_rounds"],5)
+        with self.assertRaises(ValueError):
+            develop.repair_checkpoint(self.root,self.cfg,saved,rounds=30)
+        child.update(status="succeeded",steps=job["steps"],reviews=[dict(job["reviews"][0],round=5)])
+        _, second = develop.repair_checkpoint(self.root,self.cfg,child)
+        self.assertEqual((second["round"],second["loop"]["max_rounds"]),(6,10))
+
+    def test_automatic_publish_gates_and_follow_up(self):
+        from scripts import automatic
+        from .runtime import Runtime, write
+        job = self.reviewed()
+        job.update(logs=[],tokens_used=100,elapsed=10,roadmap_budget=dict(max_seconds=1200,max_tokens=1000000,
+                   max_rounds=30,offset=27))
+        for step in job["steps"]:
+            step["status"]="final"
+        rt = Runtime(self.database)
+        rt.store(job)
+        write(rt.active,dict(project_id=job["project_id"],version=job["version"],generation="mock"))
+        self.git("init","-q","--bare","-b","main",str(self.data/"remote-auto"))
+        self.git("remote","add","origin",str(self.data/"remote-auto"))
+        self.git("push","-q","origin","main")
+        job = rt.job(job["id"])
+        cycle = roadmap.RoadmapCycle(self.root,self.spec,job,self.cfg)
+        repo = "example/studio"
+        def api(path,method="GET",**body):
+            if path=="/git/ref/heads/main":
+                return {"object":{"sha":cycle.base}}
+            if path.startswith("/pulls?"):
+                return []
+            if path=="/pulls/2/merge":
+                self.assertEqual(body["sha"],cycle.state["commit"])
+                merged = self.git("commit-tree",cycle.state["tree"],"-p",cycle.base,"-p",body["sha"],"-m","merge")
+                self.git("push","-q","origin",merged+":refs/heads/main")
+                return dict(merged=True,sha=merged)
+            return dict(number=2,state="open",draft=False,html_url="example",base=dict(ref="main",sha=cycle.base),
+                        head=dict(ref=cycle.branch,repo=dict(full_name=repo),sha=cycle.state["commit"]))
+        def suite(work,log):
+            log.write_text("Ran 3 tests")
+            return False
+        with patch.object(cycle,"remote",return_value=repo),patch.object(cycle,"api",side_effect=api), \
+                patch.object(cycle,"test",side_effect=suite),redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):
+                automatic.promote(rt,dict(job,missing_usage=True),cycle,repo)
+            state = automatic.promote(rt,job,cycle,repo)
+            self.assertEqual(state["stage"],"synced")
+            self.assertEqual(rt.job(job["id"])["automatic_commit"],state["commit"])
+        with patch.object(automatic,"ROOT",self.root), patch.object(automatic,"DATA",self.data), \
+                patch.object(automatic,"check_remote"), patch.object(automatic,"preflight"), \
+                patch.object(automatic,"provision"),patch.object(Runtime,"healthy",return_value=True), \
+                patch.object(Runtime,"launch") as launch,patch("backend.runtime.alive",return_value=True):
+            child=automatic.next_task(self.db,self.cfg,job,repo)
+            self.assertEqual((child["tokens_used"],child["elapsed"],child["loop"]["max_rounds"]),(100,10,2))
+            self.assertEqual(json.loads(child["input"])["base"],state["merged"])
+            self.assertEqual(json.loads(child["input"])["task"],"1.2")
+            self.assertEqual(child["steps"],[])
+            self.assertEqual(automatic.next_task(self.db,self.cfg,job,repo)["id"],child["id"])
+            launch.assert_called_once()
+
     def test_invalid_edits_and_vote(self):
         job = self.reviewed()
         next(s for s in job["steps"] if s["agent"]=="qc")["output"] = '{"verdict":"revise"}'

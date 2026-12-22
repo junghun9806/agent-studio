@@ -120,3 +120,22 @@ Replace `JOB` with the latest job ID in the series. The first command also impor
 - Restore creates a detached worktree under `data/git-cycles/` and prints its path. The active checkout stays intact. The command refuses to overwrite a previous restoration. Use `git worktree remove PATH` after saving any local edits.
 - The test command reconstructs the archived tree in a temporary directory and runs the isolated suite. It ignores changes in restored worktrees. Check the log and skipped checks before choosing a draft.
 - Draft branches stay local. Push `main` explicitly to keep drafts private. Avoid `git push --all`. If verification fails, inspect the branch and job chain before resuming.
+
+## Automatic review and GitHub delivery
+
+An operator can opt into automatic delivery for a job stopped at its round limit with actionable review feedback. The ordinary commands retain manual approval. The following example reserves 30 total rounds, 180 minutes of cumulative worker time and five million reported tokens. Prior usage counts. Saving and previewing do not start a worker.
+
+```sh
+./run-development --set-budget JOB --rounds 30 --minutes 180 --tokens 5000000
+./run-development --auto JOB
+```
+
+**Running the following command authorizes model calls, publication of tested candidates to origin, PR creation, policy approval, GitHub merges and local synchronization.** Use a clean main matching GitHub, working Git credentials and an authenticated GitHub CLI with repository write access. Keep the controller running. Repeat the command to rejoin a detached run.
+
+```sh
+./run-development --auto JOB --run
+```
+
+A job at round four gets one round before the first checkpoint. A remaining actionable objection can carry the proposal into rounds 6–10. Repeated objections, stagnation, a request for human input and budget exhaustion can stop the run sooner. A passing review can proceed immediately. Each new task starts fresh on synced main with at most five rounds in its first batch and the remaining overall budget.
+
+Publication requires final developer, reviewer, QC and maintainer outputs, both reviewers passing, correctness at least 95, coverage score at least 90, zero critical errors and a successful isolated suite without skipped checks. Scores are model assessments. The tested commit is bound to the PR and automatic approval. An integration failure can leave a published branch or open PR. Branch protection still applies. The next task waits for verified sync. Draft history stays local.

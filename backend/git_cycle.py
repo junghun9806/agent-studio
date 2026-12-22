@@ -76,6 +76,7 @@ def run_tests(folder, log):
     require(test.returncode == 0, f"Sandbox or tests failed. See {log}", f"격리 실행 또는 검사 실패. {log} 확인")
     text = log.read_text(errors="replace")
     require("Ran " in text, "Missing test results.", "검사 결과가 없습니다.")
+    text = re.sub(r"(?m)^# skipped 0\s*$", "", text)
     return bool(re.search(r"(?i)\bskip(?:ped)?\b", text))
 
 
@@ -216,6 +217,13 @@ class GitCycle:
             self.git("update-ref", self.ref, self.state["commit"], "0"*40)
         self.verify()
         self.save(stage="tested")
+
+    @classmethod
+    def remote_probe(cls, root, base, expected=None):
+        probe = cls.__new__(cls)
+        probe.root, probe.base = root, base
+        probe.state = {"repo":expected} if expected else {}
+        return probe
 
     def remote(self):
         urls = [self.git("remote","get-url",*flags,"--all","origin") for flags in ([],["--push"])]

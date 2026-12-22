@@ -159,11 +159,12 @@ def legacy_steps(db, job):
 
 
 def carry_limits(loop, job):
-    """Keep previously granted time and rounds while validating all other policy fields."""
-    if job.get("resumed_from"):
-        for key, cap in (("max_seconds",86400),("max_rounds",50)):
+    """Keep previously granted limits while validating all other policy fields."""
+    if job.get("resumed_from") or job.get("roadmap_budget"):
+        for key, cap in (("max_seconds",86400),("max_rounds",50),("max_tokens",10_000_000)):
             value = job["loop"][key]
-            if type(value) is int and loop[key] <= value <= cap:
+            minimum = 1 if key == "max_rounds" and job.get("roadmap_budget") else loop[key]
+            if type(value) is int and minimum <= value <= cap:
                 loop[key] = value
     return loop
 
@@ -174,10 +175,14 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
     old = roadmap.plan(root, previous["task"], previous["base"])
     spec = roadmap.plan(root, previous["task"])
     packet = spec["packet"]
-    limit = cfg["loop"]["max_tokens"]
+    prior_cfg = carry_limits(roadmap.task_config(cfg,previous)["loop"], job)
+    limit = prior_cfg["max_tokens"]
     expected = dict(job["loop"], max_tokens=limit)
-    prior_cfg = roadmap.task_config(cfg,previous)["loop"]
-    carry_limits(prior_cfg, job)
+    saved = job.get("roadmap_budget", {})
+    if saved and not resume and job.get("stop_reason") == "round_limit":
+        ceiling = min(saved["max_rounds"]-saved["offset"], (job["round"]//5+1)*5)
+        rounds = ceiling if rounds is None else rounds
+        require(rounds <= ceiling, "Stop at the next five-round checkpoint.", "다음 5차 간격 점검 한도를 확인하세요.")
     extra_round = rounds is not None
     if extra_round:
         require(not resume and job["status"] == "succeeded" and job.get("stop_reason") == "round_limit"
@@ -211,6 +216,8 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
                 and limit > job["tokens_used"] and not job.get("missing_usage"),
                 "Check remaining time and tokens.", "남은 시간과 토큰을 확인하세요.")
         checkpoint["loop"]["max_seconds"] = seconds
+        if saved:
+            checkpoint["roadmap_budget"]["max_seconds"] = seconds
         inherited = legacy_steps(db,job)
         for step in job["steps"]:
             require(step.get("status") == "final" or step in inherited,
@@ -227,6 +234,10 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
                 "Report unresolved human decisions. Prior review data: " +
                 json.dumps(reports,ensure_ascii=False)[:2400])
     data = dict(limits={"max_tokens":limit})
+    if saved:
+        require(saved["max_tokens"] >= limit and saved["max_seconds"] >= job["loop"]["max_seconds"],
+                "Check saved review limits.", "저장된 검토 한도를 확인하세요.")
+        data["limits"].update(max_tokens=saved["max_tokens"],max_seconds=saved["max_seconds"])
     budget_stop = job["stop_reason"] == "token_limit"
     targets = ["developer"]
     if extra_round:
@@ -256,9 +267,23 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
                                               feedback=feedback))
     checkpoint["feedback"]["issues"] = quality.issue_ids(checkpoint["feedback"]["issues"], reports)
     checkpoint.update(input=json.dumps(packet,ensure_ascii=False),loop=carry_limits(roadmap.task_config(cfg,packet)["loop"], job))
-    if extra_round:
-        checkpoint["loop"]["max_rounds"] = rounds
+    checkpoint["loop"].update(data["limits"])
     return spec, checkpoint
+
+
+def set_budget(db, cfg, key, minutes, tokens, rounds):
+    """Reserve limits for a round-limited job without launching a worker."""
+    rt = Runtime(db.db_path)
+    job = rt.job(key)
+    require(type(rounds) is int and 1 <= rounds <= 50, "Set 1–50 rounds.", "1~50차까지 설정할 수 있습니다.")
+    budget = dict(max_seconds=minutes*60,max_tokens=tokens,max_rounds=rounds,
+                  offset=job.get("roadmap_budget",{}).get("offset",0))
+    _, child = repair_checkpoint(ROOT,cfg,dict(job,roadmap_budget=budget),db=db)
+    with rt.lock():
+        require(rt.job(key) == job, "Job changed. Check current work.", "작업 상태가 바뀌었습니다.")
+        rt.store(dict(job,roadmap_budget=budget))
+    return dict(next_round=child["round"], checkpoint=child["loop"]["max_rounds"], **budget, remaining_tokens=tokens-job["tokens_used"],
+                remaining_seconds=round(minutes*60-job["elapsed"],2), paid=False)
 
 
 def repair(db, cfg, job_id, run, *, resume=False, minutes=None, rounds=None):
@@ -300,6 +325,7 @@ def main():
     parser = argparse.ArgumentParser(description=tr("Preview one roadmap item. Only --run starts paid work.",
                                                    "로드맵 한 항목을 미리 봅니다. --run만 유료 작업을 시작합니다."))
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--auto", metavar="JOB", help=tr("Run bounded roadmap reviews and GitHub merges with --run", "--run으로 한도 내 로드맵 검토와 GitHub 병합 자동 진행"))
     mode.add_argument("--history", metavar="JOB", help=tr("Save and list local draft commits", "로컬 회차별 커밋 저장 및 조회"))
     view = parser.add_mutually_exclusive_group()
     view.add_argument("--compare", nargs=2, type=int, metavar=("FROM","TO"), help=tr("Compare draft files", "회차별 파일 비교"))
@@ -308,7 +334,9 @@ def main():
     mode.add_argument("--roadmap", action="store_true", help=tr("Select the next item", "다음 항목 선택"))
     mode.add_argument("--resume", metavar="JOB", help=tr("Resume a failed or stopped round with --run",
                                                         "실패하거나 멈춘 회차를 --run으로 재개"))
-    parser.add_argument("--minutes", type=int, help=tr("Total minutes for --resume", "재개 시 누적 제한 시간(분)"))
+    mode.add_argument("--set-budget", metavar="JOB", help=tr("Save limits for the next repair without running", "실행 없이 다음 수정 검토 한도 저장"))
+    parser.add_argument("--tokens", type=int, help=tr("Cumulative token limit", "누적 토큰 한도"))
+    parser.add_argument("--minutes", type=int, help=tr("Cumulative time limit in minutes", "누적 시간 한도(분)"))
     parser.add_argument("--rounds", type=int, help=tr("New total rounds for --repair", "수정 검토의 새 총회차 한도"))
     mode.add_argument("--repair", metavar="JOB", help=tr("Recheck inputs and request a revised proposal with --run",
                                                           "기존 입력 재검증 후 --run으로 수정 요청"))
@@ -325,10 +353,12 @@ def main():
     parser.add_argument("--confirm", metavar="SHA")
     args = parser.parse_args()
     if ((args.task or args.input or args.retry or args.check) and not args.roadmap
-            or args.run and not (args.extend or args.roadmap or args.repair or args.resume)
+            or args.run and not (args.auto or args.extend or args.roadmap or args.repair or args.resume)
             or (args.compare or args.restore is not None or args.test_round is not None) and not args.history
-            or args.rounds is not None and not args.repair
-            or args.minutes is not None and not args.resume
+            or args.set_budget and None in (args.minutes,args.tokens,args.rounds)
+            or args.tokens is not None and not args.set_budget
+            or args.rounds is not None and not (args.repair or args.set_budget)
+            or args.minutes is not None and not (args.resume or args.set_budget)
             or args.retry and not args.run or sum((args.input, args.run, args.check)) > 1
             or args.confirm and (not args.git or args.git[0] != "merge")
             or args.git and args.git[0] not in ("status","prepare","pr","merge","sync")):
@@ -358,6 +388,11 @@ def main():
         result = inspect(ROOT,job,lookup,compare=args.compare,restore=args.restore,test_round=args.test_round)
         return print(result,end="") if args.compare else display(result)
     cfg = configure(db)
+    if args.auto:
+        from scripts.automatic import run
+        return run(db,cfg,args.auto,args.run)
+    if args.set_budget:
+        return display(set_budget(db,cfg,args.set_budget,args.minutes,args.tokens,args.rounds))
     if args.deploy:
         provision(db, cfg, replace=True)
         print(tr("Roadmap team ready.", "로드맵 팀 준비 완료"))

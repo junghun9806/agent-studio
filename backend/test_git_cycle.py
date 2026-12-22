@@ -117,6 +117,13 @@ class GitTests(unittest.TestCase):
         with patch("shutil.which", return_value="/bin/true"), patch("subprocess.run", side_effect=run):
             self.assertTrue(run_tests(self.root, log))
 
+    def test_zero_skipped_does_not_block_automation(self):
+        def run(cmd,**kwargs):
+            kwargs["stdout"].write(b"Ran 3 tests\n# skipped 0\n")
+            return subprocess.CompletedProcess(cmd,0)
+        with patch("shutil.which",return_value="/bin/true"),patch("subprocess.run",side_effect=run):
+            self.assertFalse(run_tests(self.root,self.root/"test.log"))
+
     def test_publish_merge_and_sync(self):
         c = self.cycle
         commit = self.prepare()
