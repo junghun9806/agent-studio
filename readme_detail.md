@@ -7,9 +7,12 @@
 | [One analyst](#1-one-analyst-with-a-chart-skill) | Add instructions and a custom skill | One agent owns the work |
 | [Independent review](#2-add-an-independent-reviewer) | Connect two agents and inspect access | A handoff with enough evidence to check the result |
 | [Two parallel checks](#3-test-two-independent-checks) | Run three paths in a bundled example | Two successful paths and a blocked shortcut |
-| [A larger organization](#4-how-a-larger-organization-could-look) | Explore proposed screens | The same report at project, team and task level |
+| [Nested teams](#4-find-one-agent-in-two-teams) | Search for a shared analyst and run a route | Two memberships, one canvas node |
+| [Development team](#5-follow-a-roadmap-change-through-review) | Preview a change and inspect review history on Linux | A scoped task, review evidence and a publication decision |
+| [Future canvas](#6-how-a-larger-organization-could-look) | Explore proposed screens | The same report at project, team and task level |
+| [Compare designs](#7-decide-whether-to-split-the-work) | Assess a skill against a handoff | A quality and cost checklist |
 
-**What is real?** Sections 1–3 use the editor at [8bf5b44](https://github.com/junghun9806/agent-studio/tree/8bf5b44). Screenshots come from the repository. Sample reports are handwritten examples of acceptable output. Section 4 contains design sketches for the [roadmap](docs/ROADMAP.md).
+**What is real?** This guide follows [05e0a2e](https://github.com/junghun9806/agent-studio/tree/05e0a2e). Sections 1–4 use the web editor. Section 5 covers the separate Linux development workflow. Section 6 sketches proposed features. Sample reports are handwritten examples. For a quick look, [watch the 21-second route demo](https://junghun9806.github.io/agent-studio/).
 
 From the repository root on Linux, run `python3 studio.py serve` with Python 3.10 or newer. Open the [English editor](http://127.0.0.1:8765/?lang=en). The editing and route checks below need no provider account. Simulation generates placeholders and checks one ordered path at a time. It cannot prove that a model used a skill or reached the right conclusion.
 
@@ -138,9 +141,97 @@ For an actual parallel run with both branches active, the editor receives a JSON
 
 The editor can now distinguish **complete evidence** from **a passing result**. A suitable decision is “Hold the release. Both rows are present, and S04 fails.” If the editor also needs the original draft, have a reviewer quote it or explicitly add a direct link from the manager. Adding that link changes the shortcut test.
 
-## 4. How a larger organization could look
+## 4. Find one agent in two teams
 
-**Proposed interface.** These sketches extend the example with a reporting team. The tree, skill badges, folding and task decision panel are design proposals. The current editor shows individual agents and channels.
+**Question:** Research and Structure both use the same analyst. Does the analyst run twice? Open **Projects → Nested teams**. This example has three agents, six groups and two connections. The sidebar shows membership. The canvas shows the route.
+
+![The sidebar highlights Result Analyst under Analysis and Structure. Both entries select the same middle card.](docs/images/en/nested-teams.png)
+
+### Try the navigation
+
+1. In **Project navigation**, collapse **Structure**. Type `Icon Designer` into **Find agent** and select the result. Studio expands **Structure → Icons → Glyphs** and reveals the designer on the canvas.
+2. Search for `Result Analyst`. Choose either **Research / Analysis / Result Analyst** or **Structure / Result Analyst**. Both entries highlight when their branches are open. The properties panel shows the same ID, `evidence-reviewer`.
+3. Select **Review Writer** under **Ungrouped**. It can receive work without belonging to a team. **Future team** is an empty group that you can still browse.
+4. Choose **Project overview** to clear the selection. Press **F** to fit the full graph in the canvas.
+
+If **Group issues** appears, check the group IDs it lists. A missing parent means a group points to an unknown ID. A cycle means following the parent links eventually leads back to the same group. The sidebar keeps affected groups visible so you can locate the problem.
+
+### Check the handoff
+
+Save the example. Click **Simulate**, enter “Review the search icon and suggest one change,” and run the suggested path. In **History**, look for three steps in this order.
+
+| Canvas label | Stored ID | What the role should contribute in a live run |
+| --- | --- | --- |
+| Icon Designer | `search-planner` | A proposed icon set |
+| Result Analyst | `evidence-reviewer` | Findings and gaps |
+| Review Writer | `review-writer` | An action plan |
+
+The analyst occurs once in this path. A second sidebar entry adds no execution step. In the [example JSON](agent-designer/examples/nested-teams.json), Structure lists the analyst in both `agents` and `membership_only`. That membership grants no Structure permissions. This example has no resources. Use [section 2](#2-add-an-independent-reviewer) to test actual access differences.
+
+To inspect the same design without saving a project, run these commands from the repository root in a Linux shell.
+
+```sh
+python3 studio.py tool get_example '{"name":"nested-teams"}'
+STUDIO_LANG=ko python3 studio.py tool get_example '{"name":"nested-teams"}'
+```
+
+The CLI and MCP tool both use `get_example` with the key `nested-teams`. Compare the [English](agent-designer/examples/nested-teams.json) and [Korean](agent-designer/examples/ko/nested-teams.json) files by ID when display names differ.
+
+## 5. Follow a roadmap change through review
+
+**Example goal:** Collapse a department into a single canvas card while preserving its original connections. The sidebar in section 4 already folds. Folding canvas cards is the next proposed change at this revision.
+
+### Preview the scope on Linux
+
+Start on a clean `main` checkout. The [development launcher](run-development) uses Linux tooling. These previews do not submit a model job.
+
+```sh
+./run-development --roadmap
+./run-development --roadmap --check
+```
+
+Read the selected task, base commit, allowed files and limits. At this revision, milestone 1 is complete and the first open numbered item is `2.1`. Later revisions may select a different item. For the skill decision panel instead, preview `./run-development --roadmap --task routing.1`. Keep the [English](docs/ROADMAP.md) and [Korean](docs/ROADMAP_Ko.md) checklist order aligned because task IDs depend on position.
+
+For the folding task, use the shared analyst as a regression case. Collapse Structure, expand it again and check that the original three IDs and two directed connections survive. Capture what happens when one membership is hidden. If the team cannot agree on where the shared card belongs, record that design question before approving the change.
+
+### Who checks what?
+
+The [seven-agent development project](docs/improvement.md) separates the test design from the assessment of observed results.
+
+| Stage | Roles | Example evidence |
+| --- | --- | --- |
+| Define the change | Planner and Architect (Astra) | Selected checkbox, scope and a rule for shared agents |
+| Specify the failure | QA test designer (Sol) | A repeatable case where folding duplicates an edge |
+| Implement | Developer (Sol) | A batch of edits against the retrieved source and a regression test |
+| Review independently | Code reviewer and QC inspector (Sol) | A source review and a separate check of test evidence |
+| Decide | Maintainer (Astra) | A recommendation, unresolved objections and the next action |
+
+The Planner can reuse its project session. The brief pins the source revision and task criteria so a resumed discussion has a concrete reference. Other roles can request scoped source lines as needed.
+
+### Inspect an interrupted job
+
+For an existing job with at least three archived rounds, substitute its latest ID below. These commands use local drafts and make no model calls. The first may import earlier rounds into local Git history.
+
+```sh
+JOB=replace_with_job_id
+./run-development --history "$JOB"
+./run-development --history "$JOB" --compare 2 3
+./run-development --history "$JOB" --test-round 3
+```
+
+If round 3 has a better score but lost the shared-agent test, inspect the diff and test log before accepting it. Use `--history "$JOB" --restore 2` to inspect round 2 in a separate detached worktree. Retesting uses the archived snapshot. Edits in a restored worktree do not affect that test.
+
+| Situation | Next step |
+| --- | --- |
+| A reviewer repeats an objection in a stopped automatic campaign | Run `./run-development --auto "$JOB" --recheck` for isolated test evidence without a model call. |
+| An automatic campaign stopped at its token limit | Preview `./run-development --auto "$JOB" --tokens 8000000` only if that raises the authorized limit. With 5 million already used, this leaves 3 million. The maximum cumulative setting is 15 million. In-flight calls can exceed it. |
+| A manual candidate is ready | Inspect `./run-development --git status "$JOB"`, review the tested commit and follow the [PR and approval steps](docs/git-workflow.md). |
+
+**Before starting work:** Adding `--run` to the roadmap preview starts or rejoins a live model job and may incur charges. Manual delivery requires separate publication and approval. **Adding `--run` to an eligible automatic campaign can also push branches, open PRs, approve and merge changes, sync main and continue to the next task.** Read the [operator guide](docs/roadmap-development.md) before opting in. Keep draft branches and private model inputs local.
+
+## 6. How a larger organization could look
+
+**Proposed interface.** These sketches extend the latency report from sections 1–2 with a reporting team. The navigation tree is available today. Collapsed departments on the canvas, team focus, skill badges and the task decision panel remain [roadmap proposals](docs/ROADMAP.md).
 
 ### Project overview
 
@@ -189,7 +280,7 @@ Skill use observed   Unknown · no runtime evidence
 
 The chart and the release decision are separate responsibilities. A team preparing an internal chart can stop after the analyst. A release workflow can keep the independent check mandatory.
 
-## 5. Decide whether to split the work
+## 7. Decide whether to split the work
 
 Compare the same approved rows with two designs. Keep the model, input and required review policy fixed. Change only who draws the chart.
 
