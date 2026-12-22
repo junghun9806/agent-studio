@@ -166,6 +166,9 @@ class JobAdmissionTests(unittest.TestCase):
             mock.start()
             self.addCleanup(mock.stop)
         alive = patch("backend.runtime.alive", return_value=True)
+        lease = patch("backend.runtime.Runtime.worker_exited",return_value=False)
+        lease.start()
+        self.addCleanup(lease.stop)
         alive.start()
         self.addCleanup(alive.stop)
 

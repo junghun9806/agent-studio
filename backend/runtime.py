@@ -206,10 +206,37 @@ class Runtime:
 
     def launch(self, target):
         marker = uuid4().hex
-        proc = spawn(sys.executable, "-m", "backend.runtime", str(self.db), target, marker,
-                     cwd=ROOT, env={**os.environ, "STUDIO_WORKER": marker, "STUDIO_LANG": "ko" if korean() else "en"})
-        write(self.gateway if target == "gateway" else self.root / (target + ".worker"),
-              {"marker": marker, "pid": proc.pid})
+        args = (sys.executable, "-m", "backend.runtime", str(self.db), target, marker)
+        env = {**os.environ, "STUDIO_WORKER": marker, "STUDIO_LANG": "ko" if korean() else "en"}
+        if target == "gateway":
+            proc = spawn(*args, cwd=ROOT, env=env)
+            write(self.gateway, {"marker": marker, "pid": proc.pid})
+            return
+        # The worker inherits this lock across exec. The kernel releases it
+        # even on SIGKILL, and observers need no access to the worker PID.
+        tmp = self.root / (marker + ".tmp")
+        try:
+            with tmp.open("x") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                proc = spawn(*args, cwd=ROOT, env=env, pass_fds=(handle.fileno(),))
+                json.dump(dict(marker=marker, pid=proc.pid, lease=True),handle)
+                handle.flush()
+                tmp.replace(self.root / (target + ".worker"))
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def worker_exited(self, job_id):
+        try:
+            with (self.root / (job_id + ".worker")).open() as handle:
+                if not json.load(handle).get("lease"):
+                    # A legacy PID can be invisible to the observer.
+                    return False
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return True
+        except FileNotFoundError:
+            return True
+        except (OSError, ValueError):
+            return False
 
     def job(self, job_id):
         with closing(sqlite3.connect(self.db)) as db:
@@ -221,11 +248,16 @@ class Runtime:
                                ("partial", {}), ("skipped", [])):
             job.setdefault(field, default)
         if job["status"] in ("running", "stopping"):
-            worker = read(self.root / (job_id + ".worker"))
-            if not alive(worker.get("pid"), worker.get("marker")):
+            if self.worker_exited(job_id):
                 job["status"], job["error"] = "failed", tr("The worker process exited.", "작업 프로세스가 종료되었습니다.")
                 job.update(running_agents=[], partial={})
-                self.store(job)
+                # A final save may have raced the read above.
+                job["updated_at"] = now()
+                with closing(sqlite3.connect(self.db)) as db, db:
+                    updated = db.execute("UPDATE openclaw_jobs SET status=?,record=? WHERE id=? AND record=?",
+                        (job["status"],json.dumps(job,ensure_ascii=False),job_id,row[0])).rowcount
+                if not updated:
+                    return self.job(job_id)
         return job
 
     def store(self, job):

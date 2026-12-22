@@ -167,7 +167,7 @@ class RoadmapTests(unittest.TestCase):
             answer = body.get(agent,{"verdict":"pass"})
             return dict(agent=agent,output=json.dumps(dict(status="final",answer=answer)),usage={"total":5})
         with patch("backend.runtime.ROOT",self.root), patch.object(rt,"healthy",return_value=True), \
-                patch.object(rt,"launch"), patch("backend.runtime.alive",return_value=True), \
+                patch.object(rt,"launch"), patch("backend.runtime.alive",return_value=True), patch("backend.runtime.Runtime.worker_exited",return_value=False), \
                 patch("backend.runtime.turn",side_effect=turn):
             job = rt.start(dict(cfg,mode="parallel",input=json.dumps(packet,ensure_ascii=False)))
             rt.work(job["id"])
@@ -265,7 +265,7 @@ class RoadmapTests(unittest.TestCase):
         with patch.object(automatic,"ROOT",self.root), patch.object(automatic,"DATA",self.data), \
                 patch.object(automatic,"check_remote"), patch.object(automatic,"preflight"), \
                 patch.object(automatic,"provision"),patch.object(Runtime,"healthy",return_value=True), \
-                patch.object(Runtime,"launch") as launch,patch("backend.runtime.alive",return_value=True):
+                patch.object(Runtime,"launch") as launch,patch("backend.runtime.alive",return_value=True), patch("backend.runtime.Runtime.worker_exited",return_value=False):
             child=automatic.next_task(self.db,self.cfg,job,repo)
             self.assertEqual((child["tokens_used"],child["elapsed"],child["loop"]["max_rounds"]),(100,10,2))
             self.assertEqual(json.loads(child["input"])["base"],state["merged"])
@@ -487,7 +487,7 @@ class RoadmapTests(unittest.TestCase):
                 patch.dict("os.environ",{"STUDIO_OPENCLAW_ENABLED":"1"}), \
                 patch.object(develop,"preflight"), patch.object(develop,"provision"), \
                 patch.object(Runtime,"healthy",return_value=True), patch.object(Runtime,"launch") as start, \
-                patch("backend.runtime.alive",return_value=True), patch("backend.runtime.turn",side_effect=turn), \
+                patch("backend.runtime.alive",return_value=True), patch("backend.runtime.Runtime.worker_exited",return_value=False), patch("backend.runtime.turn",side_effect=turn), \
                 redirect_stdout(io.StringIO()):
             spec, child = develop.repair(self.db,self.cfg,job["id"],True)
             self.assertEqual(spec["packet"]["base"], self.git("rev-parse","HEAD"))

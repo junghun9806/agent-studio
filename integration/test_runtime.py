@@ -405,7 +405,7 @@ class OpenClawRuntimeTests(unittest.TestCase):
             def close(inner):
                 pass
 
-        with patch("backend.runtime.alive", return_value=True), patch.object(rt, "launch"), \
+        with patch("backend.runtime.alive", return_value=True), patch.object(rt, "launch"), patch.object(Runtime, "worker_exited", return_value=False), \
                 patch("backend.streaming.HTTPConnection", Gateway):
             job = rt.start(dict(args, stream=True, mode="delegate"))
             worker = Thread(target=rt.work, args=(job["id"],))

@@ -36,6 +36,7 @@ class LoopTest(unittest.TestCase):
         for name,value in (("launch",None),("healthy",True),("project",self.design)):
             self.enter_patch(patch.object(self.rt,name,return_value=value))
         self.enter_patch(patch("backend.runtime.alive",return_value=True))
+        self.enter_patch(patch.object(self.rt,"worker_exited",return_value=False))
         self.enter_patch(patch("backend.runtime.turn",side_effect=self.turn))
 
     def enter_patch(self,mock):
@@ -281,7 +282,7 @@ class LoopTest(unittest.TestCase):
 
     def test_dead_worker(self):
         _,j=self.rt.request("POST","/run",json.dumps(self.data).encode())
-        with patch("backend.runtime.alive",return_value=False):
+        with patch.object(self.rt,"worker_exited",return_value=True):
             self.assertEqual(self.rt.job(j["id"])["status"],"failed")
 
     def test_seed_and_validation(self):
@@ -296,3 +297,44 @@ class LoopTest(unittest.TestCase):
                           dict(loop={},seed_job=seed["id"],input="different")):
             code,_=self.rt.request("POST","/run",json.dumps({**self.data,**overrides}).encode())
             self.assertEqual(code,422)
+
+
+class WorkerLeaseTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db = Path(tmp.name)/"db"
+        Service(db)
+        self.rt = Runtime(db)
+        self.key = "a"*32
+        self.rt.store(dict(id=self.key,status="running"))
+
+    def test_inherited_lock_survives_hidden_pid_and_releases_on_kill(self):
+        import subprocess
+        import sys
+        children = []
+
+        def launch(*args, **kwargs):
+            child = subprocess.Popen([sys.executable,"-c","import time; time.sleep(60)"],**kwargs)
+            children.append(child)
+            self.addCleanup(child.wait)
+            self.addCleanup(child.kill)
+            return child
+
+        with patch("backend.runtime.spawn",side_effect=launch), patch("backend.runtime.alive",return_value=False):
+            self.rt.launch(self.key)
+            self.assertEqual(self.rt.job(self.key)["status"],"running")
+            children[0].kill()
+            children[0].wait(timeout=5)
+            self.assertEqual(self.rt.job(self.key)["status"],"failed")
+
+    def test_invisible_legacy_pid_is_inconclusive(self):
+        write(self.rt.root/(self.key+".worker"),dict(pid=987654,marker="old"))
+        self.assertEqual(self.rt.job(self.key)["status"],"running")
+
+    def test_final_save_wins_race(self):
+        def finished(key):
+            self.rt.store(dict(id=key,status="succeeded"))
+            return True
+        with patch.object(self.rt,"worker_exited",side_effect=finished):
+            self.assertEqual(self.rt.job(self.key)["status"],"succeeded")
