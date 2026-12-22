@@ -335,3 +335,17 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(spec["packet"]["base"],self.git("rev-parse","HEAD"))
         with self.assertRaises(ValueError):
             develop.repair_checkpoint(self.root,self.cfg,job,resume=True,minutes=5)
+
+    def test_second_resume_requires_unchanged_legacy_steps(self):
+        parent = self.stopped()
+        parent.update(deployment="g", continued_by="next")
+        child = dict(parent, id="next", resumed_from=parent["id"], continued_by=None,
+                     input=json.dumps({"protocol":"final-v1"}))
+        with patch.object(develop,"call",return_value=parent):
+            inherited = develop.legacy_steps(self.db,child)
+            self.assertEqual({s["agent"] for s in inherited},{"planner","architect","qa"})
+            child["steps"] = [dict(s,output="changed") for s in child["steps"]]
+            self.assertEqual(develop.legacy_steps(self.db,child),[])
+            child["steps"] = parent["steps"]
+            parent["continued_by"] = "other"
+            self.assertEqual(develop.legacy_steps(self.db,child),[])

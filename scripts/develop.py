@@ -138,7 +138,25 @@ def extend(db, cfg, job_id, run):
     return spec, child
 
 
-def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None):
+def legacy_steps(db, job):
+    """Trace unchanged pre-protocol records back to the linked parent that produced them."""
+    steps = [s for s in job["steps"] if "status" not in s and s["agent"] in ("planner","architect","qa")]
+    seen = set()
+    while steps and json.loads(job["input"]).get("protocol"):
+        parent_id = job.get("resumed_from")
+        if not parent_id or parent_id in seen:
+            return []
+        seen.add(parent_id)
+        parent = call(db, "openclaw_job", job_id=parent_id)
+        if (parent.get("continued_by") != job["id"] or
+                any(parent[k] != job[k] for k in ("project_id","version","path","deployment"))):
+            return []
+        steps = [s for s in steps if s in parent["steps"]]
+        job = parent
+    return steps
+
+
+def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None):
     """Revalidate a stopped proposal and start a fresh developer round on current main."""
     previous = json.loads(job["input"])
     old = roadmap.plan(root, previous["task"], previous["base"])
@@ -175,9 +193,9 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None):
                 and limit > job["tokens_used"] and not job.get("missing_usage"),
                 "Check remaining time and tokens.", "남은 시간과 토큰을 확인하세요.")
         checkpoint["loop"]["max_seconds"] = seconds
+        inherited = legacy_steps(db,job)
         for step in job["steps"]:
-            require(step.get("status") == "final" or (not previous.get("protocol")
-                    and step["agent"] in ("planner","architect","qa")),
+            require(step.get("status") == "final" or step in inherited,
                     "Cannot reuse unconfirmed work.", "확인되지 않은 결과는 재사용할 수 없습니다.")
             validate(step["agent"],quality.read_output(step),spec,job,[])
         return spec, checkpoint
@@ -224,7 +242,7 @@ def repair(db, cfg, job_id, run, *, resume=False, minutes=None):
             display(dict(continued_by=child["id"], status=child["status"], paid=False))
             return None
         return roadmap.plan(ROOT,packet["task"],packet["base"]), child
-    spec, checkpoint = repair_checkpoint(ROOT,cfg,job,resume=resume,minutes=minutes)
+    spec, checkpoint = repair_checkpoint(ROOT,cfg,job,resume=resume,minutes=minutes,db=db)
     packet = spec["packet"]
     display(dict(task=packet["task"], previous_base=json.loads(job["input"])["base"],base=packet["base"],
                  retained=[s["agent"] for s in checkpoint["steps"]],round=checkpoint["round"],
