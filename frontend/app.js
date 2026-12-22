@@ -2,7 +2,7 @@ import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
 import { openClaw } from './openclaw.js';
-import { agent, bounds, camera, clamp, edgePath, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
+import { agent, bounds, camera, clamp, edgePath, groupDiagnostics, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
 
 const $ = s => document.querySelector(s);
 setupLanguage(discard);
@@ -447,6 +447,15 @@ function renderNavigation() {
   container.innerHTML = `<button type="button" data-nav-overview>${t("Project overview")}</button>
     <ul>${tree.roots.map(root => group(root)).join('')}</ul>
     <h3>${t("Ungrouped")}</h3><ul>${tree.ungrouped.map(id => entry(id,[])).join('')}</ul>`;
+  const diagnostics = groupDiagnostics(d), issues = $('#tree-diagnostics');
+  issues.hidden = !diagnostics.length;
+  issues.setAttribute('aria-label',t('Group issues'));
+  issues.innerHTML = diagnostics.length ? `<strong>${t('Group issues')}</strong><ul>${diagnostics.map(issue => {
+    const named = id => `${esc(d.groups[id].name || id)} (${esc(id)})`;
+    return `<li>${issue.kind === 'missing-parent'
+      ? `${named(issue.groupId)}: ${t('Missing parent')} (${esc(issue.parentId)})`
+      : `${t('Group cycle')}: ${issue.groupIds.map(named).join(', ')}`}</li>`;
+  }).join('')}</ul>` : '';
   container.querySelector('[data-nav-overview]').onclick = () => choose(null);
   container.querySelectorAll('[data-nav-agent]').forEach(button => {
     button.onclick = () => activateTreeAgent(button.dataset.navAgent);

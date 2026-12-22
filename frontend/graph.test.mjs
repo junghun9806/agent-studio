@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { bounds, camera, edgePath, nodes, removeNode, reveal, route, sidebarTree, suggestedPath, zoomAt } from './graph.js';
+import { bounds, camera, edgePath, nodes, removeNode, reveal, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
 
 const example = name => JSON.parse(readFileSync(new URL('../agent-designer/examples/'+name+'.json',import.meta.url)));
 const taskflow = example('task-review');
@@ -159,5 +159,45 @@ test('search occurrences distinguish shared membership and duplicate paths witho
   assert.deepEqual(searchOccurrences(d,'no match'),[]);
   assert.deepEqual(searchOccurrences(d,'  '),[]);
   assert.deepEqual(searchOccurrences({agents:{},groups:{}},'any'),[]);
+  assert.deepEqual(d,snapshot);
+});
+
+test('group diagnostics identify missing parents and cycle participants without losing descendants', () => {
+  assert.deepEqual(groupDiagnostics({agents:{},groups:{}}),[]);
+  assert.deepEqual(groupDiagnostics({agents:{},groups:{root:{parent:''},child:{parent:'root'},none:{parent:null}}}),[]);
+  const missing = 'absent<&"', orphan = 'orphan<&"';
+  const d = {agents:{shared:{name:'Result Analyst'},icon:{name:'Icon Designer'},loose:{}},groups:{
+    descendant:{name:'Twin',parent:'cycleA',agents:['shared']},
+    [orphan]:{name:'Twin <&"',parent:missing,agents:[]},
+    orphanChild:{parent:orphan,agents:['icon']},
+    cycleA:{name:'Twin',parent:'cycleB',membership_only:['shared']},
+    cycleB:{name:'Twin',parent:'cycleA',agents:[]},
+    self:{parent:'self',agents:[]},
+    follower:{parent:'self',agents:['icon']},
+    otherA:{parent:'otherB'},otherB:{parent:'otherA'},
+    ordinary:{parent:'',agents:['shared']}
+  }};
+  const snapshot = structuredClone(d);
+  const freeze = value => { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } };
+  freeze(d);
+  const expected = [
+    {kind:'missing-parent',groupId:orphan,parentId:missing},
+    {kind:'cycle',groupIds:['cycleA','cycleB']},
+    {kind:'cycle',groupIds:['self']},
+    {kind:'cycle',groupIds:['otherA','otherB']}
+  ];
+  assert.deepEqual(groupDiagnostics(d),expected);
+  assert.deepEqual(groupDiagnostics(d),expected);
+  const tree = sidebarTree(d), visited = [];
+  const walk = node => { visited.push(node.id); node.children.forEach(walk); };
+  tree.roots.forEach(walk);
+  assert.equal(visited.length,Object.keys(d.groups).length);
+  assert.deepEqual(new Set(visited),new Set(Object.keys(d.groups)));
+  assert.deepEqual(tree.roots.map(root => root.id),[orphan,'self','ordinary','descendant','cycleA','otherA']);
+  assert.deepEqual(searchOccurrences(d,'result analyst').map(hit => hit.groups),
+    [['ordinary'],['descendant'],['cycleA']]);
+  assert.deepEqual(searchOccurrences(d,'icon designer').map(hit => hit.groups),
+    [[orphan,'orphanChild'],['self','follower']]);
+  assert.deepEqual(tree.ungrouped,['loose']);
   assert.deepEqual(d,snapshot);
 });

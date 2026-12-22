@@ -255,6 +255,85 @@ export async function verifyNavigation({$, click, tick}) {
   assert.equal(document.querySelector('[data-node="search-planner"] .node').getAttribute('aria-pressed'),'true');
   assert.deepEqual(await read(),saved);
 
+  // SQLite rejects the malformed import; keep its actual error and saved design intact.
+  const malformed = structuredClone(saved);
+  malformed.groups.research.name = 'Research <test> & "';
+  malformed.groups.research.parent = 'missing<&"';
+  malformed.groups.structure.parent = 'icons';
+  malformed.groups.icons.parent = 'structure';
+  $('#import-file').onchange({target:{files:[{text:async () => JSON.stringify(malformed)}]}});
+  await tick();
+  assert.equal($('#error').hidden,false);
+  assert.ok($('#error').textContent.trim());
+  assert.deepEqual(await read(),saved);
+  $('#close').click();
+  const persisted = await (await fetch(url)).json();
+  const loadFixture = async design => {
+    const transport = globalThis.fetch;
+    globalThis.fetch = async (path, options) => path === url && (!options || !options.method || options.method === 'GET')
+      ? Response.json({...persisted,design}) : transport(path,options);
+    try {
+      $('#open').click();
+      await tick();
+      document.querySelector('#body [data-project="'+persisted.id+'"]').click();
+      await tick();
+      assert.equal($('#error').hidden,true,$('#error').textContent);
+    } finally { globalThis.fetch = transport; }
+  };
+  await loadFixture(malformed);
+  const malformedLive = await live(), malformedHash = location.hash;
+  const malformedStatus = $('#status').textContent;
+  const malformedUndo = $('#undo').disabled, malformedRedo = $('#redo').disabled;
+  const issues = $('#tree-diagnostics');
+  assert.equal(issues.hidden,false);
+  assert.equal(issues.getAttribute('role'),'note');
+  assert.equal(issues.getAttribute('aria-label'),'Group issues');
+  assert.equal(issues.querySelectorAll('li').length,2);
+  assert.match(issues.textContent,/Research <test> & " \(research\): Missing parent \(missing<&"\)/);
+  assert.match(issues.textContent,/Group cycle: Structure \(structure\), Icons \(icons\)/);
+  assert.equal(issues.querySelector('test'),null);
+  assert.equal(tree.querySelectorAll('[data-nav-group]').length,4);
+  assert.equal(member('analysis','evidence-reviewer').textContent,'Updated <Analyst>');
+  assert.equal(member('structure','evidence-reviewer').textContent,'Updated <Analyst>');
+  assert.equal(member('icons','search-planner').textContent,'Icon Designer');
+  find('Updated <Analyst>');
+  occurrence(['research','analysis']).click();
+  assert.equal(document.activeElement,member('analysis','evidence-reviewer'));
+  member('structure','evidence-reviewer').click();
+  assert.equal(tree.querySelectorAll('[data-nav-agent="evidence-reviewer"][aria-current="true"]').length,2);
+  find('Icon Designer');
+  occurrence(['structure','icons']).click();
+  assert.equal(document.activeElement,member('icons','search-planner'));
+  assert.equal(node('search-planner').getAttribute('aria-pressed'),'true');
+  overview().click();
+  assert.equal(overview().getAttribute('aria-current'),'true');
+  assert.equal(document.querySelectorAll('[data-node]').length,3);
+  assert.deepEqual(await read(),saved);
+  assert.deepEqual(await live(),malformedLive);
+  assert.equal($('#status').textContent,malformedStatus);
+  assert.equal($('#undo').disabled,malformedUndo);
+  assert.equal($('#redo').disabled,malformedRedo);
+  assert.equal(location.hash,malformedHash);
+
+  // Manage validates the fully corrected draft of a single missing-parent fixture.
+  const repairable = structuredClone(saved);
+  repairable.groups.research.parent = 'missing-parent';
+  await loadFixture(repairable);
+  assert.match(issues.textContent,/Missing parent \(missing-parent\)/);
+  $('#manage').click();
+  document.querySelector('#body [data-item="research"]').click();
+  $('#parent').value = '';
+  $('#apply-item').click();
+  await tick();
+  assert.equal($('#error').hidden,true,$('#error').textContent);
+  assert.equal(issues.hidden,true);
+  $('#undo').click();
+  assert.match(issues.textContent,/Missing parent \(missing-parent\)/);
+  $('#redo').click();
+  assert.equal(issues.hidden,true);
+  assert.deepEqual(await read(),saved);
+  assert.equal(location.hash,malformedHash);
+
   // jsdom does not reload on language changes; browser checks cover reload and viewport.
   const language = window.localStorage.getItem('agent-studio-language');
   $('#language').click();
@@ -262,4 +341,7 @@ export async function verifyNavigation({$, click, tick}) {
   const ko = (await import('../frontend/ko.js')).default;
   assert.equal(ko['Find agent'],'에이전트 찾기');
   assert.equal(ko['No matching agents.'],'일치하는 에이전트가 없습니다.');
+  assert.equal(ko['Group issues'],'그룹 문제');
+  assert.equal(ko['Missing parent'],'없는 상위 그룹');
+  assert.equal(ko['Group cycle'],'그룹 순환');
 }
