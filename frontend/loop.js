@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+export const maxTokens = 15_000_000;
 // Review controls share a policy format with HTTP and MCP.
 const ids = text => text.split(',').map(v=>v.trim()).filter(Boolean);
 const labels = {passed:t("Passed"),pause_condition:t("Pause condition met"),condition_unmet:t("Additional condition unmet"),
@@ -113,7 +114,7 @@ export function reviewActions({$,job,url,api,perform,showJob,esc,canContinue,con
       <p>${t("Elapsed time")} ${Math.ceil(job.elapsed||0)} ${t("seconds · Enter cumulative limits.")}</p>
       <div class="row"><label>${t("Total rounds")}<input id="oc-more-rounds" type="number" max="50" value="${c.max_rounds}"></label>
       <label>${t("Total seconds")}<input id="oc-more-time" type="number" max="86400" value="${c.max_seconds}"></label>
-      <label>${t("Total tokens")}<input id="oc-more-tokens" type="number" max="10000000" value="${c.max_tokens}"></label></div>
+      <label>${t("Total tokens")}<input id="oc-more-tokens" type="number" max="${maxTokens}" value="${c.max_tokens}"></label></div>
       ${budget?'':`<label>${t("Revision target IDs")}<input id="oc-fix" placeholder="${esc((c.targets||[]).join(', '))}"></label>
       <label>${t("Request changes")}<textarea id="oc-note" maxlength="3000"></textarea></label>`}
       <button class="outline" id="oc-continue" ${canContinue?'':'disabled'}>${t("Continue with usage")}</button>

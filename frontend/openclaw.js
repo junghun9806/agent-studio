@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { options as loopOptions, bindPolicy, reviewActions, reasonLabel } from './loop.js';
+import { maxTokens, options as loopOptions, bindPolicy, reviewActions, reasonLabel } from './loop.js';
 import { icon } from './icons.js';
 import { agent, suggestedPath } from './graph.js';
 
@@ -270,7 +270,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
           <div class="row">
             <label>${t("Max rounds")}<input id="oc-rounds" type="number" min="1" max="50" value="5"></label>
             <label>${t("Time limit (minutes)")}<input id="oc-minutes" type="number" min="1" max="1440" value="120"></label>
-            <label>${t("Reported token limit")}<input id="oc-tokens" type="number" min="1" max="10000000" value="1000000"></label>
+            <label>${t("Reported token limit")}<input id="oc-tokens" type="number" min="1" max="${maxTokens}" value="1000000"></label>
           </div>
           <label>${t("Minimum scores (1–100)")}<input id="oc-thresholds" value="quality=90"></label>
           <small>${t("Separate metrics with commas. Example accuracy=95, clarity=85")}</small>

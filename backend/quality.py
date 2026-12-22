@@ -8,6 +8,9 @@ from . import designer, loop
 from .workflow import Problem, valid_targets
 
 
+MAX_TOKENS = 15_000_000
+
+
 def policy(raw, plan):
     if not isinstance(raw, dict) or plan.mode != "parallel" or set(raw) - {
             "thresholds", "max_rounds", "max_seconds", "max_tokens", "targets", "reviewers",
@@ -38,7 +41,7 @@ def policy(raw, plan):
         value=options.get(key,2)
         if type(value) is not int or not 0<=value<=50 or (key=="repeat_limit" and value==1):
             raise Problem((f"{key}는 0(해제) 또는 최대 50회입니다. 반복 이의는 2회부터 설정합니다." if korean() else f"Set {key} to 0 (off) or up to 50. Repetition requires at least 2."),422)
-    for k, limit in (("max_rounds",50), ("max_seconds",86400), ("max_tokens",10000000)):
+    for k, limit in (("max_rounds",50), ("max_seconds",86400), ("max_tokens",MAX_TOKENS)):
         if type(options[k]) is not int or not 1 <= options[k] <= limit:
             raise Problem((f"{k} 범위는 1–{limit}입니다." if korean() else f"Set {k} between 1 and {limit}."), 422)
     scores = options["thresholds"]

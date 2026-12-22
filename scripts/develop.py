@@ -161,7 +161,7 @@ def legacy_steps(db, job):
 def carry_limits(loop, job):
     """Keep previously granted limits while validating all other policy fields."""
     if job.get("resumed_from") or job.get("roadmap_budget"):
-        for key, cap in (("max_seconds",86400),("max_rounds",50),("max_tokens",10_000_000)):
+        for key, cap in (("max_seconds",86400),("max_rounds",50),("max_tokens",quality.MAX_TOKENS)):
             value = job["loop"][key]
             minimum = 1 if key == "max_rounds" and job.get("roadmap_budget") else loop[key]
             if type(value) is int and minimum <= value <= cap:
@@ -177,7 +177,7 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
                 and job["reviews"] and job["reviews"][-1].get("reason")=="token_limit"
                 and job["reviews"][-1].get("round")==job["round"]
                 and budget and budget["max_tokens"]==job["loop"]["max_tokens"]
-                and type(tokens) is int and max(budget["max_tokens"],job["tokens_used"])<tokens<=10_000_000
+                and type(tokens) is int and max(budget["max_tokens"],job["tokens_used"])<tokens<=quality.MAX_TOKENS
                 and budget["offset"]+job["round"]<=budget["max_rounds"],
                 "Check the interrupted campaign and new token limit.", "중단된 자동 작업과 새 토큰 한도를 확인하세요.")
         job = dict(job,status="stopped",stop_reason=None,reviews=job["reviews"][:-1],
