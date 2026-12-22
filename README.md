@@ -75,6 +75,8 @@ A useful final answer might say “Run the command from the repository root, ope
 
 ### 3. Draw the handoffs
 
+[Canvas shortcuts and verification checklist](docs/canvas-shortcuts.md)
+
 Use **Agent** to add a card, then drag from its right port to the receiver or use **Link**. Select an arrow to describe what should cross it. Stable IDs keep references predictable when a display name changes.
 
 In **Select** mode (V), drag across empty canvas space to select cards. Shift-click toggles individual cards. Drag the selection to move it, or drop it on a group name in the navigation tree to add agents without moving them or changing their access. Previous memberships are kept. Channels cannot join groups. Use **Create group from selection** in Properties for a new group. Use the hand (H) to pan, Escape to cancel a drag and Ctrl+Z to undo.

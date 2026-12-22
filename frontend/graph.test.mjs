@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { bounds, camera, edgePath, nodes, removeNode, reveal, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
+import { copyCards, pasteCards, bounds, camera, edgePath, nodes, removeNode, reveal, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
 
 const example = name => JSON.parse(readFileSync(new URL('../agent-designer/examples/'+name+'.json',import.meta.url)));
 const taskflow = example('task-review');
@@ -233,4 +233,25 @@ test('group diagnostics identify missing parents and cycle participants without 
     [[orphan,'orphanChild'],['self','follower']]);
   assert.deepEqual(tree.ungrouped,['loose']);
   assert.deepEqual(d,snapshot);
+});
+
+test('clipboard remaps long and conflicting IDs, isolates skills and omits outbound configuration',()=>{
+  const d=structuredClone(taskflow);
+  const id='a'.repeat(48);
+  d.agents[id]={...d.agents['search-planner'],skills:{guide:'A'},resource_access:{notes:'write'}};
+  d.groups['a'.repeat(43)+'-copy']={agents:[id]};
+  d.channels.inbox={name:'Inbox',x:375,y:350,account:'demo'};
+  d.connections.push({source:id,target:'inbox',recipient:'example',input:'data',output:'summary'});
+  const clip=copyCards(d,[id,'inbox']);
+  const [a,c]=pasteCards(d,clip);
+  assert.equal(a.length,48);
+  assert.ok(!Object.hasOwn(d.groups,a));
+  assert.equal(d.channels[c].account,'');
+  assert.equal(d.agents[a].resource_access,undefined);
+  assert.deepEqual(d.connections.at(-1),{source:a,target:c,input:'data',output:'summary'});
+  d.agents[a].skills.guide='B';
+  assert.equal(d.agents[id].skills.guide,'A');
+  const [other]=pasteCards(d,clip);
+  assert.notEqual(a,other);
+  assert.equal(d.agents[other].skills.guide,'A');
 });

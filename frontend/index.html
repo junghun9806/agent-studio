@@ -65,6 +65,7 @@
         <button id="select" title="Select (V)" data-icon="pointer" aria-pressed="true"></button>
         <button id="pan" title="Pan (H)" data-icon="hand" aria-pressed="false"></button>
         <i></i>
+        <button id="card-edit" title="Edit cards" aria-expanded="false" aria-controls="card-menu" data-icon="write"></button>
         <button id="undo" title="Undo (Ctrl+Z)" data-icon="undo"></button>
         <button id="redo" title="Redo (Ctrl+Shift+Z)" data-icon="redo"></button>
       </div>
@@ -83,6 +84,7 @@
   </main>
   <input type="file" accept=".json,application/json" id="import-file" hidden>
   <div id="notice" role="status" hidden></div>
+  <div id="card-menu" hidden></div>
   <dialog aria-labelledby="title">
     <div class="dialog-head"><h2 id="title"></h2><button id="close" title="Close" data-icon="x"></button></div>
     <div id="body"></div>

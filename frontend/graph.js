@@ -162,3 +162,56 @@ export function suggestedPath(d) {
     path.push(next.target);
   }
 }
+
+// Project-local clipboard. Duplicate the induced subgraph without deployment access.
+export function copyCards(d, ids) {
+  const selected = new Set(ids);
+  const cards = ids.map(id => {
+    const person = agent(d,id);
+    const card = structuredClone(person ? d.agents[id] : d.channels[id]);
+    if (person) delete card.resource_access;
+    else card.account = '';
+    return {id, person, card};
+  });
+  const links = d.connections.filter(e=>selected.has(e.source) && selected.has(e.target))
+    .map(({source,target,input,output})=>({source,target,input,output}));
+  return {cards,links};
+}
+
+export function pasteCards(d, clip) {
+  const taken = new Set([...Object.keys(nodes(d)),...Object.keys(d.groups)]);
+  const ids = new Map();
+  const existing = Object.values(nodes(d));
+  const cards = clip.cards.map(({id,person,card})=>{
+    let key;
+    for (let n=1; ; n++) {
+      const suffix = n===1 ? '-copy' : '-copy-'+n;
+      key = id.slice(0,48-suffix.length)+suffix;
+      if (!taken.has(key)) break;
+    }
+    taken.add(key);
+    ids.set(id,key);
+    const clone = structuredClone(card);
+    clone.name = (clone.name || id)+' '+t('(copy)');
+    return {key,person,clone};
+  });
+  // Translate the entire selection together, including near coordinate boundaries.
+  let dx=0, dy=0;
+  const free = (x,y) => cards.every(({clone:c})=>
+    clamp(c.x+x)===c.x+x && clamp(c.y+y)===c.y+y &&
+    !existing.some(p=>Math.abs(c.x+x-p.x)<width+12 && Math.abs(c.y+y-p.y)<height+12));
+  for (let n=1; n<=Math.min(existing.length+1,64); n++) {
+    const x=n*(width+24), y=n*(height+24);
+    const offset = [[0,y],[x,0],[0,-y],[-x,0],[x,y],[-x,-y]].find(([a,b])=>free(a,b));
+    if (offset) { [dx,dy]=offset; break; }
+  }
+  for (const {key,person,clone} of cards) {
+    clone.x+=dx;
+    clone.y+=dy;
+    (person ? d.agents : d.channels)[key]=clone;
+  }
+  for (const link of clip.links) {
+    d.connections.push({...link,source:ids.get(link.source),target:ids.get(link.target)});
+  }
+  return [...ids.values()];
+}

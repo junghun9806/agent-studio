@@ -3,7 +3,7 @@ import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
 import { openClaw } from './openclaw.js';
-import { agent, bounds, camera, clamp, edgePath, groupDiagnostics, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
+import { copyCards, pasteCards, agent, bounds, camera, clamp, edgePath, groupDiagnostics, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
 
 const $ = s => document.querySelector(s);
 setupLanguage(discard);
@@ -18,7 +18,7 @@ const mode = {read:t("Read only"),write:t("Read and write"),none:t("No access")}
 const status = {succeeded:t("Succeeded"),blocked:t("Blocked"),failed:t("Failed")};
 const fields = {name:t("Name"),role:t("Role"),input:t("Input"),output:t("Expected output"),model:t("Model"),account:t("Account"),recipient:t("Recipient"),x:'X',y:'Y'};
 let d, baseline, project, selection, view, drag, tab, pending, busy = false, dirty = false;
-let undo = [], redo = [];
+let undo = [], redo = [], clipboard;
 let multi = new Set();
 const isSelected = id => selection===id || multi.has(id);
 const selectedIds = () => multi.size ? [...multi] : typeof selection==='string' ? [selection] : [];
@@ -139,6 +139,7 @@ function load(design,record) {
   baseline = JSON.stringify(d);
   undo = [];
   redo = [];
+  clipboard = null;
   multi.clear();
   collapsedGroups.clear();
   $('#tree-search').value = '';
@@ -698,7 +699,7 @@ function inspect() {
   keys.forEach(key => bindField($('#'+key),n,key));
   box.querySelectorAll('[data-link]').forEach(el => el.onclick = () => choose(Number(el.dataset.link)));
   $('#link').onclick = () => edge ? edgeDialog(n.source,n.target,selection) : edgeDialog(selection);
-  $('#delete').onclick = removeSelected;
+  $('#delete').onclick = () => removeSelected();
 }
 
 async function analyze(box,id) {
@@ -726,15 +727,74 @@ async function analyze(box,id) {
   }
 }
 
-function removeSelected() {
-  if (selection === null) return;
-  const index = selection;
-  const edge = typeof index === 'number';
-  if (!confirm(edge ? t("Delete this connection?") : label(index)+t(" and its connections will be deleted. Continue?"))) return;
-  change(() => {
-    if (edge) d.connections.splice(index,1);
-    else removeNode(d,index);
-    selection = Object.keys(nodes(d))[0] ?? null;
+function setCards(ids) {
+  selection = ids.length===1 ? ids[0] : null;
+  multi = new Set(ids.length>1 ? ids : []);
+  treeRevealId = null;
+}
+function removeSelected(cut=false) {
+  const ids = selectedIds();
+  const edge = typeof selection === 'number';
+  if (!edge && !ids.length) return;
+  if (!cut) {
+    const prompt = edge ? t("Delete this connection?") : ids.length===1
+      ? label(ids[0])+t(" and its connections will be deleted. Continue?")
+      : t("Delete selected cards and their connections?")+' ('+ids.length+')';
+    if (!confirm(prompt)) return;
+  }
+  change(()=>{
+    if (edge) d.connections.splice(selection,1);
+    else for (const id of ids) removeNode(d,id);
+    setCards([]);
+  });
+}
+function copySelection(cut=false) {
+  const ids = selectedIds();
+  if (!ids.length) return;
+  clipboard = copyCards(d,ids);
+  if (cut) {
+    const before = JSON.stringify(d);
+    removeSelected(true);
+    // Only an unchanged project can recover the exact external links and permissions.
+    clipboard.cut = {before,after:JSON.stringify(d),ids};
+  }
+  message((cut ? t("Cards cut") : t("Cards copied"))+' · '+ids.length);
+}
+function pasteSelection(clip=clipboard) {
+  if (!clip) return message(t("Copy cards in this project first."));
+  const restoreCut = clip.cut && JSON.stringify(d)===clip.cut.after;
+  change(()=>{
+    if (restoreCut) {
+      d = JSON.parse(clip.cut.before);
+      setCards(clip.cut.ids);
+    } else setCards(pasteCards(d,clip));
+  });
+  delete clip.cut;
+  hand(false);
+  const rect=canvas.getBoundingClientRect();
+  if ([...canvas.querySelectorAll('.node[aria-pressed=true]')].some(el=>{
+    const b=el.getBoundingClientRect();
+    return b.left<rect.left || b.right>rect.right || b.top<rect.top || b.bottom>rect.bottom;
+  })) fit();
+  message(restoreCut ? t("Cut cards restored.") : t("Copied cards have no group access, account or recipient."));
+}
+function duplicateSelection() {
+  const ids = selectedIds();
+  if (ids.length) pasteSelection(copyCards(d,ids));
+}
+function nudge(ids,dx,dy) {
+  const move = (axis,delta) => ids.reduce((shift,id)=>{
+    const v = item(id)[axis];
+    return clamp(v+shift)-v;
+  },delta);
+  dx=move('x',dx);
+  dy=move('y',dy);
+  if (!dx && !dy) return;
+  change(()=>{
+    for (const id of ids) {
+      item(id).x+=dx;
+      item(id).y+=dy;
+    }
   });
 }
 
@@ -880,21 +940,141 @@ $('#history').onclick = () => action(async () => {
 });
 $('#help').onclick = () => dialog(t("Guide"),`<h3>${t("Canvas")}</h3><p>${t("Drag a node or edit its X and Y coordinates. Click its right port or drag it to another node to connect them. Select an arrow to edit its input and output.")}</p>
   <p>${t("Drag empty space to select cards. Shift-click to toggle a card. Use the hand to pan. Drop agents on a group name to add membership only.")}</p>
-  <h3>${t("Shortcuts")}</h3><p>${t("V Select · H Pan · F Fit · Delete Remove")}</p><p>${t("Ctrl + S Save · Ctrl + Z Undo · Ctrl + Shift + Z Redo")}</p>
+  <h3>${t("Shortcuts")}</h3>
+  <p>${t("Right-click a card or open Edit cards. Card copies stay in this project until reload.")}</p>
+  <p>${t("Ctrl+C / X / V Copy, cut, paste · Ctrl+D Duplicate · Ctrl+A Select all · Ctrl+G Create group")}</p>
+  <p>${t("F2 Rename · Arrows Move · Shift + arrows Move by 10 · Esc Cancel or deselect")}</p><p>${t("V Select · H Pan · F Fit · Delete Remove")}</p><p>${t("Ctrl + S Save · Ctrl + Z Undo · Ctrl + Shift + Z Redo")}</p>
   <h3>${t("Projects")}</h3><p>${t("Import JSON from Projects to create a new copy. Use the download button to export your current edits.")}</p>`);
+function renameCard() {
+  choose(selection);
+  $('#name').select();
+}
+
+// Shared by the keyboard, toolbar and context menu.
+function cardCommands() {
+  const ids = selectedIds();
+  const members = ids.filter(id=>agent(d,id));
+  return [
+    ['c','Copy','Ctrl+C',ids.length,()=>copySelection()],
+    ['x','Cut','Ctrl+X',ids.length,()=>copySelection(true)],
+    ['v','Paste','Ctrl+V',clipboard,()=>pasteSelection()],
+    ['d','Duplicate','Ctrl+D',ids.length,duplicateSelection],
+    ['f2','Rename','F2',ids.length===1,renameCard],
+    ['g','Create group from selection','Ctrl+G',members.length,()=>manage(members)],
+    ['a','Select all','Ctrl+A',Object.keys(nodes(d)).length,()=>chooseMany(Object.keys(nodes(d)))],
+    ['delete','Delete','Del',ids.length || typeof selection==='number',()=>removeSelected()]
+  ];
+}
+const editMenu = $('#card-menu');
+function hideEditMenu() {
+  editMenu.hidden=true;
+  $('#card-edit').setAttribute('aria-expanded','false');
+}
+function openEditMenu(x,y) {
+  const commands = cardCommands();
+  editMenu.innerHTML = commands.map(([key,title,shortcut,enabled])=>
+    `<button data-command="${key}" ${enabled?'':'disabled'}>${t(title)}<kbd>${shortcut}</kbd></button>`).join('');
+  editMenu.querySelectorAll('button').forEach((button,i)=>{
+    button.onclick=()=>{
+      hideEditMenu();
+      commands[i][4]();
+    };
+  });
+  editMenu.hidden=false;
+  $('#card-edit').setAttribute('aria-expanded','true');
+  editMenu.style.left=Math.max(4,Math.min(x,window.innerWidth-editMenu.offsetWidth-6))+'px';
+  editMenu.style.top=Math.max(4,Math.min(y,window.innerHeight-editMenu.offsetHeight-6))+'px';
+  editMenu.querySelector('button:enabled')?.focus({preventScroll:true});
+}
+$('#card-edit').onclick=()=>{
+  if (!editMenu.hidden) return hideEditMenu();
+  const rect=$('#card-edit').getBoundingClientRect();
+  openEditMenu(rect.left,rect.bottom+6);
+};
+canvas.oncontextmenu=e=>{
+  if (e.target.closest('.toolbar,#toggle,#minimap') || drag) return;
+  e.preventDefault();
+  const id=e.target.closest('.card')?.dataset.node;
+  const edge=e.target.closest('[data-edge]');
+  if (id && !isSelected(id)) choose(id,false);
+  if (edge) choose(Number(edge.dataset.edge),false);
+  openEditMenu(e.clientX,e.clientY);
+};
+document.addEventListener('pointerdown',e=>{
+  if (!editMenu.hidden && !e.target.closest('#card-menu,#card-edit')) hideEditMenu();
+});
+editMenu.onfocusout=e=>{
+  if (!editMenu.contains(e.relatedTarget) && e.relatedTarget!==$('#card-edit')) hideEditMenu();
+};
+window.addEventListener('blur',hideEditMenu);
 document.onkeydown = e => {
   if (e.key==='Escape' && drag) return cancelGesture();
-  if (modal.open || busy || !d || e.isComposing || drag) return;
-  if (e.key==='Escape') return chooseMany([]);
-  const key = e.key.toLowerCase();
-  if ((e.metaKey || e.ctrlKey) && ['s','z','y'].includes(key)) {
-    e.preventDefault();
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    $(key==='s'?'#save':key==='y'||e.shiftKey?'#redo':'#undo').click();
-  } else if (!e.target.matches('input,textarea,select') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    const id = {v:'#select',h:'#pan',f:'#fit',delete:'#delete'}[key];
-    if (id) $(id)?.click();
+  if (modal.open || busy || !d || e.isComposing || drag || e.defaultPrevented || e.altKey) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const key = (/^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code.slice(3) : e.key).toLowerCase();
+  if (!editMenu.hidden) {
+    if (key==='escape') {
+      hideEditMenu();
+      $('#card-edit').focus();
+      return;
+    }
+    if (key==='arrowdown' || key==='arrowup') {
+      e.preventDefault();
+      const items=[...editMenu.querySelectorAll('button:enabled')];
+      const next=items.indexOf(document.activeElement)+(key==='arrowdown'?1:-1);
+      items[(next+items.length)%items.length]?.focus();
+      return;
+    }
+    if (key==='enter' || key===' ' || key==='tab') return;
+    hideEditMenu();
   }
+  if (mod && key==='s' && !e.shiftKey) {
+    e.preventDefault();
+    document.activeElement?.blur();
+    return $('#save').click();
+  }
+  if (e.target.matches('input,textarea,select') || e.target.isContentEditable) {
+    if (e.key==='Enter' && e.target.matches('aside input,#project-name')) {
+      e.preventDefault();
+      e.target.blur();
+    }
+    return;
+  }
+  if (key==='escape') return chooseMany([]);
+  const ids = selectedIds();
+  if (mod) {
+    if (e.shiftKey && key!=='z') return;
+    if (['c','x'].includes(key) && window.getSelection()?.toString()) return;
+    if (key==='z' || key==='y') {
+      e.preventDefault();
+      $(key==='y'||e.shiftKey?'#redo':'#undo').click();
+      return;
+    }
+    const command=cardCommands().find(([k])=>k===key && k.length===1);
+    if (command && (command[3] || key==='v' || key==='a')) {
+      e.preventDefault();
+      if (!e.repeat) command[4]();
+    }
+    return;
+  }
+  if (key==='delete' || key==='backspace') {
+    e.preventDefault();
+    if (!e.repeat) removeSelected();
+    return;
+  }
+  if (key==='f2' && ids.length===1) {
+    e.preventDefault();
+    renameCard();
+    return;
+  }
+  const directions = {arrowup:[0,-1],arrowdown:[0,1],arrowleft:[-1,0],arrowright:[1,0]};
+  if (ids.length && Object.hasOwn(directions,key)) {
+    e.preventDefault();
+    nudge(ids,...directions[key].map(x=>x*(e.shiftKey?10:1)));
+    return;
+  }
+  const id = {v:'#select',h:'#pan',f:'#fit'}[key];
+  if (id) $(id)?.click();
 };
 action(async () => {
   const id = location.hash.slice(1);

@@ -371,6 +371,160 @@ class StudioBrowserTests(unittest.TestCase):
         self.assertAlmostEqual(self.center(card)[1],y+70,delta=1)
         self.assertEqual(self.export_design(),original)
 
+    def test_canvas_copy_and_history(self):
+        page = self.nested_canvas()
+        press = page.keyboard.press
+        self.selected_agent('search-planner')
+        page.locator('[data-node="evidence-reviewer"] .node').click(modifiers=['Control'])
+        press('Control+c')
+        press('Control+v')
+        self.assertEqual(page.locator('.node').count(),5)
+        expect(page.locator('.node[aria-pressed=true]')).to_have_count(2)
+        press('Control+v')
+        self.assertEqual(page.locator('.node').count(),7)
+        press('Control+z')
+        self.assertEqual(page.locator('.node').count(),5)
+        press('Control+Shift+z')
+        self.assertEqual(page.locator('.node').count(),7)
+        press('Control+z')
+        press('Control+y')
+        saved=self.save_new()['design']
+        self.assertEqual(len(saved['connections']),4)
+        self.assertEqual(saved['groups']['analysis']['agents'],['evidence-reviewer'])
+        for link in saved['connections'][2:]:
+            self.assertEqual(saved['agents'][link['source']]['role'],saved['agents']['search-planner']['role'])
+            self.assertEqual(saved['agents'][link['target']]['role'],saved['agents']['evidence-reviewer']['role'])
+        self.assertEqual(len({(a['x'],a['y']) for a in saved['agents'].values()}),7)
+        page.reload()
+        expect(page.locator('.node')).to_have_count(7)
+
+    def test_canvas_select_all_delete(self):
+        page=self.nested_canvas()
+        self.selected_agent('search-planner')
+        page.keyboard.press('Control+a')
+        self.assertEqual(page.locator('.node[aria-pressed=true]').count(),3)
+        page.once('dialog',lambda d:d.dismiss())
+        page.keyboard.press('Delete')
+        self.assertEqual(page.locator('.node').count(),3)
+        page.once('dialog',lambda d:d.accept())
+        page.keyboard.press('Backspace')
+        self.assertEqual(page.locator('.node').count(),0)
+        page.keyboard.press('Control+z')
+        self.assertEqual(page.locator('.node[aria-pressed=true]').count(),3)
+        self.assertEqual(page.locator('[data-edge]').count(),2)
+        page.keyboard.press('Escape')
+        self.assertEqual(page.locator('.node[aria-pressed=true]').count(),0)
+
+    def test_canvas_move_rename_duplicate(self):
+        page=self.page
+        press=page.keyboard.press
+        self.selected_agent('search-planner')
+        old=int(page.locator('#x').input_value())
+        press('ArrowRight')
+        press('Shift+ArrowRight')
+        self.assertEqual(int(page.locator('#x').input_value()),old+11)
+        press('Control+d')
+        self.assertEqual(page.locator('.node').count(),4)
+        press('F2')
+        expect(page.locator('#name')).to_be_focused()
+        page.keyboard.type('Draft')
+        press('Enter')
+        press('Control+g')
+        expect(page.locator('#item-id')).to_be_focused(timeout=1200)
+        page.keyboard.press('Escape')
+        self.assertEqual(page.locator('#name').input_value(),'Draft')
+
+    def test_canvas_cut_restore(self):
+        page=self.nested_canvas()
+        original=self.save_new()['design']
+        self.selected_agent('evidence-reviewer')
+        page.keyboard.press('Control+x')
+        self.assertEqual(page.locator('.node').count(),2)
+        page.keyboard.press('Control+v')
+        self.assertEqual(self.export_design(),original)
+        page.keyboard.press('Control+z')
+        self.assertEqual(page.locator('.node').count(),2)
+        page.keyboard.press('Control+z')
+        self.assertEqual(self.export_design(),original)
+
+    def test_canvas_input_shortcuts(self):
+        page=self.page
+        self.selected_agent('search-planner')
+        page.keyboard.press('Control+c')
+        role=page.locator('#role')
+        role.fill('Native text')
+        role.press('Control+a')
+        role.press('Control+c')
+        role.press('End')
+        role.press('Control+v')
+        expect(role).to_have_value('Native textNative text')
+        role.press('Control+z')
+        expect(role).to_be_focused(timeout=1200)
+        expect(role).to_have_value('Native text')
+        self.assertEqual(page.locator('.node').count(),3)
+
+    def test_canvas_card_menu_and_clipboard_scope(self):
+        page=self.page
+        page.locator('[data-node="review-writer"] .node').click(button='right')
+        page.locator('[data-command="c"]').click()
+        page.locator('#card-edit').click()
+        page.locator('[data-command="v"]').click()
+        self.assertEqual(page.locator('.node').count(),4)
+        self.assertIn('Review Writer',page.locator('#name').input_value())
+        page.locator('#card-edit').click()
+        page.keyboard.press('ArrowDown')
+        expect(page.locator('[data-command="x"]')).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(page.locator('#card-menu')).to_be_hidden()
+        page.once('dialog',lambda d:d.accept())
+        page.locator('#projects').click()
+        page.locator('[data-example="nested-teams"]').click()
+        expect(page.locator('[data-nav-group="empty"]')).to_be_visible()
+        page.locator('#card-edit').click()
+        expect(page.locator('[data-command="v"]')).to_be_disabled()
+
+    def test_canvas_zoom_pan_save_and_edge_delete(self):
+        page=self.page
+        press=page.keyboard.press
+        self.selected_agent('search-planner')
+        initial=page.locator('#percent').text_content()
+        page.locator('#in').click()
+        self.assertNotEqual(initial,page.locator('#percent').text_content())
+        press('f')
+        self.assertEqual(initial,page.locator('#percent').text_content())
+        press('h')
+        expect(page.locator('#pan')).to_have_attribute('aria-pressed','true')
+        press('v')
+        expect(page.locator('#select')).to_have_attribute('aria-pressed','true')
+        page.locator('[data-edge="0"]').press('Enter')
+        page.once('dialog',lambda d:d.accept())
+        press('Delete')
+        self.assertEqual(page.locator('[data-edge]').count(),1)
+        press('Control+z')
+        self.assertEqual(page.locator('[data-edge]').count(),2)
+        with page.expect_response(lambda r:r.request.method=='POST' and r.url.endswith('/api/projects')) as saved:
+            press('Control+s')
+        self.assertEqual(saved.value.status,201)
+
+    def test_canvas_modal_and_korean_shortcuts(self):
+        page=self.page
+        page.goto('/?lang=ko')
+        self.selected_agent('search-planner')
+        page.locator('#add-agent').click()
+        page.locator('#node-id').fill('text')
+        page.keyboard.press('Control+a')
+        page.keyboard.press('Backspace')
+        expect(page.locator('#node-id')).to_have_value('')
+        page.keyboard.press('Escape')
+        expect(page.locator('dialog')).to_be_hidden()
+        page.evaluate("""document.body.dispatchEvent(new KeyboardEvent('keydown',
+            {key:'ㅁ',code:'KeyA',ctrlKey:true,bubbles:true}))""")
+        self.assertEqual(page.locator('.node[aria-pressed=true]').count(),3)
+        page.locator('#card-edit').click()
+        expect(page.locator('[data-command="c"]')).to_contain_text('복사')
+        page.locator('[data-command="d"]').click()
+        self.assertEqual(page.locator('.node').count(),6)
+
     def test_role_and_drag_persist_after_reload(self):
         initial = self.save_new()
         node = self.selected_agent("search-planner")
