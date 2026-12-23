@@ -6,7 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from backend import account, quality, roadmap
+from backend import account, quality, roadmap, team_learning
 from backend.git_cycle import GitCycle, require
 from backend.runtime import Runtime, now, read
 from backend.openclaw_cli import execute as cli
@@ -97,6 +97,10 @@ def next_task(db,cfg,job,repo):
     spec = roadmap.plan(ROOT)
     if not spec:
         return None
+    priority = team_learning.assessment(job,spec["queue"])["proposal"]
+    if priority:
+        spec = roadmap.plan(ROOT,priority,spec["packet"]["base"])
+        display(dict(stage="team_improvement", task=priority, reason="repeated_objection"))
     packet = spec["packet"]
     check_remote(ROOT,packet["base"],repo)
     config = roadmap.task_config(cfg,packet)
@@ -254,6 +258,10 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
             used = budget["offset"] + job["round"]
             reason = job.get("stop_reason")
             display(review_summary(job))
+            if reason == "repeated_objection":
+                packet = json.loads(job["input"])
+                queue = roadmap.plan(ROOT,packet["task"],packet["base"])["queue"]
+                display(dict(team_review=team_learning.assessment(job,queue)))
             if can_recheck(job):
                 display(dict(stage="recheck",round=used))
                 _,job = repair(db,cfg,job["id"],True,recheck=True)

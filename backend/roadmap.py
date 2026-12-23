@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import improvement, source_map, examples, designer
+from . import team_learning, improvement, source_map, examples, designer
 from .git_cycle import GitCycle, OID, PRIVATE, require
 from .i18n import tr
 from .quality import read_output
@@ -21,6 +21,7 @@ TEST_REFERENCES = {
 DOCS = ("docs/ROADMAP.md", "docs/ROADMAP_Ko.md")
 # Ranked candidates, never arbitrary paths supplied by the model.
 SCOPES = {
+    "improve": " ".join(team_learning.FILES),
     "1": "frontend/graph.js frontend/graph.test.mjs frontend/app.js frontend/index.html frontend/manage.js frontend/ko.js frontend/style.css",
     "2": "frontend/graph.js frontend/graph.test.mjs frontend/app.js frontend/style.css frontend/index.html frontend/ko.js",
     "3": "frontend/manage.js frontend/graph.test.mjs frontend/graph.js frontend/app.js frontend/ko.js frontend/style.css",
@@ -29,6 +30,7 @@ SCOPES = {
     "agents": "backend/workflow.py backend/test_workflow.py backend/runtime.py backend/deployment.py backend/test_deployment.py",
 }
 PROCEDURES = {
+    "learning": "Append the stated IDs in order to the section list and matching section.1 regression case. Only these JSON files may change. The controller tests the resulting checks.",
     "canvas": "Trace membership by ID. Preserve the saved design and routes. Test empty, shared and cyclic groups. Escape user labels and use the current localization helpers.",
     "editing": "Compare before and after permissions, preserve IDs and undo. Exercise allowed and rejected edits.",
     "routing": "Trace the original input through each handoff. Preserve existing permissions and explicit routes. Distinguish planned from observed behavior.",
@@ -67,6 +69,8 @@ def parse(text):
         heading = re.match(r"^## (\d+)\. ", line)
         if line.startswith("## "):
             section = heading[1] if heading else None
+        elif line in ("### Continuous improvement", "### 지속적 개선"):
+            section = "improve"
         elif line in ("### First implementation slice", "### 첫 구현 범위"):
             section = "routing"
         elif line.startswith(("### Automatic agent registration", "### 실행 중 에이전트 자동 등록")):
@@ -135,11 +139,15 @@ def plan(root, task=None, base=None):
         files.append(NAV_TEST)
     require(any(map(is_test, files)) and any(not is_test(p) for p in files),
             "Scope requires code and tests.", "코드와 테스트가 모두 필요합니다.")
-    skill = {"1":"canvas","2":"canvas","3":"editing","agents":"lifecycle"}.get(section, "routing")
+    skill = {"1":"canvas","2":"canvas","3":"editing","agents":"lifecycle","improve":"learning"}.get(section, "routing")
     tail = docs[DOCS[0]].split(line+"\n", 1)[-1].split("\n## ",1)[0]
     milestone = next((s for s in tail.splitlines() if s.startswith("**Done when**")), "")
     packet = dict(base=base, task=task, goal=line[6:], milestone_context=milestone,
                   procedure={skill:PROCEDURES[skill]}, excerpts={})
+    if section in ("2","3") and set(team_learning.FILES).intersection(tracked):
+        require(set(team_learning.FILES)<=tracked, "Incomplete checklist.", "검사 파일 누락")
+        rules = team_learning.read({n:git(root,"show",base+":"+n) for n in team_learning.FILES})
+        packet["procedure"]["regression"] = [team_learning.CHECKS[i] for i in rules[section]]
     if "backend/agent_turn.py" in tracked:
         packet["protocol"] = "final-v1"
     full, references = {}, {}
@@ -196,6 +204,8 @@ def plan(root, task=None, base=None):
 def planner_brief(packet, job):
     """Refresh task identity even after history compaction. Do not replay source or prior plans."""
     brief = {k:packet[k] for k in ("base","task","goal","milestone_context","completed_in_section") if k in packet}
+    if "regression" in packet["procedure"]:
+        brief["regression"] = packet["procedure"]["regression"]
     feedback = job.get("feedback",{})
     if "planner" in feedback.get("targets",[]):
         brief["revision"] = {k:feedback[k] for k in ("issues","feedback") if k in feedback}
@@ -325,6 +335,8 @@ def draft(spec, edits, job_id, *, complete=True):
         if name.endswith(".py"):
             compile(value, name, "exec", dont_inherit=True)
         changed[name] = value
+    if packet["task"].startswith("improve."):
+        team_learning.validate_change(packet["task"],spec["sources"],changed)
     if create:
         en,ko = [designer.validate(designer.parse(changed[n].encode())) for n in create]
         def topology(design):

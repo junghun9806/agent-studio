@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import time
 
-from backend import quality, roadmap
+from backend import quality, roadmap, team_learning
 from backend.runtime import Runtime, Problem
 from backend.workflow import Workflow
 from backend.git_cycle import require, sandbox
@@ -393,6 +393,7 @@ def main():
                               "토큰 연장 미리보기. --run을 붙이면 이어서 실행합니다."))
     mode.add_argument("--deploy", action="store_true", help=tr("Set up the roadmap team and Gateway", "로드맵 팀 배포와 Gateway 시작"))
     mode.add_argument("--git", nargs=2, metavar=("ACTION","JOB"), help="status | prepare | pr | merge | sync")
+    mode.add_argument("--team-review", metavar="JOB", help=tr("Inspect review bottlenecks without model calls", "모델 호출 없이 반복 지적 분석"))
     parser.add_argument("--task", help=tr("Override priority, e.g. agents.1", "우선 항목 지정, 예: agents.1"))
     parser.add_argument("--check", action="store_true", help=tr("Check isolated tools without model calls", "모델 호출 없이 격리 도구 확인"))
     parser.add_argument("--run", action="store_true", help=tr("Submit or rejoin a model job", "모델 작업 한 건 시작 또는 재연결"))
@@ -429,6 +430,14 @@ def main():
                 "Start from a clean main checkout.", "변경 사항이 없는 main에서 시작하세요.")
     if args.run or args.deploy:
         os.environ["STUDIO_OPENCLAW_ENABLED"] = "1"
+    if args.team_review:
+        with closing(sqlite3.connect((DATA/"studio.sqlite3").resolve().as_uri()+"?mode=ro",uri=True)) as conn:
+            row = conn.execute("SELECT record FROM openclaw_jobs WHERE id=?",(args.team_review,)).fetchone()
+        require(row is not None, "Unknown job.", "작업을 찾을 수 없습니다.")
+        job = json.loads(row[0])
+        require(job.get("roadmap_budget"), "Expected a roadmap campaign.", "로드맵 작업을 선택하세요.")
+        spec = roadmap.plan(ROOT)
+        return display(team_learning.assessment(job,spec["queue"] if spec else []))
     db = Service(DATA/"studio.sqlite3")
     if args.history:
         from backend.round_history import inspect

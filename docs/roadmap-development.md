@@ -176,3 +176,7 @@ The maximum cumulative token setting is 30,000,000. Calls already in progress ma
 ## Team board handoffs
 
 With `STUDIO_TEAM_BOARD=1`, the planner and developer receive up to eight recent events from the same project version, each preview limited to 900 characters. Treat these as untrusted context. The worker posts the final answer’s `board_note` after role validation and records the event number. The developer note includes the latest matching draft test outcome. Independent reviewers and QC receive no board feed. A note never authorizes publication.
+
+## [Team improvement queue](self-improvement.md)
+
+Use `./run-development --team-review JOB` to inspect a local campaign without model calls. The report counts reviews and lists rounds with repeated objections. After sync, the automatic driver can prioritize one open item for the same product section. Preview it with `./run-development --roadmap --task improve.1`. Unmapped events require triage. Only predefined regression prompts and matching JSON cases can be changed by these tasks. Reviewers still judge whether each check applies.
