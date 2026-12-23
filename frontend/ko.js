@@ -98,6 +98,8 @@ export default {
   "Delete": "삭제",
   "<p>Analyzing…</p>": "<p>분석 중…</p>",
   "Group membership": "소속 그룹",
+  "Expand department": "부서 펼치기",
+  "Collapse department": "부서 접기",
   "Project navigation": "프로젝트 탐색",
   "Project overview": "프로젝트 개요",
   "Group issues": "그룹 문제",

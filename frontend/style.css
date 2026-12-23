@@ -213,6 +213,12 @@ nav hr { border: 0; border-top: 1px solid var(--line); width: 40px; margin: 5px 
   stroke-width: 2.4;
 }
 #ghost { stroke-dasharray: 4 4; pointer-events: none; }
+.department { position: absolute; transform: translate(-50%,-50%); border: 1px solid #9cb5e0; border-radius: 14px; background: #e9f0fc70; pointer-events: none; }
+.department.folded { background: #e9f0fc; }
+.department button { pointer-events: auto; cursor: pointer; border: 1px solid #9cb5e0; border-radius: 7px; background: white; color: var(--ink); padding: 6px 10px; max-width: 100%; overflow-wrap: anywhere; }
+.department [data-canvas-group] { position: absolute; top: 3px; left: 5px; }
+.department-references { position: absolute; top: 40px; left: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.department-references button { font-size: 11px; }
 .card { position: absolute; width: 194px; height: 124px; transform: translate(-50%,-50%); }
 .card:hover, .card:has([aria-pressed=true]) { z-index: 2; }
 .node {

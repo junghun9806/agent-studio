@@ -102,15 +102,47 @@ export function removeNode(d,id) {
   d.connections = d.connections.filter(e => e.source !== id && e.target !== id);
 }
 
+// Canvas ownership is by root order, not by label or nested group coordinates.
+// The projection is ephemeral: folding never alters agents, groups or connections.
+export function departmentProjection(d, folded = new Set(), positions = nodes(d)) {
+  const roots = sidebarTree(d).roots, owner = new Map(), departments = {};
+  const members = node => [...node.members,...node.children.flatMap(members)];
+  for (const root of roots) {
+    const ids = [...new Set(members(root))];
+    ids.forEach(id => { if (!owner.has(id)) owner.set(id,root.id); });
+    departments[root.id] = {ids, owned:[], references:[]};
+  }
+  const visible = {...positions};
+  let spare = Math.max(250,...Object.values(positions).map(p => p.x + width/2)) + 180;
+  for (const root of roots) {
+    const group = departments[root.id];
+    group.owned = group.ids.filter(id => owner.get(id) === root.id);
+    group.references = group.ids.filter(id => owner.get(id) !== root.id);
+    const cards = group.owned.map(id => positions[id]).filter(Boolean);
+    const left = cards.length ? Math.min(...cards.map(p => p.x-width/2))-20 : spare;
+    const right = cards.length ? Math.max(...cards.map(p => p.x+width/2))+20 : spare+width+40;
+    const top = cards.length ? Math.min(...cards.map(p => p.y-height/2))-64 : 120;
+    const bottom = cards.length ? Math.max(...cards.map(p => p.y+height/2))+20 : top+height+84;
+    if (!cards.length) spare = right+40;
+    group.rect = {x:(left+right)/2,y:(top+bottom)/2,w:right-left,h:bottom-top};
+    group.header = {x:left+Math.min((right-left)/2,width/2+10),y:top+23,w:Math.min(right-left,width+20),h:42};
+    if (folded.has(root.id)) group.owned.forEach(id => delete visible[id]);
+  }
+  const endpoint = id => owner.has(id) && folded.has(owner.get(id))
+    ? departments[owner.get(id)].header : positions[id];
+  return {owner,departments,visible,endpoint};
+}
+
 export function bounds(items) {
   const entries = Object.values(items);
   if (!entries.length) entries.push({x: 250, y: 170});
   let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
   for (const p of entries) {
-    x = Math.min(x, p.x - width/2);
-    y = Math.min(y, p.y - height/2);
-    right = Math.max(right, p.x + width/2);
-    bottom = Math.max(bottom, p.y + height/2);
+    const w = p.w ?? width, h = p.h ?? height;
+    x = Math.min(x, p.x - w/2);
+    y = Math.min(y, p.y - h/2);
+    right = Math.max(right, p.x + w/2);
+    bottom = Math.max(bottom, p.y + h/2);
   }
   return {x,y,w:right-x,h:bottom-y};
 }
@@ -129,19 +161,20 @@ export function zoomAt(view,x,y,z) {
 export function reveal(view, node, rect) {
   const w = rect.right - rect.left, h = rect.bottom - rect.top;
   if (!node || !view || !Number.isFinite(view.z) || view.z <= 0 || w <= 0 || h <= 0) return view;
-  const z = Math.min(view.z, w / width, h / height);
+  const nw = node.w ?? width, nh = node.h ?? height;
+  const z = Math.min(view.z, w / nw, h / nh);
   if (z !== view.z) return {z, x:(rect.left + rect.right)/2 - node.x*z,
     y:(rect.top + rect.bottom)/2 - node.y*z};
-  const left = view.x + (node.x - width/2)*z, top = view.y + (node.y - height/2)*z;
-  const dx = left < rect.left ? rect.left - left : left + width*z > rect.right ? rect.right - left - width*z : 0;
-  const dy = top < rect.top ? rect.top - top : top + height*z > rect.bottom ? rect.bottom - top - height*z : 0;
-  return dx || dy ? {...view, x:view.x+dx, y:view.y+dy} : view;
+  const left = view.x + (node.x - nw/2)*z, top = view.y + (node.y - nh/2)*z;
+  const dx = left < rect.left ? rect.left - left : left + nw*z > rect.right ? rect.right - left - nw*z : 0;
+  const dy = top < rect.top ? rect.top - top : top + nh*z > rect.bottom ? rect.bottom - top - nh*z : 0;
+  return Math.abs(dx)>1e-9 || Math.abs(dy)>1e-9 ? {...view, x:view.x+dx, y:view.y+dy} : view;
 }
 
 export function edgePath(a,b,items) {
-  const x = a.x + width/2 + 6, u = b.x - width/2 - 6;
-  const obstructed = Object.values(items).some(p => p.x > x && p.x < u &&
-    Math.abs(p.y-a.y-(b.y-a.y)*(p.x-x)/(u-x)) < height/2);
+  const x = a.x + (a.w ?? width)/2 + 6, u = b.x - (b.w ?? width)/2 - 6;
+  const obstructed = Object.values(items).some(p => p !== a && p !== b && p.x > x && p.x < u &&
+    Math.abs(p.y-a.y-(b.y-a.y)*(p.x-x)/(u-x)) < (p.h ?? height)/2);
   if (u > x && !obstructed) {
     const mid = (x+u)/2;
     return `M${x},${a.y} C${mid},${a.y} ${mid},${b.y} ${u},${b.y}`;

@@ -38,6 +38,66 @@ export async function verifyNavigation({$, click, tick}) {
   };
   const baseline = await sampleDownload();
   assert.deepEqual(baseline,shipped);
+  {
+    const canvasGroup = id => [...document.querySelectorAll('[data-canvas-group]')].find(button => button.dataset.canvasGroup === id);
+    const canvasCard = id => [...document.querySelectorAll('[data-node]')].find(card => card.dataset.node === id);
+    const stable = Object.fromEntries(['search-planner','review-writer'].map(id =>
+      [id,[canvasCard(id).style.left,canvasCard(id).style.top]]));
+    assert.equal(canvasGroup('empty').getAttribute('aria-expanded'),'true');
+    assert.equal(canvasGroup('research').getAttribute('aria-expanded'),'true');
+    assert.equal(document.querySelectorAll('[data-canvas-ref="evidence-reviewer"]').length,1);
+    for (let i=0; i<3; i++) {
+      canvasGroup('research').click();
+      assert.equal(canvasGroup('research').getAttribute('aria-expanded'),'false');
+      assert.equal(canvasCard('evidence-reviewer'),undefined);
+      assert.equal(document.querySelectorAll('[data-edge]').length,shipped.connections.length);
+      assert.equal(document.querySelectorAll('[data-department]').length,3);
+      assert.deepEqual([canvasCard('search-planner').style.left,canvasCard('search-planner').style.top],stable['search-planner']);
+      canvasGroup('research').click();
+      assert.equal(canvasGroup('research').getAttribute('aria-expanded'),'true');
+      assert.deepEqual([canvasCard('review-writer').style.left,canvasCard('review-writer').style.top],stable['review-writer']);
+    }
+    canvasGroup('research').click();
+    shippedMember('structure','evidence-reviewer').click();
+    assert.equal(canvasGroup('research').getAttribute('aria-expanded'),'true');
+    assert.equal(document.querySelectorAll('[data-node="evidence-reviewer"]').length,1);
+    assert.deepEqual(await sampleDownload(),baseline);
+
+    // UI zoom is approximately 2x (207%); 24 CSS px must retain a 12-unit drag.
+    const canvas = $('#canvas'), cardBefore = [canvasCard('review-writer').style.left,canvasCard('review-writer').style.top];
+    const others = Object.fromEntries(['search-planner','evidence-reviewer'].map(id =>
+      [id,[canvasCard(id).style.left,canvasCard(id).style.top]]));
+    $('#percent').click();
+    for (let i=0; i<4; i++) $('#in').click();
+    assert.equal($('#percent').textContent,'207%');
+    const target = canvasCard('review-writer').querySelector('.node');
+    const captureNode = target.setPointerCapture, captureCanvas = canvas.setPointerCapture;
+    const hitTest = document.elementFromPoint;
+    target.setPointerCapture = canvas.setPointerCapture = () => {};
+    document.elementFromPoint = () => target;
+    try {
+      canvas.onpointerdown({button:0,target,clientX:100,clientY:100,pointerId:21,shiftKey:false});
+      canvas.onpointermove({clientX:124,clientY:100,pointerId:21});
+      assert.equal(parseFloat(canvasCard('review-writer').style.left)-parseFloat(cardBefore[0]),12);
+      canvas.onpointerup({clientX:124,clientY:100,pointerId:21});
+      assert.equal(parseFloat(canvasCard('review-writer').style.left)-parseFloat(cardBefore[0]),12);
+      assert.equal(canvasCard('review-writer').style.top,cardBefore[1]);
+      for (const [id,position] of Object.entries(others))
+        assert.deepEqual([canvasCard(id).style.left,canvasCard(id).style.top],position);
+      assert.deepEqual((await sampleDownload()).connections,baseline.connections);
+    } finally {
+      if (captureNode === undefined) delete target.setPointerCapture;
+      else target.setPointerCapture = captureNode;
+      if (captureCanvas === undefined) delete canvas.setPointerCapture;
+      else canvas.setPointerCapture = captureCanvas;
+      if (hitTest === undefined) delete document.elementFromPoint;
+      else document.elementFromPoint = hitTest;
+    }
+    $('#undo').click();
+    assert.deepEqual(await sampleDownload(),baseline);
+    assert.deepEqual([canvasCard('review-writer').style.left,canvasCard('review-writer').style.top],cardBefore);
+    $('#fit').click();
+  }
   const statusBefore = $('#status').textContent, hashBefore = location.hash;
   const undoBefore = $('#undo').disabled, redoBefore = $('#redo').disabled;
   shippedGroup('structure').click();

@@ -96,7 +96,7 @@
 
 ## 2. 계층별 캔버스 탐색
 
-- [ ] 최상위 부서를 접고 펼칠 수 있게 표시합니다. 팀을 펼칠 때 주변 노드 위치를 유지합니다.
+- [x] 최상위 부서를 접고 펼칠 수 있게 표시합니다. 팀을 펼칠 때 주변 노드 위치를 유지합니다. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 - [ ] 클릭으로 선택하고, 펼치기 버튼으로 열고, 팀 제목을 두 번 눌러 집중합니다. 키보드 조작도 지원합니다.
 - [ ] 선택한 팀을 캔버스에 맞추고 현재 경로를 표시합니다. 복귀할 때 이전 확대율, 위치, 선택을 복원합니다.
 - [ ] 화면상 출발점, 도착점과 방향이 같은 연결을 묶고 실제 양 끝점을 확인할 수 있게 합니다. 그룹 내부 연결도 보존합니다.

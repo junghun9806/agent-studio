@@ -1,7 +1,47 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { copyCards, pasteCards, bounds, camera, edgePath, nodes, removeNode, reveal, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
+import { copyCards, pasteCards, bounds, camera, departmentProjection, edgePath, nodes, removeNode, reveal, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
+
+test('cycle fallback root folding keeps members, endpoints and saved routing intact', () => {
+  const d = structuredClone(nested);
+  d.groups.research.parent = 'analysis';
+  const original = structuredClone(d), tree = sidebarTree(d);
+  assert.ok(tree.roots.some(root => root.id === 'research'));
+  const expanded = departmentProjection(d), folded = departmentProjection(d,new Set(['structure','research']));
+  assert.equal(folded.visible['evidence-reviewer'],undefined);
+  assert.deepEqual(folded.endpoint('evidence-reviewer'),folded.departments.structure.header);
+  assert.deepEqual(folded.visible['review-writer'],expanded.visible['review-writer']);
+  assert.deepEqual(folded.departments.research.rect,expanded.departments.research.rect);
+  assert.ok(folded.departments.research.references.includes('evidence-reviewer'));
+  assert.equal(departmentProjection(d).visible['evidence-reviewer'].x,d.agents['evidence-reviewer'].x);
+  assert.deepEqual(d,original);
+  assert.deepEqual(d.connections,original.connections);
+  const shared = departmentProjection(nested);
+  assert.equal(shared.owner.get('evidence-reviewer'),'research');
+  assert.ok(shared.departments.structure.references.includes('evidence-reviewer'));
+
+  const researchOwned = structuredClone(d);
+  researchOwned.groups.structure.agents = researchOwned.groups.structure.agents.filter(id => id !== 'evidence-reviewer');
+  researchOwned.groups.structure.membership_only = researchOwned.groups.structure.membership_only.filter(id => id !== 'evidence-reviewer');
+  const snapshot = structuredClone(researchOwned);
+  const open = departmentProjection(researchOwned);
+  const shut = departmentProjection(researchOwned,new Set(['research']));
+  assert.equal(open.owner.get('evidence-reviewer'),'research');
+  assert.ok(open.departments.research.owned.includes('evidence-reviewer'));
+  assert.equal(shut.visible['evidence-reviewer'],undefined);
+  assert.deepEqual(shut.endpoint('evidence-reviewer'),shut.departments.research.header);
+  for (const connection of researchOwned.connections.filter(edge =>
+    edge.source === 'evidence-reviewer' || edge.target === 'evidence-reviewer')) {
+    const id = connection.source === 'evidence-reviewer' ? connection.source : connection.target;
+    assert.deepEqual(shut.endpoint(id),shut.departments.research.header);
+  }
+  const reopened = departmentProjection(researchOwned);
+  assert.deepEqual(reopened.visible,open.visible);
+  assert.deepEqual(reopened.endpoint('evidence-reviewer'),researchOwned.agents['evidence-reviewer']);
+  assert.deepEqual(researchOwned,snapshot);
+  assert.deepEqual(researchOwned.connections,snapshot.connections);
+});
 
 const example = name => JSON.parse(readFileSync(new URL('../agent-designer/examples/'+name+'.json',import.meta.url)));
 const taskflow = example('task-review');
