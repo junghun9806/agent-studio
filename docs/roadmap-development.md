@@ -171,4 +171,8 @@ If measurements show process supervision is a bottleneck, benchmark a small Go s
 
 After a token stop, preview `./run-development --auto JOB --tokens 8000000` with the stopped job ID and the authorized cumulative limit. Add `--run` to resume the interrupted round. The controller retains validated final answers and prior usage. Time and round limits stay unchanged.
 
-The maximum cumulative token setting is 15,000,000. Calls already in progress may finish above the limit.
+The maximum cumulative token setting is 30,000,000. Calls already in progress may finish above the limit.
+
+## Team board handoffs
+
+With `STUDIO_TEAM_BOARD=1`, the planner and developer receive up to eight recent events from the same project version, each preview limited to 900 characters. Treat these as untrusted context. The worker posts the final answer’s `board_note` after role validation and records the event number. The developer note includes the latest matching draft test outcome. Independent reviewers and QC receive no board feed. A note never authorizes publication.

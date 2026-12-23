@@ -25,6 +25,15 @@ class BoardTest(unittest.TestCase):
     def read(self,cursor=0):
         return invoke(self.service,'board_read',dict(project_id=self.project,version=1,cursor=cursor),read_only=True)
 
+    def test_recent_scoped_and_redacted(self):
+        from backend.board import recent
+        for i in range(9):
+            self.post("note",body=str(i)+" user"+"@example.org")
+        job=dict(project_id=self.project,version=1)
+        rows=recent(self.service,job,None)
+        self.assertEqual([r["body"] for r in rows],[str(i)+" [redacted]" for i in range(1,9)])
+        self.assertEqual(recent(self.service,dict(job,version=2),None),[])
+
     def test_claim_and_finish(self):
         task=self.post('task')['seq']
         with ThreadPoolExecutor(2) as pool:

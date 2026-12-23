@@ -22,13 +22,31 @@ class TurnTests(unittest.TestCase):
         self.calls = []
         self.costs = []
 
-    def run_role(self, messages, role="developer", board=None):
+    def run_role(self, messages, role="developer", board=None, board_context=None):
         def request(prompt):
             self.calls.append(json.loads(prompt))
             value = messages[len(self.calls)-1]
             return {"agent":role,"output":json.dumps(value),"usage":{"total":4}}
         return conversation(role,"task",self.job,request,lambda u,n:self.costs.append(u["total"]),
-                            lambda:False,self.root,root=self.root,spec=self.spec,board=board)
+                            lambda:False,self.root,root=self.root,spec=self.spec,board=board,board_context=board_context)
+
+    def test_board_handoff_after_valid_final(self):
+        self.job["round"] = 2
+        posts = []
+        def post(event):
+            posts.append(event)
+            return dict(seq=42)
+        with patch("backend.agent_turn.check_draft",return_value={"passed":True}):
+            step = self.run_role([
+                dict(status="working",action="test"),
+                dict(status="final",answer=dict(board_note="invalid")),
+                dict(status="final",answer=dict(use_draft=True,board_note="checked"))],
+                board=post,board_context=[dict(seq=41)])
+        self.assertEqual(self.calls[0]["board_events"],[dict(seq=41)])
+        self.assertEqual(len(posts),1)
+        self.assertIn("draft suite=passed checked",posts[0]["body"])
+        self.assertEqual(step["board_seq"],42)
+        self.assertNotIn("board_note",json.loads(step["output"]))
 
     def test_board_round_trip(self):
         step=self.run_role([dict(status="working", action="board_read", cursor=0),

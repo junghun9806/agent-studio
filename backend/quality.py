@@ -8,7 +8,7 @@ from . import designer, loop
 from .workflow import Problem, valid_targets
 
 
-MAX_TOKENS = 15_000_000
+MAX_TOKENS = 30_000_000
 
 
 def policy(raw, plan):

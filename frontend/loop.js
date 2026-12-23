@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-export const maxTokens = 15_000_000;
+export const maxTokens = 30_000_000;
 // Review controls share a policy format with HTTP and MCP.
 const ids = text => text.split(',').map(v=>v.trim()).filter(Boolean);
 const labels = {passed:t("Passed"),pause_condition:t("Pause condition met"),condition_unmet:t("Additional condition unmet"),

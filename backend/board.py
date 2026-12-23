@@ -1,5 +1,7 @@
 """Append-only team events. The browser and MCP clients share one trusted operator."""
+from contextlib import closing
 import json
+from .git_cycle import PRIVATE
 from .designer import parse
 from .i18n import tr
 
@@ -65,6 +67,17 @@ def handle(db, project, version, cursor, method, body):
     return 201,dict(seq=seq,task=task or (seq if kind=='task' else None),owner=owner)
 
 
+def recent(service, job, folder):
+    """Small, version-scoped context. Older entries remain available by cursor."""
+    from .openclaw_cli import redact
+    with closing(service._connect()) as db:
+        rows = db.execute("""SELECT seq,kind,actor,task,body FROM board_events
+            WHERE project=? AND version=? ORDER BY seq DESC LIMIT 8""",
+            (job['project_id'],job['version'])).fetchall()
+    return [dict(row,body=PRIVATE.sub('[redacted]',redact(row['body'],folder))[:900])
+            for row in reversed(rows)]
+
+
 def channel(service, job, agent, folder):
     """Bind identity and version at the worker, outside model-controlled JSON."""
     from .openclaw_cli import redact
@@ -81,12 +94,12 @@ def channel(service, job, agent, folder):
             if status==200:
                 result.pop('jobs',None)
                 for event in result['events']:
-                    event['body']=redact(event['body'],folder)
+                    event['body']=PRIVATE.sub('[redacted]',redact(event['body'],folder))
         elif obj['action']=='board_post':
             if set(obj)-{'status','action','task','target','kind','body'} or not isinstance(obj.get('body',''),str):
                 raise ValueError('Unexpected board fields.')
             event=dict(actor=agent,kind=obj.get('kind'),task=obj.get('task',0),
-                       target=obj.get('target',''),body=redact(obj.get('body',''),folder))
+                       target=obj.get('target',''),body=PRIVATE.sub('[redacted]',redact(obj.get('body',''),folder)))
             status,result=service.request('POST',url,json.dumps(event).encode())
         else:
             raise ValueError('Unknown board action.')

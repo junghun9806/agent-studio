@@ -569,15 +569,17 @@ class Runtime:
                         job["elapsed"] = elapsed + time.monotonic() - started
                         self.store(job)
 
-                shared = None
+                shared = board_context = None
                 if spec and agent in ("planner","developer") and os.getenv("STUDIO_TEAM_BOARD")=="1":
-                    from .board import channel
+                    from .board import channel, recent
                     from .service import Service
-                    shared = channel(Service(self.db), job, agent, folder)
+                    service = Service(self.db)
+                    shared = channel(service, job, agent, folder)
+                    board_context = recent(service, job, folder)
                 context = self.planner_session(job["project_id"]) if planning else nullcontext(session)
                 with context as session:
                     step = conversation(agent,message,job,request,progress,cancel,folder,root=ROOT,spec=spec,
-                                        request_time=request_time, board=shared)
+                                        request_time=request_time, board=shared, board_context=board_context)
             else:
                 step = request(message)
             step = plan.decode(agent, step)
