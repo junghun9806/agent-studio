@@ -3,7 +3,7 @@ import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
 import { openClaw } from './openclaw.js';
-import { copyCards, pasteCards, agent, bounds, camera, clamp, edgePath, groupDiagnostics, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
+import { copyCards, pasteCards, agent, bounds, camera, clamp, departmentProjection, edgePath, groupDiagnostics, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
 
 const $ = s => document.querySelector(s);
 setupLanguage(discard);
@@ -142,6 +142,7 @@ function load(design,record) {
   clipboard = null;
   multi.clear();
   collapsedGroups.clear();
+  canvasCollapsedDepartments.clear();
   $('#tree-search').value = '';
   selection = Object.keys(nodes(d))[0] ?? null;
   tab = 'edit';
@@ -239,12 +240,22 @@ function badge(id) {
     key.includes('writ') ? ['violet','write'] : [['blue','bot'],['green','bot'],['violet','bot']][Object.keys(d.agents).indexOf(id)%3];
   return `<i class="badge ${color}">${icon(shape)}</i>`;
 }
+const canvasCollapsedDepartments = new Set();
+const projection = (positions = nodes(d)) => departmentProjection(d,canvasCollapsedDepartments,positions);
+const displayed = (p = projection()) => ({...p.visible,...Object.fromEntries(Object.entries(p.departments)
+  .map(([id,g]) => ['department:'+id,canvasCollapsedDepartments.has(id) ? g.header : g.rect]))});
 function drawNodes() {
-  const entries = Object.entries(nodes(d));
-  $('#empty').hidden = !!entries.length;
+  const p = projection(), entries = Object.entries(p.visible);
+  const focus = document.activeElement?.closest?.('[data-canvas-group]')?.dataset.canvasGroup;
+  $('#empty').hidden = !!Object.keys(nodes(d)).length;
   $('#counts').innerHTML = `${icon('bot')}${t("Agent")} ${Object.keys(d.agents).length} <b>·</b> ${t("Channel")} ${Object.keys(d.channels).length} <b>·</b> ${t("Link")} ${d.connections.length}`;
-  $('#nodes').innerHTML = entries.map(([id,n],i) => `
-    <div class="card" data-node="${id}">
+  $('#nodes').innerHTML = Object.entries(p.departments).map(([id,g]) => {
+    const folded = canvasCollapsedDepartments.has(id), r = folded ? g.header : g.rect;
+    return `<div class="department ${folded ? 'folded' : ''}" data-department="${esc(id)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">
+      <button type="button" data-canvas-group="${esc(id)}" aria-expanded="${!folded}" aria-label="${esc(t(folded ? 'Expand department' : 'Collapse department'))}: ${esc(d.groups[id].name || id)}">${esc(d.groups[id].name || id)}</button>
+      ${folded ? '' : `<div class="department-references">${g.references.map(ref => `<button type="button" data-canvas-ref="${esc(ref)}">${esc(label(ref))}</button>`).join('')}</div>`}</div>`;
+  }).join('') + entries.map(([id,n],i) => `
+    <div class="card" data-node="${esc(id)}">
       <button class="node" aria-label="${esc(label(id))}" aria-pressed="${isSelected(id)}">
         <span class="row">${badge(id)}<small>${agent(d,id) ? 'AGENT' : 'CHANNEL'} ${String(i+1).padStart(2,'0')}</small></span>
         <strong>${esc(label(id))}</strong>
@@ -259,6 +270,19 @@ function drawNodes() {
     element.querySelector('.node').onclick = e => clickNode(e,id);
     element.querySelector('.right').onclick = () => edgeDialog(id);
   });
+  document.querySelectorAll('[data-canvas-group]').forEach(button => {
+    button.onclick = () => {
+      const id = button.dataset.canvasGroup;
+      if (canvasCollapsedDepartments.has(id)) canvasCollapsedDepartments.delete(id);
+      else canvasCollapsedDepartments.add(id);
+      drawNodes();
+      [...document.querySelectorAll('[data-canvas-group]')].find(el => el.dataset.canvasGroup === id)?.focus();
+    };
+  });
+  document.querySelectorAll('[data-canvas-ref]').forEach(button => {
+    button.onclick = () => activateTreeAgent(button.dataset.canvasRef);
+  });
+  if (focus) [...document.querySelectorAll('[data-canvas-group]')].find(el => el.dataset.canvasGroup === focus)?.focus();
   drawEdges();
 }
 function position(element,n) {
@@ -266,9 +290,12 @@ function position(element,n) {
   element.style.top = n.y+'px';
 }
 function drawEdges(all = nodes(d)) {
+  const p = projection(all), visible = displayed(p);
   $('#edges g').innerHTML = d.connections.map(({source,target},i) => {
-    const path = edgePath(all[source],all[target],all);
-    return `<g data-edge="${i}" tabindex="0" role="button" aria-label="${source} → ${target}" aria-pressed="${selection === i}">
+    const a = p.endpoint(source), b = p.endpoint(target);
+    if (!a || !b) return '';
+    const path = edgePath(a,b,visible);
+    return `<g data-edge="${i}" tabindex="0" role="button" aria-label="${esc(source)} → ${esc(target)}" aria-pressed="${selection === i}">
       <path d="${path}" class="hit"/><path d="${path}" marker-end="url(#arrow)"/></g>`;
   }).join('');
   document.querySelectorAll('[data-edge]').forEach(el => {
@@ -279,12 +306,12 @@ function drawEdges(all = nodes(d)) {
 }
 function minimap() {
   if (!view) return;
-  const all = nodes(d), b = bounds(all);
+  const all = displayed(), b = bounds(all);
   const {x,y,z} = view;
   const mini = $('#minimap');
   mini.setAttribute('viewBox',`${b.x-90} ${b.y-180} ${b.w+180} ${b.h+360}`);
   mini.innerHTML = `<rect class="frame" x="${-x/z}" y="${-y/z}" width="${canvas.clientWidth/z}" height="${canvas.clientHeight/z}"/>` +
-    Object.entries(all).map(([id,n])=>`<rect x="${n.x-width/2}" y="${n.y-height/2}" width="${width}" height="${height}" rx="16" fill="${isSelected(id)?'#598bfb':'#b0c0db'}"/>`).join('');
+    Object.entries(all).map(([id,n])=>`<rect x="${n.x-(n.w ?? width)/2}" y="${n.y-(n.h ?? height)/2}" width="${n.w ?? width}" height="${n.h ?? height}" rx="16" fill="${isSelected(id)?'#598bfb':'#b0c0db'}"/>`).join('');
 }
 $('#minimap').onclick = e => {
   const pt = new DOMPoint(e.clientX,e.clientY).matrixTransform($('#minimap').getScreenCTM().inverse());
@@ -305,17 +332,18 @@ let treeRevealId = null, canvasSize;
 function fit() {
   treeRevealId = null;
   canvasSize = {w:canvas.clientWidth,h:canvas.clientHeight};
-  view = camera(nodes(d),canvasSize.w,canvasSize.h);
+  view = camera(displayed(),canvasSize.w,canvasSize.h);
   transform();
 }
 function revealAgent(id) {
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  // Reserve the canvas toolbars when there is room, without changing the zoom for visible nodes.
   const rect = {left:12, right:w-12, top:h>310 ? 80 : 8, bottom:h>310 ? h-130 : h-8};
   view = reveal(view,d.agents[id],rect);
   transform();
 }
 function activateTreeAgent(id) {
+  const owner = projection().owner.get(id);
+  if (owner && canvasCollapsedDepartments.delete(owner)) drawNodes();
   choose(id);
   treeRevealId = id;
   // On narrow screens the inspector overlays the canvas rather than resizing it.
@@ -387,7 +415,7 @@ function cancelGesture() {
   else drawNodes();
 }
 canvas.onpointerdown = e => {
-  if (drag || e.button !== 0 || e.target.closest('.toolbar,#toggle,#minimap,#empty,[data-edge]')) return;
+  if (drag || e.button !== 0 || e.target.closest('.toolbar,#toggle,#minimap,#empty,[data-edge],.department')) return;
   const card = e.target.closest('.card');
   const id = card?.dataset.node;
   const pan = canvas.classList.contains('pan');
