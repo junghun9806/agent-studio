@@ -22,6 +22,7 @@ let undo = [], redo = [], clipboard;
 let multi = new Set();
 const isSelected = id => selection===id || multi.has(id);
 const selectedIds = () => multi.size ? [...multi] : typeof selection==='string' ? [selection] : [];
+const isGroupSelection = () => selection?.kind === 'group';
 function chooseMany(ids) {
   const unique = [...new Set(ids)];
   choose(unique.length===1 ? unique[0] : null,false,unique.length>1 ? unique : []);
@@ -143,6 +144,8 @@ function load(design,record) {
   multi.clear();
   collapsedGroups.clear();
   canvasCollapsedDepartments.clear();
+  focusedGroupId = overviewCamera = returnControl = null;
+  $('#focus-overview').hidden = true;
   $('#tree-search').value = '';
   selection = Object.keys(nodes(d))[0] ?? null;
   tab = 'edit';
@@ -241,18 +244,87 @@ function badge(id) {
   return `<i class="badge ${color}">${icon(shape)}</i>`;
 }
 const canvasCollapsedDepartments = new Set();
-const projection = (positions = nodes(d)) => departmentProjection(d,canvasCollapsedDepartments,positions);
+let focusedGroupId = null, overviewCamera = null, returnControl = null;
+$('#focus-overview').textContent = t('Back to overview');
+function exitGroupFocus(restore = false) {
+  if (!focusedGroupId) return;
+  const previous = overviewCamera, control = returnControl;
+  focusedGroupId = overviewCamera = returnControl = null;
+  $('#focus-overview').hidden = true;
+  if (restore && previous) { view = previous; transform(); }
+  if (restore) {
+    const button = [...document.querySelectorAll('[data-canvas-group], [data-canvas-focus]')]
+      .find(el => el.dataset[control?.role] === control?.id);
+    (button || $('#tree-items [data-nav-overview]')).focus();
+  }
+}
+function focusGroup(id, role = 'canvasFocus') {
+  const group = projection().departments[id];
+  if (!group) return;
+  if (!focusedGroupId) overviewCamera = {...view};
+  focusedGroupId = id;
+  returnControl ??= {id,role};
+  $('#focus-overview').hidden = false;
+  const frame = canvasCollapsedDepartments.has(id) ? group.header : group.rect;
+  const items = {group:frame};
+  if (!canvasCollapsedDepartments.has(id)) for (const ref of group.references) {
+    const node = nodes(d)[ref];
+    if (node) items[ref] = node;
+  }
+  view = camera(items,canvas.clientWidth,canvas.clientHeight);
+  transform();
+}
+$('#focus-overview').onclick = () => exitGroupFocus(true);
+const projection = (positions = nodes(d)) => {
+  const p = departmentProjection(d,canvasCollapsedDepartments,positions);
+  const foldedEndpoint = new Map();
+  function visit(node, root, parent) {
+    const ids = [...new Set([...node.members,...node.children.flatMap(child => visit(child,root,node.id))])];
+    if (parent !== null) {
+      const owned = ids.filter(id => p.owner.get(id) === root);
+      const references = ids.filter(id => p.owner.get(id) !== root);
+      const cards = (owned.length ? owned : references).map(id => positions[id]).filter(Boolean);
+      const base = (p.departments[parent] || p.departments[root]).rect;
+      const left = cards.length ? Math.min(...cards.map(c => c.x-width/2))-12 : base.x-base.w/2+24;
+      const right = cards.length ? Math.max(...cards.map(c => c.x+width/2))+12 : left+width+24;
+      const top = cards.length ? Math.min(...cards.map(c => c.y-height/2))-42 : base.y-base.h/2+46;
+      const bottom = cards.length ? Math.max(...cards.map(c => c.y+height/2))+12 : top+height+64;
+      const rect = {x:(left+right)/2,y:(top+bottom)/2,w:right-left,h:bottom-top};
+      const header = {x:left+Math.min((right-left)/2,width/2+10),y:top+21,w:Math.min(right-left,width+20),h:42};
+      p.departments[node.id] = {ids,owned,references,rect,header,parent};
+      if (canvasCollapsedDepartments.has(node.id)) for (const id of owned) {
+        delete p.visible[id];
+        if (!foldedEndpoint.has(id)) foldedEndpoint.set(id,header);
+      }
+    }
+    return ids;
+  }
+  for (const root of sidebarTree(d).roots) visit(root,root.id,null);
+  const originalEndpoint = p.endpoint;
+  p.endpoint = id => p.owner.has(id) && canvasCollapsedDepartments.has(p.owner.get(id))
+    ? originalEndpoint(id) : foldedEndpoint.get(id) || originalEndpoint(id);
+  return p;
+};
 const displayed = (p = projection()) => ({...p.visible,...Object.fromEntries(Object.entries(p.departments)
   .map(([id,g]) => ['department:'+id,canvasCollapsedDepartments.has(id) ? g.header : g.rect]))});
 function drawNodes() {
   const p = projection(), entries = Object.entries(p.visible);
-  const focus = document.activeElement?.closest?.('[data-canvas-group]')?.dataset.canvasGroup;
+  const focused = document.activeElement?.closest?.('[data-canvas-group], [data-canvas-disclosure], [data-canvas-focus]');
+  const focusRole = focused && ['canvasGroup','canvasDisclosure','canvasFocus'].find(role => role in focused.dataset);
+  const focusId = focusRole && focused.dataset[focusRole];
   $('#empty').hidden = !!Object.keys(nodes(d)).length;
   $('#counts').innerHTML = `${icon('bot')}${t("Agent")} ${Object.keys(d.agents).length} <b>·</b> ${t("Channel")} ${Object.keys(d.channels).length} <b>·</b> ${t("Link")} ${d.connections.length}`;
-  $('#nodes').innerHTML = Object.entries(p.departments).map(([id,g]) => {
+  const shown = ([,g]) => {
+    for (let parent = g.parent; parent; parent = p.departments[parent]?.parent)
+      if (canvasCollapsedDepartments.has(parent)) return false;
+    return true;
+  };
+  $('#nodes').innerHTML = Object.entries(p.departments).filter(shown).map(([id,g]) => {
     const folded = canvasCollapsedDepartments.has(id), r = folded ? g.header : g.rect;
-    return `<div class="department ${folded ? 'folded' : ''}" data-department="${esc(id)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">
-      <button type="button" data-canvas-group="${esc(id)}" aria-expanded="${!folded}" aria-label="${esc(t(folded ? 'Expand department' : 'Collapse department'))}: ${esc(d.groups[id].name || id)}">${esc(d.groups[id].name || id)}</button>
+    return `<div class="department ${folded ? 'folded' : ''} ${isGroupSelection() && selection.id === id ? 'selected' : ''}" ${g.parent ? 'data-team' : 'data-department'}="${esc(id)}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">
+      <div class="department-actions"><button type="button" data-canvas-group="${esc(id)}" aria-pressed="${isGroupSelection() && selection.id === id}" aria-label="${esc(t('Select department'))}: ${esc(d.groups[id].name || id)}">${esc(d.groups[id].name || id)}</button>
+      <button type="button" data-canvas-disclosure="${esc(id)}" aria-expanded="${!folded}" aria-label="${esc(t(folded ? 'Expand department' : 'Collapse department'))}: ${esc(d.groups[id].name || id)}">${folded ? '▸' : '▾'}</button>
+      <button type="button" data-canvas-focus="${esc(id)}" aria-label="${esc(t('Focus department'))}: ${esc(d.groups[id].name || id)}">${esc(t('Focus'))}</button></div>
       ${folded ? '' : `<div class="department-references">${g.references.map(ref => `<button type="button" data-canvas-ref="${esc(ref)}">${esc(label(ref))}</button>`).join('')}</div>`}</div>`;
   }).join('') + entries.map(([id,n],i) => `
     <div class="card" data-node="${esc(id)}">
@@ -271,18 +343,25 @@ function drawNodes() {
     element.querySelector('.right').onclick = () => edgeDialog(id);
   });
   document.querySelectorAll('[data-canvas-group]').forEach(button => {
+    button.onclick = () => choose({kind:'group',id:button.dataset.canvasGroup});
+    button.ondblclick = () => focusGroup(button.dataset.canvasGroup,'canvasGroup');
+  });
+  document.querySelectorAll('[data-canvas-disclosure]').forEach(button => {
     button.onclick = () => {
-      const id = button.dataset.canvasGroup;
+      const id = button.dataset.canvasDisclosure;
       if (canvasCollapsedDepartments.has(id)) canvasCollapsedDepartments.delete(id);
       else canvasCollapsedDepartments.add(id);
       drawNodes();
-      [...document.querySelectorAll('[data-canvas-group]')].find(el => el.dataset.canvasGroup === id)?.focus();
     };
+  });
+  document.querySelectorAll('[data-canvas-focus]').forEach(button => {
+    button.onclick = () => focusGroup(button.dataset.canvasFocus);
   });
   document.querySelectorAll('[data-canvas-ref]').forEach(button => {
     button.onclick = () => activateTreeAgent(button.dataset.canvasRef);
   });
-  if (focus) [...document.querySelectorAll('[data-canvas-group]')].find(el => el.dataset.canvasGroup === focus)?.focus();
+  if (focusRole) [...document.querySelectorAll('[data-canvas-group], [data-canvas-disclosure], [data-canvas-focus]')]
+    .find(el => el.dataset[focusRole] === focusId)?.focus();
   drawEdges();
 }
 function position(element,n) {
@@ -330,6 +409,7 @@ function transform() {
 }
 let treeRevealId = null, canvasSize;
 function fit() {
+  exitGroupFocus();
   treeRevealId = null;
   canvasSize = {w:canvas.clientWidth,h:canvas.clientHeight};
   view = camera(displayed(),canvasSize.w,canvasSize.h);
@@ -342,6 +422,7 @@ function revealAgent(id) {
   transform();
 }
 function activateTreeAgent(id) {
+  exitGroupFocus();
   const owner = projection().owner.get(id);
   if (owner && canvasCollapsedDepartments.delete(owner)) drawNodes();
   choose(id);
@@ -584,7 +665,7 @@ function renderNavigation() {
       ? `${named(issue.groupId)}: ${t('Missing parent')} (${esc(issue.parentId)})`
       : `${t('Group cycle')}: ${issue.groupIds.map(named).join(', ')}`}</li>`;
   }).join('')}</ul>` : '';
-  container.querySelector('[data-nav-overview]').onclick = () => choose(null);
+  container.querySelector('[data-nav-overview]').onclick = () => { exitGroupFocus(true); choose(null); };
   container.querySelectorAll('[data-nav-agent]').forEach(button => {
     button.onclick = () => activateTreeAgent(button.dataset.navAgent);
   });
@@ -603,6 +684,7 @@ function renderNavigation() {
     .find(button => focusOccurrence ? button.dataset.navOccurrence === focusOccurrence : button.dataset[focusKind] === focusId)?.focus();
 }
 function render() {
+  if (focusedGroupId && !projection().departments[focusedGroupId]) exitGroupFocus();
   bindField($('#project-name'),d,'name');
   drawNodes();
   renderNavigation();
@@ -616,6 +698,11 @@ function choose(id, show = true, ids = []) {
   selection = id;
   tab = 'edit';
   syncNavigationSelection();
+  document.querySelectorAll('[data-canvas-group]').forEach(button => {
+    const selected = isGroupSelection() && selection.id === button.dataset.canvasGroup;
+    button.setAttribute('aria-pressed',String(selected));
+    button.closest('.department').classList.toggle('selected',selected);
+  });
   document.querySelectorAll('.node').forEach(button => {
     button.setAttribute('aria-pressed',String(isSelected(button.closest('.card').dataset.node)));
   });
@@ -678,16 +765,22 @@ function field(key) {
 
 function inspect() {
   const edge = typeof selection === 'number';
+  const group = isGroupSelection();
   const isAgent = typeof selection === 'string' && agent(d,selection);
-  panel.innerHTML = `<div class="panel-head row"><h2>${edge?t("Link"):isAgent?t("Agent"):selection?t("Channel"):t("Design")} ${t("Properties")}</h2>
+  panel.innerHTML = `<div class="panel-head row"><h2>${group?t('Group'):edge?t("Link"):isAgent?t("Agent"):selection?t("Channel"):t("Design")} ${t("Properties")}</h2>
     <button id="hide" title="${t("Close panel")}" aria-label="${t("Close panel")}">${icon('x')}</button></div>
-    ${selection !== null ? `<div class="tabs">
+    ${selection !== null && !group ? `<div class="tabs">
       <button id="edit" aria-selected="${tab === 'edit'}">${t("Settings")}</button>
       <button id="access" aria-selected="${tab === 'access'}">${isAgent?t("Access & paths"):t("Path analysis")}</button>
     </div>` : ''}
     <div class="panel-body"></div>`;
   $('#hide').onclick = () => showPanel(false);
   const box = $('.panel-body');
+  if (group) {
+    const entry = d.groups[selection.id];
+    box.innerHTML = entry ? `<div class="identity"><strong>${esc(entry.name || selection.id)}</strong></div><p>${esc(t('Department overview'))}</p><p>${esc(entry.description || '')}</p>` : '';
+    return;
+  }
   if (multi.size) {
     const agents = selectedIds().filter(id=>agent(d,id));
     box.innerHTML = `<h3>${t("Selected cards")} · ${multi.size}</h3>
