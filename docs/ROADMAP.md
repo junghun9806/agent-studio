@@ -97,7 +97,7 @@ Trace one task from Experiment Designer through Result Analyst and Icon Designer
 ## 2. Explore the canvas at different levels
 
 - [x] Show top-level departments as collapsible containers. Keep nearby nodes stable as a team expands. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
-- [ ] Use a single click to select, a disclosure button to expand and a double-click on the team header to focus. Provide keyboard equivalents.
+- [x] Use a single click to select, a disclosure button to expand and a double-click on the team header to focus. Provide keyboard equivalents. — [frontend/app.js](../frontend/app.js) · [frontend/index.html](../frontend/index.html) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 - [ ] Fit the focused team's boundary within the canvas. Show a breadcrumb and restore the previous zoom, position and selection on return.
 - [ ] Combine connections with the same visible source, destination and direction. Let users inspect the original endpoints. Keep internal connections available inside the group.
 - [ ] Define how shared agents appear when several parent groups are visible. Test a single canvas node with links from each membership before introducing duplicate visual nodes.
