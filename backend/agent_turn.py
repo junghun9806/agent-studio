@@ -6,7 +6,7 @@ import re
 import subprocess
 import tempfile
 
-from . import quality, roadmap, suite_evidence
+from . import quality, roadmap, suite_evidence, workshop
 from .git_cycle import PRIVATE
 from .i18n import tr
 from .openclaw_cli import RuntimeErrorResponse as Problem, redact
@@ -131,7 +131,7 @@ def repair_sites(spec, edits, report):
     return sites
 
 
-def conversation(agent, message, job, request, progress, cancel, folder, *, root=None, spec=None, request_time=None, board=None, board_context=None, diagnostic=None):
+def conversation(agent, message, job, request, progress, cancel, folder, *, root=None, spec=None, request_time=None, board=None, board_context=None, diagnostic=None, library=None):
     instructions = CONTRACT
     if board:
         instructions += (
@@ -223,7 +223,11 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
     if spec:
         instructions += (" Session history is context only. Use the current task, base and candidate. "
                          "Recheck earlier claims against current sources and evidence. Judge this revision independently.")
+    if library:
+        instructions += " "+workshop.PROMPT
     initial = dict(protocol=instructions,task=message)
+    if library:
+        initial["skill_matches"] = workshop.suggestions(library,spec["packet"]["goal"])
     if spec:
         initial["revision"] = dict(task=spec["packet"]["task"],base=spec["packet"].get("base"),
                                    round=job.get("round"),offset=job.get("roadmap_budget",{}).get("offset",0))
@@ -266,6 +270,12 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             if status == "final":
                 require(set(obj)=={"status","answer"}, "Final requires only status and answer.")
                 answer = validate(agent,obj["answer"],scope() if spec else None,job,draft)
+                if library and "skill_proposal" in answer:
+                    proposal = workshop.clean(answer.pop("skill_proposal"),folder)
+                    if proposal:
+                        step["skill_proposal"] = proposal
+                    else:
+                        actions.append("proposal_rejected")
                 if recovering:
                     require(len(tests)==2 and answer["edits"]==tests[-1][0] and tests[-1][1].get("passed"),
                             "A diagnostic retry requires a changed, passing draft. Otherwise report blocked.")
@@ -296,6 +306,12 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             action = obj.get("action")
             if action == "continue":
                 result = "Continue your task. Return final when ready."
+            elif library and action == "skill_search":
+                query = obj.get("query")
+                require(isinstance(query,str) and 0<len(query.strip())<=240,"Provide a short symptom or task.")
+                result = workshop.suggestions(library,query)
+            elif library and action == "skill_read":
+                result = workshop.detail(library,obj.get("name"))
             elif board and action in ("board_read","board_post"):
                 result = board(obj)
             elif action == "request_time" and request_time:
