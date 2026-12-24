@@ -734,3 +734,30 @@ class RoadmapTests(unittest.TestCase):
             child["steps"] = parent["steps"]
             parent["continued_by"] = "other"
             self.assertEqual(develop.legacy_steps(self.db,child),[])
+
+    def test_improvement_changes_next_packet_but_not_product_status(self):
+        from .team_learning import FILES
+        (self.root/"backend").mkdir()
+        for name,content in zip(FILES,('{"2":["stable_layout"],"3":["stable_membership"]}',
+                                       '{"2.1":["stable_layout"],"3.1":["stable_membership"]}')):
+            (self.root/name).write_text(content+"\n")
+        for name,heading in zip(roadmap.DOCS,("Continuous improvement","지속적 개선")):
+            with (self.root/name).open("a") as out:
+                out.write("## 2. Canvas\n- [ ] Canvas\n### "+heading+"\n- [ ] Improve\n")
+        self.git("add",".")
+        self.git("commit","-qm","queue")
+        old = roadmap.plan(self.root,"2.1")["packet"]
+        spec = roadmap.plan(self.root,"improve.1")
+        self.assertEqual(set(spec["sources"]),set(FILES))
+        edits = [dict(file=name,before='"stable_layout"',after='"stable_layout","cycle_owner","zoom_drag"')
+                 for name in FILES]
+        with self.assertRaises(ValueError):
+            roadmap.draft(spec,[dict(edits[0],file="backend/quality.py"),edits[1]],"a"*32)
+        patch,_ = roadmap.draft(spec,edits,"a"*32)
+        subprocess.run(["git","apply","-"],input=patch["patch"],text=True,cwd=self.root,check=True)
+        self.git("commit","-qam","improve")
+        updated = roadmap.plan(self.root,"2.1")
+        self.assertNotIn("improve.1",updated["queue"])
+        self.assertEqual(roadmap.plan(self.root,"2.1",old["base"])["packet"],old)
+        self.assertIn("24 CSS",roadmap.planner_brief(updated["packet"],{}))
+        self.assertIn("24 CSS",roadmap.task_config(self.cfg,updated["packet"])["loop"]["context"])

@@ -66,12 +66,17 @@ export async function verifyNavigation({$, click, tick}) {
     assert.equal(header.getAttribute('aria-label'),'Select department: Research');
     assert.equal(focusButton('research').getAttribute('aria-label'),'Focus department: Research');
     assert.equal(focusButton('research').textContent,'Focus');
+    const shortcutErrors = [];
+    const captureError = event => shortcutErrors.push(event.message);
+    window.addEventListener('error',captureError);
     const shortcut = key => document.dispatchEvent(new window.KeyboardEvent('keydown',{key,bubbles:true}));
     for (const key of ['Delete','Backspace','ArrowLeft','ArrowRight','ArrowUp','ArrowDown']) {
       shortcut(key);
       assert.equal(canvasHeader('research').getAttribute('aria-pressed'),'true',key);
       assert.deepEqual(await sampleDownload(),baseline,`${key} must not edit a selected group`);
     }
+    window.removeEventListener('error',captureError);
+    assert.deepEqual(shortcutErrors,[]);
     canvasGroup('research').focus();
     canvasGroup('research').click();
     assert.equal(document.activeElement,canvasGroup('research'));

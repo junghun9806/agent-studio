@@ -1154,7 +1154,7 @@ document.onkeydown = e => {
     document.activeElement?.blur();
     return $('#save').click();
   }
-  if (e.target.matches('input,textarea,select') || e.target.isContentEditable) {
+  if (e.target.matches?.('input,textarea,select') || e.target.isContentEditable) {
     if (e.key==='Enter' && e.target.matches('aside input,#project-name')) {
       e.preventDefault();
       e.target.blur();

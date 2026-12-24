@@ -133,3 +133,10 @@ Trace one task from Experiment Designer through Result Analyst and Icon Designer
 ## Maintaining this roadmap
 
 Keep one active milestone. When a task is completed, check its box and link the implementation or test that demonstrates it. Record unresolved decisions beside the affected task. Update the baseline when a milestone ships. Keep credentials, private project data and live run logs out of this document.
+
+## [Development team improvements](self-improvement.md)
+
+### Continuous improvement
+
+- [ ] Add cycle_owner and zoom_drag to section 2 checks. Extend its regression case with both IDs, preserving existing checks.
+- [ ] Add undo_membership and clipboard_isolation to section 3 checks. Extend its regression case with both IDs, preserving existing checks.
