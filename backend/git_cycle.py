@@ -310,3 +310,30 @@ class GitCycle:
                 "Merge tree or local state differs. Inspect manually.", "병합 결과 또는 로컬 상태가 다릅니다.")
         self.git("merge","--ff-only",merged)
         self.save(stage="synced")
+        # A busy ref or an offline remote must not turn a completed sync into a failed merge.
+        try:
+            self.cleanup_synced()
+        except (OSError,subprocess.SubprocessError):
+            self.save(cleanup="deferred")
+
+    def cleanup_synced(self):
+        """Retire only the verified candidate. Never touch draft or user branches."""
+        commit = self.state.get("commit","")
+        if (self.state.get("stage")!="synced" or not OID.fullmatch(commit)
+                or not re.fullmatch(r"refs/heads/studio/[0-9a-f]{20}",self.ref)):
+            return
+        self.git("merge-base","--is-ancestor",commit,self.state["merged"])
+        self.git("merge-base","--is-ancestor",self.state["merged"],"refs/heads/main")
+        def tip(ref):
+            return self.git("for-each-ref","--format=%(refname) %(objectname) %(symref)",ref).splitlines()
+        local = tip(self.ref)
+        if ("branch "+self.ref in self.git("worktree","list","--porcelain").splitlines()
+                or local not in ([],[self.ref+" "+commit])):
+            self.save(cleanup="preserved")
+            return
+        if local:
+            self.git("update-ref","--no-deref","-d",self.ref,commit)
+        self.save(cleanup="retired")
+        tracking = "refs/remotes/origin/"+self.branch
+        if tip(tracking)==[tracking+" "+commit] and not self.git("ls-remote","--heads","origin",self.ref):
+            self.git("update-ref","--no-deref","-d",tracking,commit)

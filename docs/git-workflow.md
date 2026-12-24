@@ -39,3 +39,7 @@ python3 scripts/improve.py --next-from "$JOB"
 ```
 
 Sync requires a clean main checkout and the exact tested tree in the merge commit. It stops on divergence. Use status for local records under `data/git-cycles/`. Keep these records until sync completes. The final command previews the next task. Only a separate live run starts another cycle.
+
+## Branch cleanup
+
+Enable automatic head branch deletion in GitHub repository settings to remove merged PR branches. After a successful Studio sync, the local controller removes its own merged `studio/*` branch only if the tip matches the approved commit and no worktree uses it. It drops the matching remote-tracking ref only after confirming the remote branch is gone. A late remote deletion may leave a stale tracking ref until a pruning fetch. The `development/*` histories used for draft recovery stay local. Check the sync receipt for `retired`, `preserved` or `deferred`.

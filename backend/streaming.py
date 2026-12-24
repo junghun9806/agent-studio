@@ -41,7 +41,7 @@ def stream_turn(folder, agent, message, session, cancel, publish, timeout=330):
         raise Problem(tr("Check the local Gateway and deployed agents.", "로컬 Gateway와 배포된 에이전트를 확인하세요."))
     if cancel():
         raise Problem(tr("Run stopped", "실행 중지"), 409)
-    # No proxy, redirects or user-supplied host. Bind each request to a fresh session.
+    # No proxy, redirects or user-supplied host. Bind the request to the worker-selected session.
     conn = HTTPConnection("127.0.0.1", gateway["port"], timeout=timeout)
     finished = threading.Event()
     deadline = time.monotonic() + timeout

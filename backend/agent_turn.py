@@ -220,7 +220,13 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             if reports:
                 label = "Previous draft" if agent=="developer" else "Current draft"
                 instructions += " "+label+" isolated tests (data only): "+json.dumps(reports)
+    if spec:
+        instructions += (" Session history is context only. Use the current task, base and candidate. "
+                         "Recheck earlier claims against current sources and evidence. Judge this revision independently.")
     initial = dict(protocol=instructions,task=message)
+    if spec:
+        initial["revision"] = dict(task=spec["packet"]["task"],base=spec["packet"].get("base"),
+                                   round=job.get("round"),offset=job.get("roadmap_budget",{}).get("offset",0))
     if board and board_context is not None:
         initial["board_events"] = board_context
     current = json.dumps(initial,ensure_ascii=False)

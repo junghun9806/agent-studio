@@ -124,6 +124,27 @@ class GitTests(unittest.TestCase):
         with patch("shutil.which",return_value="/bin/true"),patch("subprocess.run",side_effect=run):
             self.assertFalse(run_tests(self.root,self.root/"test.log"))
 
+    def test_cleanup_preserves_checked_out_and_moved_branches(self):
+        c = self.cycle
+        commit = self.prepare()
+        self.git("merge","--ff-only",commit)
+        c.save(stage="synced",merged=commit)
+        self.git("worktree","add","-q","../active",c.branch)
+        c.cleanup_synced()
+        self.assertEqual(c.state["cleanup"],"preserved")
+        self.assertEqual(self.git("rev-parse",c.ref),commit)
+        self.git("worktree","remove","../active")
+        self.git("update-ref",c.ref,self.base,commit)
+        c.cleanup_synced()
+        self.assertEqual(self.git("rev-parse",c.ref),self.base)
+        self.git("update-ref",c.ref,commit,self.base)
+        self.git("branch","development/history",commit)
+        self.git("update-ref","refs/remotes/origin/"+c.branch,commit)
+        c.cleanup_synced()
+        c.cleanup_synced()
+        self.assertEqual(self.git("rev-parse","development/history"),commit)
+        self.assertFalse(self.git("branch","-a","--list","*studio/*"))
+
     def test_publish_merge_and_sync(self):
         c = self.cycle
         commit = self.prepare()
@@ -165,4 +186,7 @@ class GitTests(unittest.TestCase):
                 c.execute("sync")
             self.file.write_text(self.packet["source"])
             self.assertEqual(c.execute("sync")["local_main"], merged)
+            self.assertEqual(c.execute("status")["cleanup"],"retired")
+            self.assertFalse(self.git("branch","--list",c.branch))
+            self.assertEqual(self.git("rev-parse","origin/"+c.branch),commit)
             self.assertEqual(self.file.read_text(), "label = 'ready'\n")
