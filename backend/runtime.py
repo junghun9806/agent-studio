@@ -454,29 +454,52 @@ class Runtime:
                     write(self.root / "gateway-error.json", {"message": errors[-1]})
                 stop.unlink(missing_ok=True)
 
-    @contextmanager
     def planner_session(self, project_id):
-        """Adopt the last stored Planner session once, then pin it per project."""
-        registry = self.root / "planner-sessions.json"
+        return self.roadmap_session(project_id, "planner", {})
+
+    @contextmanager
+    def roadmap_session(self, project_id, agent, packet):
+        """Pin distinct role sessions across retries and worker restarts."""
+        project_role = agent in ("planner", "architect")
+        task = None if project_role else packet["task"]
+        goal = None if project_role else packet["goal"]
+        # Keep the existing planner registry and lock usable during an upgrade.
+        registry = self.root / ("planner-sessions.json" if agent=="planner" else "roadmap-sessions.json")
+        key = project_id if agent=="planner" else json.dumps([project_id,agent,task,goal])
         with self.lock():
             sessions = read(registry)
-            if project_id not in sessions:
+            if key not in sessions:
+                # Adopt the last completed session, including jobs from before the registry.
                 with closing(sqlite3.connect(self.db)) as db:
-                    row = db.execute("""
-                        SELECT json_extract(step.value,'$.session_id')
+                    rows = db.execute("""
+                        SELECT json_extract(step.value,'$.session_id'), json_extract(j.record,'$.input')
                         FROM openclaw_jobs AS j, json_each(j.record,'$.steps') AS step
                         WHERE json_extract(j.record,'$.project_id')=?
-                          AND json_extract(step.value,'$.agent')='planner'
+                          AND json_extract(step.value,'$.agent')=?
                           AND json_type(step.value,'$.session_id')='text'
-                        ORDER BY j.rowid DESC LIMIT 1""",(project_id,)).fetchone()
-                sessions[project_id] = str(UUID(row[0]) if row else uuid4())
+                          AND (? OR json_extract(step.value,'$.status')='final')
+                        ORDER BY j.rowid DESC""",(project_id,agent,agent=="planner"))
+                    for old_id, payload in rows:
+                        try:
+                            old = {} if agent=="planner" else json.loads(payload)
+                            if agent!="planner" and (not isinstance(old,dict) or old.get("protocol")!="final-v1"):
+                                continue
+                            if not project_role and (old.get("task"),old.get("goal"))!=(task,goal):
+                                continue
+                            sessions[key] = str(UUID(old_id))
+                            break
+                        except (TypeError,ValueError,RecursionError):
+                            continue
+                    else:
+                        sessions[key] = str(uuid4())
                 write(registry,sessions)
-            session = str(UUID(sessions[project_id]))
-        with (self.root / ("planner-"+session+".lock")).open("a") as handle:
+            session = str(UUID(sessions[key]))
+        prefix = "planner-" if agent=="planner" else "roadmap-"
+        with (self.root / (prefix+session+".lock")).open("a") as handle:
             try:
                 fcntl.flock(handle,fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise Problem(tr("Planner session already active.", "Planner 세션이 이미 사용 중입니다."),409) from None
+                raise Problem(tr("Role session already active.", "역할 세션이 이미 사용 중입니다."),409) from None
             yield session
 
     def work(self, key):
@@ -580,7 +603,8 @@ class Runtime:
                     service = Service(self.db)
                     shared = channel(service, job, agent, folder)
                     board_context = recent(service, job, folder)
-                context = self.planner_session(job["project_id"]) if planning else nullcontext(session)
+                context = (self.roadmap_session(job["project_id"],agent,spec["packet"])
+                           if spec else nullcontext(session))
                 with context as session:
                     step = conversation(agent,message,job,request,progress,cancel,folder,root=ROOT,spec=spec,
                                         request_time=request_time, board=shared, board_context=board_context, diagnostic=diagnostic)

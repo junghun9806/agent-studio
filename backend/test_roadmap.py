@@ -337,6 +337,47 @@ class RoadmapTests(unittest.TestCase):
         with Runtime(self.database).planner_session(project) as session:
             self.assertEqual(session,previous)
 
+    def test_role_sessions_follow_project_or_task(self):
+        from .runtime import Runtime
+        from uuid import UUID
+        rt = Runtime(self.database)
+        project = self.cfg["project_id"]
+        first = dict(self.spec["packet"],protocol="final-v1")
+        other = dict(first,task="1.2",goal="Search")
+        ids = set()
+        for agent in self.cfg["path"]:
+            with rt.roadmap_session(project,agent,first) as session:
+                ids.add(UUID(session))
+                with self.assertRaises(Problem), rt.roadmap_session(project,agent,first):
+                    pass
+                with rt.roadmap_session("other",agent,first) as separate:
+                    self.assertNotEqual(session,separate)
+            with Runtime(self.database).roadmap_session(project,agent,dict(first,base="b"*40)) as again:
+                self.assertEqual(session,again)
+            for packet in (other,dict(first,goal="Replacement")):
+                with rt.roadmap_session(project,agent,packet) as later:
+                    self.assertEqual(session==later,agent in ("planner","architect"))
+        self.assertEqual(len(ids),len(self.cfg["path"]))
+
+    def test_role_session_upgrade_prefers_matching_completed_work(self):
+        from .runtime import Runtime
+        from uuid import uuid4
+        rt = Runtime(self.database)
+        packet = dict(self.spec["packet"],protocol="final-v1")
+        job = self.reviewed()
+        project = job["project_id"]
+        for task in (packet,dict(packet,task="1.2")):
+            previous = str(uuid4())
+            rt.store(dict(job,id=uuid4().hex,input=json.dumps(task),
+                          steps=[dict(agent=role,status="final",session_id=previous)
+                                 for role in ["developer","architect"]]))
+            if task==packet:
+                original = previous
+        with rt.roadmap_session(project,"developer",packet) as session:
+            self.assertEqual(session,original)
+        with rt.roadmap_session(project,"architect",packet) as session:
+            self.assertEqual(session,previous)
+
     def test_source_map_and_planner_brief(self):
         from .agent_turn import read_sources
         for name in ("backend/source_map.py","backend/agent_turn.py",roadmap.NAV_TEST,roadmap.BROWSER_CHECKS,"integration/editor.mjs"):

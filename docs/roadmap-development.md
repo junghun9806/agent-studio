@@ -18,7 +18,9 @@
 
 These commands preview the next open task, check the isolated tools, and print the exact model input locally. Keep input private. The default order is numbered milestones, then the task routing and agent management proposals. Use `--task agents.1` to prioritize automatic role selection or `--task routing.1` for instructions and skills. IDs use the current section and checkbox position, including completed rows. Keep both languages in the same order.
 
-The Planner reuses the saved OpenClaw session for the same project. To keep the scope clear after compaction or history loss, each brief includes the pinned commit, current checkbox, milestone criteria and a summary of the last completed item in that section when available. Directed feedback and operator notes accompany revisions. Other roles use separate sessions and a file map to request source on demand. See the [development model split](improvement.md).
+Planner and Architect each keep a separate OpenClaw session for the roadmap project. QA, Developer, Reviewer, QC and Maintainer each keep their own session across rounds and restarts for the same project, task ID and goal. A new task or a changed goal starts fresh sessions for these five roles. On upgrade, Studio adopts the most recent matching completed session when available. A role cannot use the same session concurrently.
+
+Each turn identifies the current task, base commit and round. Earlier conversation may be stale or compacted. Source access and review evidence still depend on the current candidate. No token savings are assumed. This policy applies only to the built-in roadmap workflow. See the [development model split](improvement.md).
 
 ## Start or rejoin a model run
 
