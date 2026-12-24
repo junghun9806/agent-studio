@@ -17,7 +17,7 @@ import threading
 import time
 from uuid import UUID, uuid4
 
-from . import designer, account, workflow, quality
+from . import designer, account, workflow, quality, workshop
 from .openclaw_cli import ROOT, RuntimeErrorResponse as Problem, binary, environment, execute, redact, terminate, turn, turn_seconds
 
 
@@ -358,6 +358,16 @@ class Runtime:
                 raise Problem(tr("Check the CLI list response format.", "CLI 목록 응답 형식을 확인하세요."))
             field = "key" if key == "models" else "name"
             return {key: [row[field] for row in rows if isinstance(row, dict) and isinstance(row.get(field), str)]}
+        if method=="POST" and path=="/workshop/search":
+            role,query,offset = (data.get(k) for k in ("role","query","offset"))
+            if (role not in workshop.ROLES or role not in read(self.active).get("agents",[])
+                    or not isinstance(query,str) or len(query)>240 or type(offset)!=int or offset<0):
+                raise Problem(tr("Check role, query and offset.", "역할, 검색어, 시작 위치를 확인하세요."),422)
+            try:
+                rows = workshop.Catalog(self.folder(),role).search(query,offset=offset,limit=51)
+            except (OSError,ValueError,sqlite3.Error):
+                raise Problem(tr("Workshop index unavailable.", "스킬 색인을 확인하세요.")) from None
+            return dict(role=role,skills=rows[:50],next_offset=offset+50 if len(rows)>50 else None)
         if method=="POST" and path=="/preview":
             plan=workflow.Workflow(self.project(data),data.get("path"),"parallel")
             return quality.preview(plan,data)
@@ -605,9 +615,15 @@ class Runtime:
                     board_context = recent(service, job, folder)
                 context = (self.roadmap_session(job["project_id"],agent,spec["packet"])
                            if spec else nullcontext(session))
+                library = None
+                if spec and agent in workshop.ROLES and folder.is_dir():
+                    try:
+                        library = workshop.Catalog(folder,agent)
+                    except (ValueError,OSError):
+                        save(agent+" workshop unavailable")
                 with context as session:
                     step = conversation(agent,message,job,request,progress,cancel,folder,root=ROOT,spec=spec,
-                                        request_time=request_time, board=shared, board_context=board_context, diagnostic=diagnostic)
+                                        request_time=request_time, board=shared, board_context=board_context, diagnostic=diagnostic, library=library)
             else:
                 step = request(message)
             step = plan.decode(agent, step)

@@ -6,7 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from backend import account, quality, roadmap, team_learning
+from backend import account, quality, roadmap, team_learning, workshop
 from backend.git_cycle import GitCycle, require
 from backend.runtime import Runtime, now, read
 from backend.openclaw_cli import execute as cli
@@ -288,6 +288,9 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
                 repo = cycle.remote()
             state = promote(rt,job,cycle,repo,next_base=next_base)
             display(dict(stage=state["stage"],merged=state["merged"],pr=state["url"]))
+            proposals = workshop.collect(rt.folder(),rt.job(job["id"]),state)
+            if proposals:
+                display(dict(workshop=proposals))
             limits = continuation_budget(job,rounds)
             reload_synced(base,state,job,limits)
             job = next_task(db,cfg,dict(job,roadmap_budget=limits),repo)

@@ -64,6 +64,8 @@ register("get_run", "Fetch a simulation with steps, input and exact saved design
 RUNTIME_TOOLS = {
     "status": ("GET", "status", {}, "Inspect local OpenClaw availability, active deployment and Gateway."),
     "models": ("GET", "models", {}, "List model IDs known to the isolated OpenClaw CLI."),
+    "workshop_search": ("POST","workshop/search",{"role":STRING,"query":STRING,"offset":{"type":"integer","minimum":0}},
+        "Search Studio Workshop metadata by role (planner, architect, qa, developer) and symptom. Empty query lists all. Start at offset 0."),
     "skills": ("GET", "skills", {}, "List installed skill names. This does not enable skills."),
     "import": ("POST", "import", {}, "Read the operator-selected OpenClaw design without saving."),
     "deploy": ("POST", "deploy", {**VERSION, "model": STRING}, "Deploy a saved version with a provider/model default. Stop the Gateway first."),
@@ -98,8 +100,8 @@ RUNTIME_TOOLS = {
 }
 for operation, (verb, route, schema, description) in RUNTIME_TOOLS.items():
     name = "openclaw_" + operation
-    register(name, description, schema, write=verb != "GET" and operation not in ("import","preview"))
-    tools[name]["annotations"]["openWorldHint"] = operation not in ("preview","approve")
+    register(name, description, schema, write=verb != "GET" and operation not in ("import","preview","workshop_search"))
+    tools[name]["annotations"]["openWorldHint"] = operation not in ("preview","approve","workshop_search")
 
 
 def invoke(service, name, args, read_only=False):
