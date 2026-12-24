@@ -178,6 +178,50 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(packet["base"],self.git("rev-parse","HEAD"))
         self.assertTrue(any("Git "+branch in line for line in result["logs"]))
 
+    @patch.dict("os.environ", STUDIO_TEAM_BOARD="1")
+    def test_worker_clarifies_and_requires_fresh_review(self):
+        from .runtime import Runtime, write
+        (self.root/"backend").mkdir()
+        (self.root/"backend/agent_turn.py").write_text("# explicit completion\n")
+        self.git("add","backend")
+        self.git("commit","-qm","enable final")
+        packet = roadmap.plan(self.root)["packet"]
+        cfg = roadmap.task_config(self.cfg,packet)
+        rt = Runtime(self.database)
+        write(rt.active,dict(project_id=cfg["project_id"],version=cfg["version"],generation="mock"))
+        discussions, revisions = [], []
+        def turn(folder,agent,text,session,*rest):
+            message = json.loads(text)
+            if "clarification" in message:
+                discussions.append((agent, session, message))
+                answer = (dict(question="Which viewport?") if agent=="developer"
+                          else dict(criterion=agent+" check at 720px"))
+            else:
+                if agent=="developer":
+                    revisions.append(text)
+                pending = len(revisions) < 3
+                body = {"planner":{"steps":["plan"],"board_note":"plan"},"architect":{"design":"design"},
+                        "qa":{"acceptance_tests":["check"]},"developer":{"edits":self.edits,"board_note":"draft"},
+                        "maintainer":dict(decision="revise" if pending else "author_review",critical_errors=0,
+                            scores=dict(correctness=99,coverage=98),issues=["panel"] if pending else [],
+                            targets=["developer"] if pending else [],feedback="Fix panel" if pending else "")}
+                answer = body.get(agent,{"verdict":"revise" if pending else "pass"})
+            return dict(agent=agent,output=json.dumps(dict(status="final",answer=answer)),usage={"total":5})
+        with patch("backend.runtime.ROOT",self.root), patch.object(rt,"healthy",return_value=True), \
+                patch.object(rt,"launch"), patch("backend.runtime.alive",return_value=True), \
+                patch.object(rt,"worker_exited",return_value=False), patch("backend.runtime.turn",side_effect=turn):
+            job = rt.start(dict(cfg,mode="parallel",input=json.dumps(packet,ensure_ascii=False)))
+            rt.work(job["id"])
+            result = rt.job(job["id"])
+        self.assertEqual(result.get("stop_reason"),"passed",result.get("error"))
+        self.assertEqual([r["reason"] for r in result["reviews"]],["retry","clarified_objection","passed"])
+        self.assertEqual([a for a,_,_ in discussions],["developer","reviewer","qc"])
+        self.assertEqual(len({s for _,s,_ in discussions}),3)
+        self.assertNotIn("reviewer check",str(discussions[-1]))
+        self.assertIn("qc check at 720px",revisions[-1])
+        self.assertEqual(result["tokens_used"],(7+4+3+4)*5)
+        self.assertGreater(result["reviews"][1]["clarification"]["board_seq"],0)
+
     def test_campaign_budget_stops_at_five_and_preserves_original_job(self):
         from .runtime import Runtime
         rt = Runtime(self.database)
