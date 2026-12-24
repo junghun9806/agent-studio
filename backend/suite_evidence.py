@@ -21,6 +21,12 @@ def failure(log, error, files):
         return dict(kind="sandbox_unavailable")
     if "ERR_MODULE_NOT_FOUND" in text or "ModuleNotFoundError" in text or "MODULE_NOT_FOUND" in text:
         return dict(kind="dependency_missing")
+    # jsdom can report nonfatal event exceptions before the terminating Node error.
+    terminal = list(re.finditer(r"(?m)^("+"|".join(ERRORS)+r")(?: \[ERR_ASSERTION\])?: ",text))
+    if terminal:
+        tail = text[terminal[-1].start():]
+        if re.search(r"(?m)^ +at ",tail):
+            text = tail
     found = re.search(r"\b("+"|".join(ERRORS)+r")\b",text)
     if not found and not re.search(r"(?m)^(?:FAIL:|ERROR:|not ok )",text):
         return dict(kind="incomplete")
@@ -32,6 +38,15 @@ def failure(log, error, files):
                         r"is not a constructor)\s*$", text)
     if symptom:
         result["symptom"] = symptom[1]
+    if result["error"]=="TypeError":
+        method = re.search(r"(?m)^TypeError: [^\n]{1,180}\.(click|matches|focus|map|filter|forEach|querySelector|addEventListener|setPointerCapture) is not a function\s*$",text)
+        missing = re.search(r"(?m)^TypeError: Cannot read properties of (null|undefined) ",text)
+        if method:
+            result.update(symptom="is not a function",method=method[1])
+            if method[1]=="click":
+                result["hint"]="Check the element type. For SVG use dispatchEvent with a bubbling MouseEvent."
+        elif missing:
+            result["symptom"]="cannot read properties of "+missing[1]
     locations = []
     for match in LOC.finditer(text):
         if match[1] in files:

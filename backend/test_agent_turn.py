@@ -161,6 +161,22 @@ class TurnTests(unittest.TestCase):
         self.assertEqual(failure(log,ValueError(),files),dict(kind="sandbox_unavailable"))
         self.assertEqual(failure(log,subprocess.TimeoutExpired("test",1),files),dict(kind="timeout"))
 
+    def test_terminal_error_wins_over_jsdom_noise(self):
+        from .suite_evidence import failure
+        log = self.root/"suite.log"
+        log.write_text("Error: Uncaught [TypeError: e.target.matches is not a function]\n"
+                       "    at shortcut (file:///src/frontend/app.js:22:5)\n"
+                       "TypeError: document.querySelector(...).click is not a function\n"
+                       "    at verifyNavigation (file:///src/integration/navigation.test.mjs:169:47)\n")
+        report = failure(log,ValueError(),{"frontend/app.js","integration/navigation.test.mjs"})
+        self.assertEqual(report["locations"],["integration/navigation.test.mjs:169"])
+        self.assertEqual(report["method"],"click")
+        self.assertIn("MouseEvent",report["hint"])
+        log.write_text("TypeError: Cannot read properties of null (reading 'privateValue')")
+        report = failure(log,ValueError(),set())
+        self.assertEqual(report["symptom"],"cannot read properties of null")
+        self.assertNotIn("privateValue",str(report))
+
     def test_editor_assertion_preserves_nested_cause(self):
         from .suite_evidence import failure
         log = self.root/"suite.log"
