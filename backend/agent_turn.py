@@ -113,7 +113,25 @@ def read_sources(spec, obj, seen, folder):
     return "\n".join(blocks)
 
 
-def conversation(agent, message, job, request, progress, cancel, folder, *, root=None, spec=None, request_time=None, board=None, board_context=None):
+def repair_sites(spec, edits, report):
+    """Map candidate line numbers to staged edits without forwarding source or logs."""
+    spans = roadmap.edit_spans(spec, edits)
+    sites = []
+    for location in report.get("locations",[])[:4]:
+        name, _, line = location.rpartition(":")
+        if name not in spans or not line.isdecimal():
+            continue
+        source = spec["sources"][name]
+        shift = 0
+        for start,end,after,index in sorted(spans[name]):
+            first = source.count("\n",0,start)+1+shift
+            if first <= int(line) <= first+after.rstrip("\n").count("\n"):
+                sites.append(dict(location=location,edit_index=index,relative_line=int(line)-first+1))
+            shift += after.count("\n")-source.count("\n",start,end)
+    return sites
+
+
+def conversation(agent, message, job, request, progress, cancel, folder, *, root=None, spec=None, request_time=None, board=None, board_context=None, diagnostic=None):
     instructions = CONTRACT
     if board:
         instructions += (
@@ -208,6 +226,7 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
     current = json.dumps(initial,ensure_ascii=False)
     totals, actions = {}, []
     tests = []
+    recovering = False
     errors = {}
     for number in count(1):
         if cancel():
@@ -225,10 +244,25 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             status = obj.get("status")
             if status == "blocked":
                 reason = str(obj.get("reason") or "unspecified")[:400]
+                # A diagnostic-only request can be answered inside this turn once.
+                if (agent=="developer" and spec and not recovering and len(tests)==1
+                        and draft==tests[0][0] and tests[0][1].get("kind")=="test_failure"
+                        and obj.get("need")=="diagnostics" and tests[0][1].get("locations")):
+                    report = tests[0][1]
+                    sites = repair_sites(scope(),draft,report)
+                    if sites:
+                        recovering = True
+                        actions.append("diagnose")
+                        current = json.dumps(dict(observation=report,staged_sites=sites,
+                            protocol="Inspect the indicated staged edit. Replace its zero-based index, then test the changed draft. If still blocked, report blocked."))
+                        continue
                 raise Problem(tr("Agent blocked: ","에이전트 진행 불가: ")+redact(reason,folder),409)
             if status == "final":
                 require(set(obj)=={"status","answer"}, "Final requires only status and answer.")
                 answer = validate(agent,obj["answer"],scope() if spec else None,job,draft)
+                if recovering:
+                    require(len(tests)==2 and answer["edits"]==tests[-1][0] and tests[-1][1].get("passed"),
+                            "A diagnostic retry requires a changed, passing draft. Otherwise report blocked.")
                 if board and board_context is not None:
                     note = answer.pop("board_note",None)
                     require(isinstance(note,str) and note.strip() and answer,
@@ -287,6 +321,14 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                 require(not tests or tests[-1][0]!=draft, "Draft unchanged. Reuse the previous test result.")
                 result = check_draft(root,job,scope(),draft)
                 tests.append((draft,result))
+                if agent=="developer" and result.get("kind")=="test_failure":
+                    if diagnostic:
+                        diagnostic(result)
+                    if len(tests)==1:
+                        result = dict(result,repair="Inspect the candidate frame, stage a fix and retest once. "
+                                      "If the frame cannot be located, request staged edit mapping with "
+                                      '{"status":"blocked","need":"diagnostics","reason":"location mapping"}. '
+                                      "For permission, safety or external blockers omit need.")
             else:
                 raise ValueError("Action unavailable.")
             actions.append(action)

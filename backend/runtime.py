@@ -569,6 +569,10 @@ class Runtime:
                         job["elapsed"] = elapsed + time.monotonic() - started
                         self.store(job)
 
+                def diagnostic(report):
+                    # Only suite_evidence fields and the candidate tree are retained.
+                    save(agent+" draft diagnostic "+json.dumps(report,ensure_ascii=False))
+
                 shared = board_context = None
                 if spec and agent in ("planner","developer") and os.getenv("STUDIO_TEAM_BOARD")=="1":
                     from .board import channel, recent
@@ -579,7 +583,7 @@ class Runtime:
                 context = self.planner_session(job["project_id"]) if planning else nullcontext(session)
                 with context as session:
                     step = conversation(agent,message,job,request,progress,cancel,folder,root=ROOT,spec=spec,
-                                        request_time=request_time, board=shared, board_context=board_context)
+                                        request_time=request_time, board=shared, board_context=board_context, diagnostic=diagnostic)
             else:
                 step = request(message)
             step = plan.decode(agent, step)

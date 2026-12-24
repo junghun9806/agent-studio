@@ -180,3 +180,7 @@ With `STUDIO_TEAM_BOARD=1`, the planner and developer receive up to eight recent
 ## [Team improvement queue](self-improvement.md)
 
 Use `./run-development --team-review JOB` to inspect a local campaign without model calls. The report counts reviews and lists rounds with repeated objections. After sync, the automatic driver can prioritize one open item for the same product section. Preview it with `./run-development --roadmap --task improve.1`. Unmapped events require triage. Only predefined regression prompts and matching JSON cases can be changed by these tasks. Reviewers still judge whether each check applies.
+
+## Developer recovery during a turn
+
+The worker logs a sanitized test diagnostic and candidate tree before returning the observation. For a failing test, the developer can replace a staged edit and retest once. If the candidate location is unclear, a blocked response with `need=diagnostics` requests a one-time mapping to staged edit indices. This path requires a passing retest of the changed final draft. Other blockers stop the turn. The existing job limits, independent reviews and publication checks still apply.

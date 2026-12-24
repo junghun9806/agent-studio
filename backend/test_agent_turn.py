@@ -22,13 +22,13 @@ class TurnTests(unittest.TestCase):
         self.calls = []
         self.costs = []
 
-    def run_role(self, messages, role="developer", board=None, board_context=None):
+    def run_role(self, messages, role="developer", board=None, board_context=None, diagnostic=None):
         def request(prompt):
             self.calls.append(json.loads(prompt))
             value = messages[len(self.calls)-1]
             return {"agent":role,"output":json.dumps(value),"usage":{"total":4}}
         return conversation(role,"task",self.job,request,lambda u,n:self.costs.append(u["total"]),
-                            lambda:False,self.root,root=self.root,spec=self.spec,board=board,board_context=board_context)
+                            lambda:False,self.root,root=self.root,spec=self.spec,board=board,board_context=board_context,diagnostic=diagnostic)
 
     def test_board_handoff_after_valid_final(self):
         self.job["round"] = 2
@@ -160,6 +160,32 @@ class TurnTests(unittest.TestCase):
         log.write_text("bwrap: unavailable")
         self.assertEqual(failure(log,ValueError(),files),dict(kind="sandbox_unavailable"))
         self.assertEqual(failure(log,subprocess.TimeoutExpired("test",1),files),dict(kind="timeout"))
+
+    def test_in_turn_diagnostic_repair(self):
+        failure = dict(kind="test_failure",passed=False,error="TypeError",locations=["frontend/graph.js:1"])
+        log = []
+        with patch("backend.agent_turn.check_draft",side_effect=[failure,{"passed":True}]):
+            step = self.run_role([
+                dict(status="working",action="test"),
+                dict(status="blocked",need="diagnostics",reason="mapping"),
+                dict(status="final",answer=dict(use_draft=True)),
+                dict(status="working",action="stage",index=0,edit=dict(self.edits[0],after="3")),
+                dict(status="working",action="test"),
+                dict(status="final",answer=dict(use_draft=True))],diagnostic=log.append)
+        self.assertEqual(log,[failure])
+        self.assertEqual(self.calls[2]["staged_sites"][0]["edit_index"],0)
+        self.assertEqual(step["actions"],["test","diagnose","invalid","stage","test"])
+        self.assertEqual([r["matches_final"] for r in step["draft_tests"]],[False,True])
+
+    def test_diagnostic_does_not_retry_permissions_or_repeat(self):
+        blocked = dict(status="blocked",need="diagnostics",reason="mapping")
+        for replies in ([dict(status="blocked",reason="permission")],[blocked,blocked]):
+            with patch("backend.agent_turn.check_draft",return_value=dict(
+                    kind="test_failure",passed=False,locations=["frontend/graph.js:1"])):
+                self.calls.clear()
+                with self.assertRaises(Problem):
+                    self.run_role([dict(status="working",action="test"),*replies])
+                self.assertEqual(len(self.calls),1+len(replies))
 
     def test_terminal_error_wins_over_jsdom_noise(self):
         from .suite_evidence import failure
