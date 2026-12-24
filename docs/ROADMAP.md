@@ -8,7 +8,17 @@ Agent Studio should let a project owner design a multi-agent organization, follo
 - Where does its work come from and where does it go?
 - What happened during the last run?
 
-**Next proposed milestone — Browse nested teams.** Start with a read-only organization tree linked to the existing canvas. This lets us test navigation on large projects before changing how users edit teams or run workflows.
+**Next milestone — Map dependencies and separate responsibilities.** Resume the open canvas work after these incremental changes.
+
+## 0. Architecture and module boundaries
+
+- [ ] Add a deterministic, read-only Python dependency report to backend/source_map.py for a supplied mapping of backend Python paths to source text. Resolve local absolute and relative imports with AST, list direct dependencies and cycles, and test aliases, missing modules and cycles. Never import or execute analyzed code. Keep describe() and existing task packets unchanged.
+- [ ] Move worker board setup and recent-event retrieval from Runtime.work into backend/board.py behind one tested helper. Preserve the opt-in flag, role and project-version isolation, redaction and existing worker behavior. Test enabled, disabled and excluded roles.
+- [ ] Extract pure canvas reveal bounds and zoom clamping from frontend/app.js into frontend/graph.js. Keep DOM and event handling in the editor. Test narrow and tall canvases, zoom limits and existing navigation behavior without changing coordinates or saved projects.
+
+**Done when** each step has its own regression tests, independent review and passing isolated suite. Preserve public APIs, task IDs, permissions and draft history. Keep each change independently reversible.
+
+Follow-up planning should use the dependency report to identify module owners, separate tests by responsibility and define non-overlapping edit scopes before parallel development. Register new paths in the task scopes and test discovery before moving files. Keep the existing canvas tasks open until they pass their own review.
 
 ## Current capabilities
 

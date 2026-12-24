@@ -422,6 +422,27 @@ class RoadmapTests(unittest.TestCase):
         with rt.roadmap_session(project,"architect",packet) as session:
             self.assertEqual(session,previous)
 
+    def test_architecture_priority_and_separate_scopes(self):
+        for name in roadmap.DOCS:
+            path = self.root/name
+            path.write_text("## 0. Modules\n- [ ] Map\n- [ ] Board\n- [ ] Canvas\n"+path.read_text())
+        for name in ("backend/source_map.py","backend/test_roadmap.py","backend/runtime.py",
+                     "backend/board.py","backend/test_board.py","frontend/app.js",roadmap.NAV_TEST):
+            path = self.root/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text("# fixture\n")
+        self.git("add",".")
+        self.git("commit","-qm","queue module work")
+        first = roadmap.plan(self.root)
+        self.assertEqual(first["queue"][:4],["0.1","0.2","0.3","1.1"])
+        self.assertEqual(first["packet"]["task"],"0.1")
+        self.assertIn("architecture", first["packet"]["procedure"])
+        self.assertEqual(set(first["sources"]),{"backend/source_map.py","backend/test_roadmap.py"})
+        self.assertEqual(set(roadmap.plan(self.root,"0.2")["sources"]),
+                         {"backend/runtime.py","backend/board.py","backend/test_board.py"})
+        self.assertEqual(set(roadmap.plan(self.root,"0.3")["sources"]),
+                         {"frontend/app.js","frontend/graph.js","frontend/graph.test.mjs",roadmap.NAV_TEST})
+
     def test_source_map_and_planner_brief(self):
         from .agent_turn import read_sources
         for name in ("backend/source_map.py","backend/agent_turn.py",roadmap.NAV_TEST,roadmap.BROWSER_CHECKS,"integration/editor.mjs"):

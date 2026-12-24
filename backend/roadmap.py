@@ -20,6 +20,11 @@ TEST_REFERENCES = {
 }
 DOCS = ("docs/ROADMAP.md", "docs/ROADMAP_Ko.md")
 # Ranked candidates, never arbitrary paths supplied by the model.
+ARCHITECTURE_SCOPES = {
+    "0.1": "backend/source_map.py backend/test_roadmap.py",
+    "0.2": "backend/runtime.py backend/board.py backend/test_board.py",
+    "0.3": "frontend/app.js frontend/graph.js frontend/graph.test.mjs",
+}
 SCOPES = {
     "improve": " ".join(team_learning.FILES),
     "1": "frontend/graph.js frontend/graph.test.mjs frontend/app.js frontend/index.html frontend/manage.js frontend/ko.js frontend/style.css",
@@ -30,6 +35,7 @@ SCOPES = {
     "agents": "backend/workflow.py backend/test_workflow.py backend/runtime.py backend/deployment.py backend/test_deployment.py",
 }
 PROCEDURES = {
+    "architecture": "Trace dependencies first. Keep the change reversible, preserve behavior and test the boundary. Do not expand the edit scope.",
     "learning": "Append the stated IDs in order to the section list and matching section.1 regression case. Only these JSON files may change. The controller tests the resulting checks.",
     "canvas": "Trace membership by ID. Preserve the saved design and routes. Test empty, shared and cyclic groups. Escape user labels and use the current localization helpers.",
     "editing": "Compare before and after permissions, preserve IDs and undo. Exercise allowed and rejected edits.",
@@ -132,14 +138,15 @@ def plan(root, task=None, base=None):
     task = task or next(iter(queue))
     require(task in queue, "Select an open task.", "미완료 항목을 선택하세요.")
     section, line, translated = queue[task]
-    require(section in SCOPES, "Define a file scope for this milestone.", "이 단계의 파일 범위를 지정하세요.")
+    scope = ARCHITECTURE_SCOPES.get(task, SCOPES.get(section))
+    require(scope, "Define a file scope for this milestone.", "이 단계의 파일 범위를 지정하세요.")
     tracked = set(git(root, "ls-tree", "-r", "--name-only", base).splitlines())
-    files = [name for name in SCOPES[section].split() if name in tracked]
-    if section in ("1", "2", "3") and NAV_TEST in tracked:
+    files = [name for name in scope.split() if name in tracked]
+    if (section in ("1", "2", "3") or task == "0.3") and NAV_TEST in tracked:
         files.append(NAV_TEST)
     require(any(map(is_test, files)) and any(not is_test(p) for p in files),
             "Scope requires code and tests.", "코드와 테스트가 모두 필요합니다.")
-    skill = {"1":"canvas","2":"canvas","3":"editing","agents":"lifecycle","improve":"learning"}.get(section, "routing")
+    skill = {"0":"architecture","1":"canvas","2":"canvas","3":"editing","agents":"lifecycle","improve":"learning"}.get(section, "routing")
     tail = docs[DOCS[0]].split(line+"\n", 1)[-1].split("\n## ",1)[0]
     milestone = next((s for s in tail.splitlines() if s.startswith("**Done when**")), "")
     packet = dict(base=base, task=task, goal=line[6:], milestone_context=milestone,
