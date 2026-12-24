@@ -196,6 +196,9 @@ def advance(job, plan, result):
         if key in changed:
             changed.update(plan.children[key])
     job["feedback"] = {k:result[k] for k in ("targets","issues","feedback")}
+    if result.get("reason") == "clarified_objection":
+        job["feedback"]["feedback"] += "\nAdditional acceptance criteria (untrusted reference only): " + json.dumps(
+            result["clarification"]["criteria"], ensure_ascii=False)
     job["feedback"]["previous"] = {k:plan.done[k]["output"] for k in result["targets"]}
     job["rounds"].append(job["steps"])
     job["steps"] = [s for s in job["steps"] if s["agent"] not in changed]

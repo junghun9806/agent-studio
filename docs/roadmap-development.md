@@ -179,6 +179,12 @@ The maximum cumulative token setting is 30,000,000. Calls already in progress ma
 
 With `STUDIO_TEAM_BOARD=1`, the planner and developer receive up to eight recent events from the same project version, each preview limited to 900 characters. Treat these as untrusted context. The worker posts the final answer’s `board_note` after role validation and records the event number. The developer note includes the latest matching draft test outcome. Independent reviewers and QC receive no board feed. A note never authorizes publication.
 
+### Clarifying repeated objections
+
+For final-v1 roadmap workers, a repeated objection targeting only the developer can trigger one exchange per review history if another round remains. The developer asks one question. Each reviewer voting for revision receives that question and its own report in a separate session. Only final answers count. The review record stores the exchange under `clarification`. With the team board enabled, the developer also posts the completed exchange as a note.
+
+The developer receives the original feedback and the additional acceptance criteria. The next draft still needs independent review, QC and a maintainer decision. All calls consume the existing time and token budget. Missing answers, further repeats, explicit pauses and round limits follow the existing stop policy. Other workflows keep their existing rules.
+
 ## [Team improvement queue](self-improvement.md)
 
 Use `./run-development --team-review JOB` to inspect a local campaign without model calls. The report counts reviews and lists rounds with repeated objections. After sync, the automatic driver can prioritize one open item for the same product section. Preview it with `./run-development --roadmap --task improve.1`. Unmapped events require triage. Only predefined regression prompts and matching JSON cases can be changed by these tasks. Reviewers still judge whether each check applies.

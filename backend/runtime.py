@@ -667,6 +667,13 @@ class Runtime:
                 reason = quality.budget(job,deadline)
                 result = (dict(round=job["round"],decision="needs_author",reason=reason)
                           if reason else quality.evaluate(job,plan))
+                if spec and result["reason"] == "repeated_objection":
+                    from .coordination.clarification import discuss
+
+                    discuss(job, plan, result, folder, deadline, stop.exists, save, turn,
+                            board_db=self.db if os.getenv("STUDIO_TEAM_BOARD") == "1" else None)
+                    if stop.exists():
+                        break
                 job["reviews"].append(result)
                 if result["decision"]!="revise":
                     job["outcome"] = result["decision"]
