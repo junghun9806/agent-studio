@@ -6,6 +6,14 @@ from scripts import develop, automatic, campaign
 
 
 class CampaignTests(TestCase):
+    def test_campaign_token_ceiling(self):
+        budget = campaign.limits(50, 5, 86400, 35_000_000, number=4, offset=6)
+        child = campaign.advance(budget, dict(round=1, elapsed=4500, tokens_used=30_000_001))
+        self.assertEqual(child["max_tokens"], 35_000_000)
+        self.assertEqual(child["task_number"], 5)
+        with self.assertRaises(ValueError):
+            campaign.limits(50, 5, 86400, 35_000_001)
+
     def test_tasks_have_independent_allowances(self):
         b = campaign.limits(5,5,5400,5000000)
         for n, rounds in enumerate([2,5,1,4,2],1):
