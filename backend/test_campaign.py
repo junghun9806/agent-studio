@@ -107,3 +107,33 @@ class CampaignIntegrationTests(TestCase):
         self.assertEqual((child["round"],child["loop"]["max_rounds"]),(1,5))
         self.assertEqual((child["tokens_used"],child["elapsed"]),(9000,90))
         self.assertEqual(child["roadmap_budget"],campaign.limits(5,5,5400,5000000,number=2,offset=2))
+
+    def test_migrated_failed_worker_resumes_in_same_round_with_full_allowance(self):
+        job = self.reviewed()
+        job.update(status="failed",round=1,elapsed=100,tokens_used=7000,steps=[],
+                   roadmap_budget=campaign.limits(5,5,5400,5000000,number=3,offset=3))
+        job["loop"] = dict(roadmap.task_config(self.cfg,self.spec["packet"])["loop"],
+                           max_rounds=2,max_seconds=5400,max_tokens=5000000)
+        _, checkpoint = develop.repair_checkpoint(self.root,self.cfg,job,resume=True)
+        self.assertEqual((checkpoint["round"],checkpoint["loop"]["max_rounds"]),(1,5))
+        self.assertEqual((checkpoint["tokens_used"],checkpoint["elapsed"]),(7000,100))
+
+    def test_team_can_inspect_but_not_edit_publication(self):
+        from .agent_turn import read_sources
+        for name in roadmap.DOCS:
+            path = self.root/name
+            path.write_text("## 0. Team\n"+"- [x] Done\n"*5+"- [ ] Run selected roles\n"+path.read_text())
+        for name in (*roadmap.TEAM_SCOPES["0.6"].split(),*roadmap.TEAM_REFERENCES,"backend/source_map.py"):
+            path = self.root/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text("# publication contract\n")
+        self.git("add",".")
+        self.git("commit","-qm","policy references")
+        spec = roadmap.plan(self.root,"0.6")
+        self.assertEqual(set(spec["references"]),set(roadmap.TEAM_REFERENCES))
+        self.assertFalse(set(spec["sources"]) & set(spec["references"]))
+        seen = {}
+        name = "scripts/automatic.py"
+        self.assertIn("publication contract",read_sources(spec,dict(file=name),seen,self.root))
+        with self.assertRaises(ValueError):
+            roadmap.edit_span(spec,dict(file=name,before="contract",after="other"),0)
