@@ -126,6 +126,15 @@ export function timeline(root, ctx) {
   const scroll = view.querySelector('.ex-tl-scroll');
   scroll.scrollTop = state.y ?? 0;
   scroll.scrollLeft = state.x ?? Math.max(0, scroll.scrollWidth - scroll.clientWidth);
+  // Keep the latest column visible on resize only while following the end.
+  // A user browsing older columns retains their horizontal position.
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => {
+      if (!scroll.isConnected) return observer.disconnect();
+      if (state.x == null) scroll.scrollLeft = scroll.scrollWidth - scroll.clientWidth;
+    });
+    observer.observe(scroll);
+  }
   scroll.onscroll = () => {
     if (!root.contains(scroll)) return;
     state.y = scroll.scrollTop;
@@ -140,10 +149,12 @@ export function timeline(root, ctx) {
     if (exToggle != null) state.expanded.set(exToggle, button.getAttribute('aria-expanded') !== 'true');
     else if (page) state.end = page === 'back' ? start : end + windowSize;
     else return;
+    // Detached scroll containers report zero in Chromium.
+    const {scrollLeft, scrollTop} = scroll;
     timeline(root, ctx);
     const next = root.querySelector('.ex-tl-scroll');
-    next.scrollTop = scroll.scrollTop;
-    if (!page) next.scrollLeft = scroll.scrollLeft;
+    next.scrollTop = scrollTop;
+    if (!page) next.scrollLeft = scrollLeft;
     const focus = page ? root.querySelector('[data-page="' + page + '"]:enabled') ?? root.querySelector('[data-page]:enabled')
       : Array.from(root.querySelectorAll('[data-ex-toggle]')).find(b => b.dataset.exToggle === exToggle);
     focus?.focus({preventScroll:true});

@@ -25,7 +25,7 @@
 .ex-tl-scroll {
   overflow: auto;
   max-height: 55vh;
-  scroll-padding: 34px 6px 6px calc(var(--lane) + 5px);
+  scroll-padding: 34px 6px 6px 0;
   border: 1px solid var(--line);
   border-radius: 11px;
   background: white;
@@ -70,6 +70,8 @@
 .ex-tl-name:hover, .ex-tl-name[aria-pressed=true] { color: var(--blue); background: var(--wash); }
 .ex-tl-name[aria-pressed=true] { box-shadow: inset 3px 0 var(--blue); }
 .ex-tl-chip {
+  /* The sticky lane header itself must remain in the focusable area. */
+  scroll-margin-left: calc(var(--lane) + 5px);
   grid-row: 1;
   display: block;
   margin: 5px 3px;
