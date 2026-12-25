@@ -86,65 +86,97 @@ _HIGH_RISK_PATH_WORDS = frozenset({
 })
 
 
-def classify_risk(trusted_scope, proposed_paths):
-    """Return 1/2/3 using independently verified scope and proposed repository paths.
+def _risk_assessment(trusted_scope, proposed_paths):
+    """Assess caller-verified scope and repository paths without accessing them.
 
-    Caller-controlled trusted_scope has nonempty components: local_wording or
-    local_style with verified_paths, ordinary_feature (optionally with paths), or
-    one of the sensitive kinds. Local path sets may be disjoint; collectively
-    they must cover all proposed paths unless an ordinary feature covers the
-    remainder. A feature without explicit paths covers the complete path set.
-    The caller must verify the nature and path binding of each component; a
-    model's title, claimed level or verification flag cannot establish trust.
-    Legacy or unverified inputs default to 3. No paths are accessed here.
+    The caller must independently verify every component and its path binding;
+    model-provided labels and verification claims are not evidence. Unknown or
+    malformed input is conservatively Level 3.
     """
     if (not isinstance(proposed_paths, (list, tuple)) or not proposed_paths
             or not all(isinstance(p, str) and _RISK_PATH.fullmatch(p)
                        for p in proposed_paths)):
-        return 3
+        return 3, ["invalid_paths"]
     paths = set(proposed_paths)
     if (not isinstance(trusted_scope, dict)
             or set(trusted_scope) != {"components"}
             or not isinstance(trusted_scope["components"], (list, tuple))
             or not trusted_scope["components"]):
-        return 3
-    level, covered = 1, set()
+        return 3, ["unverified_scope"]
+    level, covered, reasons = 1, set(), []
     for component in trusted_scope["components"]:
         if not isinstance(component, dict) or not isinstance(component.get("kind"), str):
-            return 3
+            return 3, ["invalid_component"]
         kind = component["kind"]
         if kind in ("local_wording", "local_style", "ordinary_feature"):
             key = "verified_paths" if kind != "ordinary_feature" else "paths"
             required = {"kind", key} if key in component or kind != "ordinary_feature" else {"kind"}
             if set(component) != required:
-                return 3
+                return 3, ["invalid_component"]
             if key in component:
                 subset = component[key]
                 if (not isinstance(subset, (list, tuple)) or not subset
                         or not all(isinstance(p, str) and _RISK_PATH.fullmatch(p)
                                    for p in subset)
                         or not set(subset) <= paths):
-                    return 3
+                    return 3, ["invalid_component"]
                 covered.update(subset)
             else:
                 covered.update(paths)
             if kind == "ordinary_feature":
                 level = max(level, 2)
+                if "ordinary_feature" not in reasons:
+                    reasons.append("ordinary_feature")
+            elif "verified_local_change" not in reasons:
+                reasons.append("verified_local_change")
         elif kind in _HIGH_RISK_KINDS:
             if set(component) != {"kind"}:
-                return 3
+                return 3, ["invalid_component"]
             level = 3
+            if "sensitive_scope" not in reasons:
+                reasons.append("sensitive_scope")
         else:
-            return 3
+            return 3, ["unknown_scope"]
     if level < 3 and covered != paths:
-        return 3
-    for path in paths:
+        return 3, ["uncovered_paths"]
+    for path in sorted(paths):
         stem = path.rsplit("/", 1)[-1].split(".", 1)[0]
         if path in ("agent_tools.py", "studio.py") or any(
                 word.casefold() in _HIGH_RISK_PATH_WORDS
                 for word in re.split(r"[-_]", stem)):
-            return 3
-    return level
+            if "sensitive_path" not in reasons:
+                reasons.append("sensitive_path")
+            level = 3
+    return level, reasons
+
+
+def classify_risk(trusted_scope, proposed_paths):
+    """Return 1/2/3 from caller-verified scope and paths; unverified input is 3."""
+    return _risk_assessment(trusted_scope, proposed_paths)[0]
+
+
+# Preview requirements are descriptive, not an authorization or a gate result.
+_PUBLICATION_CHECKS = (
+    "passing_job", "full_seven_role_path", "matching_input",
+    "independent_reviewer_approval", "independent_qc_approval",
+    "candidate_validation", "human_acceptance",
+)
+
+
+def team_preview(trusted_scope, proposed_paths):
+    """Return advisory team and unevaluated publication requirements only.
+
+    Inputs must be independently verified by the caller, never inferred from
+    model output. This does not schedule jobs, validate candidates or publish.
+    """
+    level, reasons = _risk_assessment(trusted_scope, proposed_paths)
+    roles = ({1: ["developer"], 2: ["planner", "developer", "reviewer"]}.get(level)
+             if level != 3 else PATH)
+    return dict(level=level, reasons=reasons, roles=list(roles),
+                automated_tests={"required": True, "evaluated": False},
+                publication_checks=[{"check": check, "required": True, "evaluated": False}
+                                    for check in _PUBLICATION_CHECKS],
+                preview_only=True)
 
 
 def request(file, source, goal, previous=None, base=None):
