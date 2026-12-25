@@ -62,6 +62,17 @@ SCOPES = {
         "backend/registry.py backend/test_registry.py backend/simulation.py backend/test_simulation.py "
         "backend/test_adaptive_runtime.py",
 }
+# Keep the workshop pilots independent of live deployments and publication paths.
+PILOT_SCOPES = {
+    "5.1": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs",
+    "5.2": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs",
+    "5.3": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs",
+    "5.4": "frontend/manage.js frontend/organization.js frontend/organization.test.mjs frontend/app.js",
+    "5.5": "frontend/handoffs.js frontend/handoffs.css frontend/handoffs.test.mjs frontend/openclaw.js frontend/openclaw.test.mjs",
+    "5.6": "backend/simulation.py backend/test_simulation.py backend/test_workflow.py",
+    "5.7": "backend/round_history.py backend/test_quality.py backend/test_loop_profile.py",
+    "5.8": "backend/simulation.py backend/test_simulation.py backend/test_budgets.py",
+}
 PROCEDURES = {
     "adaptive_team": "Use Level 3 for this policy change. Preserve independent review, publication checks and budgets. Test with scripted roles and no live model calls.",
     "architecture": "Trace dependencies first. Keep the change reversible, preserve behavior and test the boundary. Do not expand the edit scope.",
@@ -168,7 +179,7 @@ def plan(root, task=None, base=None):
     task = task or next(iter(queue))
     require(task in queue, "Select an open task.", "미완료 항목을 선택하세요.")
     section, line, translated = queue[task]
-    scope = TEAM_SCOPES.get(task) or ARCHITECTURE_SCOPES.get(task) or SCOPES.get(section)
+    scope = TEAM_SCOPES.get(task) or ARCHITECTURE_SCOPES.get(task) or PILOT_SCOPES.get(task) or SCOPES.get(section)
     require(scope, "Define a file scope for this milestone.", "이 단계의 파일 범위를 지정하세요.")
     tracked = set(git(root, "ls-tree", "-r", "--name-only", base).splitlines())
     files = [name for name in scope.split() if name in tracked]

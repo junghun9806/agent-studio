@@ -69,6 +69,25 @@ class RoadmapTests(unittest.TestCase):
         job.update(status="succeeded",stop_reason=result["reason"])
         return job
 
+    def test_workshop_queue_preserves_ids_and_limits_edit_scopes(self):
+        tasks = [f"5.{i}" for i in range(1, 9)]
+        for name in roadmap.DOCS:
+            (self.root / name).write_text("## 5. Workshop\n" + "".join(
+                f"- [ ] Pilot {key}\n" for key in tasks))
+        for scope in roadmap.PILOT_SCOPES.values():
+            for filename in scope.split():
+                path = self.root / filename
+                path.parent.mkdir(exist_ok=True, parents=True)
+                path.touch()
+        self.git("add", ".")
+        self.git("commit", "-qm", "workshop")
+        self.assertEqual(roadmap.plan(self.root)["queue"], tasks)
+        for key in tasks:
+            spec = roadmap.plan(self.root, key)
+            self.assertEqual(set(spec["sources"]), set(roadmap.PILOT_SCOPES[key].split()))
+            self.assertTrue(any(roadmap.is_test(p) for p in spec["sources"]))
+            self.assertNotIn("backend/deployment.py", spec["sources"])
+
     def test_controller_rejoins_prepares_and_advances(self):
         self.assertEqual(self.spec["queue"], ["1.1", "1.2", "routing.1"])
         job = self.reviewed()
