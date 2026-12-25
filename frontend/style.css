@@ -225,6 +225,14 @@ nav hr { border: 0; border-top: 1px solid var(--line); width: 40px; margin: 5px 
 .department-references { position: absolute; top: 40px; left: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
 #focus-overview { position: absolute; top: 75px; left: 20px; z-index: 4; cursor: pointer; }
 #focus-overview[hidden] { display: none; }
+#focus-trail { position: absolute; top: 75px; left: 175px; right: 20px; z-index: 4;
+  display: flex; gap: 5px; overflow-x: auto; white-space: nowrap; max-height: 44px; }
+#focus-trail[hidden] { display: none; }
+#focus-trail button { flex: none; border: 1px solid var(--line); border-radius: 7px;
+  background: white; color: var(--ink); padding: 7px; cursor: pointer; }
+#focus-trail button:not(:last-child)::after { content: ' ›'; }
+#focus-trail [aria-current] { color: var(--blue); cursor: default; }
+@container (max-width: 420px) { #focus-trail { left: 20px; top: 120px; } }
 .department-references button { font-size: 11px; }
 .card { position: absolute; width: 194px; height: 124px; transform: translate(-50%,-50%); }
 .card:hover, .card:has([aria-pressed=true]) { z-index: 2; }

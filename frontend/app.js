@@ -3,7 +3,7 @@ import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
 import { openClaw } from './openclaw.js';
-import { copyCards, pasteCards, agent, bounds, camera, clamp, departmentProjection, edgePath, groupDiagnostics, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
+import { copyCards, pasteCards, agent, bounds, camera, focusCamera, clamp, departmentProjection, edgePath, groupDiagnostics, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
 
 const $ = s => document.querySelector(s);
 setupLanguage(discard);
@@ -133,6 +133,9 @@ function setProject(record) {
   history.replaceState(null,'',location.pathname + (project ? '#'+encodeURIComponent(project.id) : ''));
 }
 function load(design,record) {
+  // A project switch invalidates view-only frames before the panel can resize.
+  focusedGroupId = null;
+  focusFrames = [];
   showPanel(!mobile.matches);
   close();
   setProject(record);
@@ -144,8 +147,8 @@ function load(design,record) {
   multi.clear();
   collapsedGroups.clear();
   canvasCollapsedDepartments.clear();
-  focusedGroupId = overviewCamera = returnControl = null;
   $('#focus-overview').hidden = true;
+  renderFocusTrail();
   $('#tree-search').value = '';
   selection = Object.keys(nodes(d))[0] ?? null;
   tab = 'edit';
@@ -244,35 +247,112 @@ function badge(id) {
   return `<i class="badge ${color}">${icon(shape)}</i>`;
 }
 const canvasCollapsedDepartments = new Set();
-let focusedGroupId = null, overviewCamera = null, returnControl = null;
+let focusedGroupId = null, focusFrames = [];
 $('#focus-overview').textContent = t('Back to overview');
-function exitGroupFocus(restore = false) {
+function renderFocusTrail() {
+  const trail = $('#focus-trail');
+  trail.hidden = !focusedGroupId;
+  trail.setAttribute('aria-label',t('Focus breadcrumb'));
+  trail.replaceChildren();
   if (!focusedGroupId) return;
-  const previous = overviewCamera, control = returnControl;
-  focusedGroupId = overviewCamera = returnControl = null;
-  $('#focus-overview').hidden = true;
-  if (restore && previous) { view = previous; transform(); }
-  if (restore) {
-    const button = [...document.querySelectorAll('[data-canvas-group], [data-canvas-focus]')]
-      .find(el => el.dataset[control?.role] === control?.id);
-    (button || $('#tree-items [data-nav-overview]')).focus();
+  const entries = [...focusFrames.map((frame,index) => ({id:frame.id,index})),
+    {id:focusedGroupId,index:-1}];
+  for (const {id,index} of entries) {
+    if (id && !d.groups[id]) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.focusLevel = String(index);
+    button.textContent = id ? d.groups[id].name || id : t('Project overview');
+    if (index < 0) button.setAttribute('aria-current','location');
+    else button.onclick = () => returnToFocus(index);
+    trail.append(button);
   }
 }
-function focusGroup(id, role = 'canvasFocus') {
-  const group = projection().departments[id];
-  if (!group) return;
-  if (!focusedGroupId) overviewCamera = {...view};
-  focusedGroupId = id;
-  returnControl ??= {id,role};
-  $('#focus-overview').hidden = false;
-  const frame = canvasCollapsedDepartments.has(id) ? group.header : group.rect;
-  const items = {group:frame};
-  if (!canvasCollapsedDepartments.has(id)) for (const ref of group.references) {
+new window.MutationObserver(() => { if (focusedGroupId) renderFocusTrail(); })
+  .observe($('#nodes'),{childList:true});
+document.addEventListener('input', e => {
+  if (focusedGroupId && e.target?.id === 'name') renderFocusTrail();
+});
+canvas.addEventListener('pointerdown',e => {
+  if (e.target.closest('#focus-trail')) e.stopImmediatePropagation();
+},true);
+function returnToFocus(index) {
+  const frame = focusFrames[index];
+  if (!frame || (frame.id && !projection().departments[frame.id])) return;
+  focusFrames = focusFrames.slice(0,index);
+  focusedGroupId = frame.id;
+  $('#focus-overview').hidden = !focusedGroupId;
+  treeRevealId = null;
+  canvasSize = canvasDimensions();
+  choose(frame.selection,false,frame.multi);
+  view = {...frame.view};
+  transform();
+  renderFocusTrail();
+  const control = frame.control;
+  const button = [...document.querySelectorAll('[data-canvas-group], [data-canvas-focus]')]
+    .find(el => el.dataset[control?.role] === control?.id);
+  (button || $('#tree-items [data-nav-overview]'))?.focus({preventScroll:true});
+}
+function exitGroupFocus(restore = false) {
+  if (!focusedGroupId) return;
+  if (restore) returnToFocus(0);
+  focusedGroupId = null;
+  focusFrames = [];
+  $('#focus-overview').hidden = true;
+  renderFocusTrail();
+}
+// Fit inside the largest free rectangle between controls and any visible panel overlap.
+function focusArea() {
+  const {w,h} = canvasDimensions(), inset = 8;
+  if (w <= inset*2 || h <= inset*2) return null;
+  const origin = canvas.getBoundingClientRect();
+  const obstacles = ['#tools','#toggle','#counts','#focus-overview','#focus-trail','#zoom','#minimap','aside']
+    .map(selector => $(selector)).filter(el => el && !el.hidden &&
+      (el.checkVisibility ? el.checkVisibility({checkVisibilityCSS:true}) : el.style.display !== 'none')).map(el => {
+      const r = el.getBoundingClientRect();
+      return {left:r.left-origin.left-inset,right:r.right-origin.left+inset,
+        top:r.top-origin.top-inset,bottom:r.bottom-origin.top+inset};
+    }).filter(r => r.right > r.left+inset*2 && r.bottom > r.top+inset*2 &&
+      r.right > inset && r.left < w-inset && r.bottom > inset && r.top < h-inset);
+  const xs = [...new Set([inset,w-inset,...obstacles.flatMap(r => [Math.max(inset,Math.min(w-inset,r.left)),Math.max(inset,Math.min(w-inset,r.right))])])].sort((a,b) => a-b);
+  const ys = [...new Set([inset,h-inset,...obstacles.flatMap(r => [Math.max(inset,Math.min(h-inset,r.top)),Math.max(inset,Math.min(h-inset,r.bottom))])])].sort((a,b) => a-b);
+  let best = null, area = 0;
+  for (let a=0; a<xs.length; a++) for (let b=a+1; b<xs.length; b++)
+    for (let c=0; c<ys.length; c++) for (let e=c+1; e<ys.length; e++) {
+      const rect = {left:xs[a],right:xs[b],top:ys[c],bottom:ys[e]};
+      const size = (rect.right-rect.left)*(rect.bottom-rect.top);
+      if (size <= area || obstacles.some(r => rect.left < r.right && rect.right > r.left &&
+          rect.top < r.bottom && rect.bottom > r.top)) continue;
+      best = rect; area = size;
+    }
+  return best;
+}
+function refitFocused() {
+  if (!focusedGroupId) return;
+  const group = projection().departments[focusedGroupId];
+  if (!group) { exitGroupFocus(); return; }
+  const folded = canvasCollapsedDepartments.has(focusedGroupId);
+  const items = {group:folded ? group.header : group.rect};
+  if (!folded) for (const ref of group.references) {
     const node = nodes(d)[ref];
     if (node) items[ref] = node;
   }
-  view = camera(items,canvas.clientWidth,canvas.clientHeight);
+  const rect = focusArea();
+  view = (rect && focusCamera(items,rect)) || view;
   transform();
+}
+function focusGroup(id, role = 'canvasFocus') {
+  const group = projection().departments[id];
+  if (!group || focusedGroupId === id) return;
+  focusFrames.push({id:focusedGroupId,view:{...view},
+    selection:isGroupSelection() ? {...selection} : selection,
+    multi:[...multi],control:{id,role}});
+  focusedGroupId = id;
+  treeRevealId = null;
+  canvasSize = canvasDimensions();
+  $('#focus-overview').hidden = false;
+  renderFocusTrail();
+  refitFocused();
 }
 $('#focus-overview').onclick = () => exitGroupFocus(true);
 const projection = (positions = nodes(d)) => {
@@ -583,24 +663,45 @@ canvas.onlostpointercapture = e => {
   if (drag?.pointer===e.pointerId && !canvas.hasPointerCapture(e.pointerId)) cancelGesture();
 };
 window.addEventListener('blur',cancelGesture);
-new ResizeObserver(() => {
+let panelFootprint;
+function canvasDimensions() {
+  const rect = canvas.getBoundingClientRect();
+  return {w:rect.width || canvas.clientWidth,h:rect.height || canvas.clientHeight};
+}
+function panelGeometry() {
+  if (panel.hidden) return 'hidden';
+  const r = panel.getBoundingClientRect(), c = canvas.getBoundingClientRect();
+  return [r.left-c.left,r.top-c.top,r.right-c.left,r.bottom-c.top].join(',');
+}
+function resizeGeometry() {
   if (!d || !view) return;
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  if (canvasSize?.w === w && canvasSize?.h === h) return;
-  if (canvasSize) {
+  const {w,h} = canvasDimensions(), footprint = panelGeometry();
+  const resized = canvasSize?.w !== w || canvasSize?.h !== h;
+  if (!resized && panelFootprint === footprint) return;
+  if (resized && canvasSize && !focusedGroupId)
     view = {...view, x:view.x + (w-canvasSize.w)/2, y:view.y + (h-canvasSize.h)/2};
-  }
   canvasSize = {w,h};
-  if (treeRevealId && agent(d,treeRevealId)) revealAgent(treeRevealId);
+  panelFootprint = footprint;
+  if (focusedGroupId) refitFocused();
+  else if (treeRevealId && agent(d,treeRevealId)) revealAgent(treeRevealId);
   else transform();
-}).observe(canvas);
-
+}
+const resizeCanvas = new ResizeObserver(resizeGeometry);
+resizeCanvas.observe(canvas);
+resizeCanvas.observe(panel);
+window.addEventListener('resize',resizeGeometry);
 
 const mobile = window.matchMedia?.('(max-width: 800px)') ?? {matches:false};
 function showPanel(visible) {
+  const before = panelGeometry();
   panel.hidden = !visible;
   panel.classList.toggle("collapsed",!visible);
   $('#toggle').setAttribute('aria-expanded',String(visible));
+  const after = panelGeometry();
+  if (d && focusedGroupId && before !== after) {
+    panelFootprint = after;
+    refitFocused();
+  }
 }
 mobile.addEventListener?.('change',()=>showPanel(!mobile.matches));
 $('#toggle').onclick = () => showPanel(panel.hidden);

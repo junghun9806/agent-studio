@@ -104,6 +104,7 @@ export default {
   "Focus department": "부서 집중 보기",
   "Focus": "집중 보기",
   "Back to overview": "전체 보기로 돌아가기",
+  "Focus breadcrumb": "집중 보기 경로",
   "Department overview": "부서 개요",
   "Project navigation": "프로젝트 탐색",
   "Project overview": "프로젝트 개요",

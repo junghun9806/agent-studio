@@ -155,7 +155,139 @@ export async function verifyNavigation({$, click, tick}) {
     $('#focus-overview').click();
     assert.equal(document.activeElement,focusButton('icons'));
     assert.equal($('#world').style.transform,originalView);
+    // Simulated footprints exercise panel and control clearance; rendered layout is a browser check.
+    const w = $('#canvas').clientWidth, h = $('#canvas').clientHeight;
+    const controls = ['#focus-overview','#focus-trail','#zoom','#minimap'].map(selector => $(selector));
+    const originals = controls.map(el => el.getBoundingClientRect);
+    const inspector = $('aside'), inspectorBounds = inspector.getBoundingClientRect;
+    try {
+      controls.forEach((el,i) => { el.getBoundingClientRect = () => ({left:0,right:w,
+        top:i<2 ? 0 : h*.8,bottom:i<2 ? h*.2 : h}); });
+      inspector.getBoundingClientRect = () => ({left:w*.35,right:w,top:0,bottom:h});
+      if (inspector.hidden) $('#toggle').click();
+      focusButton('structure').click();
+      const boundary = document.querySelector('[data-department="structure"]');
+      const coords = () => [...$('#world').style.transform.matchAll(/-?\d+(?:\.\d+)?/g)].map(m => Number(m[0]));
+      const [x,y,z] = coords();
+      const left = parseFloat(boundary.style.left)-parseFloat(boundary.style.width)/2;
+      const right = parseFloat(boundary.style.left)+parseFloat(boundary.style.width)/2;
+      const top = parseFloat(boundary.style.top)-parseFloat(boundary.style.height)/2;
+      const bottom = parseFloat(boundary.style.top)+parseFloat(boundary.style.height)/2;
+      assert.ok(x+left*z >= 8-1e-7 && x+right*z <= w*.35-8+1e-7,'team clears inspector');
+      assert.ok(y+top*z >= h*.2+8-1e-7 && y+bottom*z <= h*.8-8+1e-7,'team clears controls');
+      $('#toggle').click();
+      const hiddenView = $('#world').style.transform;
+      inspector.getBoundingClientRect = () => ({left:w+20,right:w+150,top:0,bottom:h});
+      $('#toggle').click();
+      assert.equal($('#world').style.transform,hiddenView,'nonoverlapping inspector consumes no canvas area');
+      $('#toggle').click();
+      inspector.getBoundingClientRect = () => ({left:w*.35,right:w,top:0,bottom:h});
+      $('#toggle').click();
+      const [nx,,nz] = coords();
+      assert.ok(nx+right*nz <= w*.35-8+1e-7,'panel toggle refits without a canvas-size change');
+      $('#focus-overview').click();
+    } finally {
+      controls.forEach((el,i) => { el.getBoundingClientRect = originals[i]; });
+      inspector.getBoundingClientRect = inspectorBounds;
+    }
+    const cardsBeforeFocus = Object.fromEntries(['search-planner','review-writer'].map(id => {
+      const card = document.querySelector(`[data-node="${id}"]`);
+      return [id,[card.style.left,card.style.top]];
+    }));
+    const node = id => document.querySelector(`[data-node="${id}"] .node`);
+    const edge = () => document.querySelector('[data-edge="0"]');
+    const selectEdge = () => edge().dispatchEvent(new window.MouseEvent('click',{bubbles:true}));
+    const overviewCrumb = () => $('#focus-trail button');
+    $('#in').click();
+    const zoomedOverview = $('#world').style.transform;
+    canvasHeader('research').click();
+    focusButton('structure').focus();
+    focusButton('structure').click();
+    assert.equal($('#focus-trail').getAttribute('aria-label'),'Focus breadcrumb');
+    assert.deepEqual([...document.querySelectorAll('#focus-trail button')].map(button => button.textContent),
+      ['Project overview','Structure']);
+    node('search-planner').click();
+    overviewCrumb().click();
+    assert.equal(canvasHeader('research').getAttribute('aria-pressed'),'true','group selection restored');
+    assert.equal($('#world').style.transform,zoomedOverview);
+    assert.equal(document.activeElement,focusButton('structure'));
+    node('review-writer').click();
+    focusButton('structure').click();
+    canvasHeader('icons').click();
+    overviewCrumb().click();
+    assert.equal(node('review-writer').getAttribute('aria-pressed'),'true','agent selection restored');
+    selectEdge();
+    focusButton('structure').click();
+    node('search-planner').click();
+    $('#toggle').click();
+    $('#toggle').click();
+    overviewCrumb().click();
+    assert.equal(edge().getAttribute('aria-pressed'),'true','edge index zero restored after panel toggles');
+    assert.equal($('#world').style.transform,zoomedOverview);
+    $('#tree-items [data-nav-overview]').click();
+    focusButton('structure').click();
+    node('search-planner').click();
+    overviewCrumb().click();
+    assert.equal($('#tree-items [data-nav-overview]').getAttribute('aria-current'),'true','null selection restored');
+    node('review-writer').click();
+    node('search-planner').dispatchEvent(new window.MouseEvent('click',{bubbles:true,shiftKey:true}));
+    assert.equal(node('review-writer').getAttribute('aria-pressed'),'true');
+    assert.equal(node('search-planner').getAttribute('aria-pressed'),'true');
+    focusButton('structure').focus();
+    focusButton('structure').click();
+    $('#out').click();
+    const structureView = $('#world').style.transform;
+    selectEdge();
+    focusButton('icons').focus();
+    focusButton('icons').click();
+    node('review-writer').click();
+    $('#in').click();
+    const iconsView = $('#world').style.transform;
+    assert.notEqual(iconsView,structureView);
+    const structureCrumb = [...document.querySelectorAll('#focus-trail button')].find(button => button.textContent === 'Structure');
+    structureCrumb.click();
+    assert.equal($('#world').style.transform,structureView);
+    assert.equal(edge().getAttribute('aria-pressed'),'true','nested edge selection restored');
+    assert.equal(document.activeElement,focusButton('icons'));
+    focusButton('icons').click();
+    $('#focus-overview').click();
+    assert.equal($('#world').style.transform,zoomedOverview,'direct nested return uses initial snapshot');
+    assert.equal(node('review-writer').getAttribute('aria-pressed'),'true','multi-selection first card restored');
+    assert.equal(node('search-planner').getAttribute('aria-pressed'),'true','multi-selection second card restored');
+    assert.equal(document.activeElement,focusButton('structure'));
+    $('#out').click();
+    const nextOverview = $('#world').style.transform;
+    focusButton('structure').click();
+    $('#in').click();
+    $('#focus-overview').click();
+    assert.equal($('#world').style.transform,nextOverview,'new focus session captures changed overview');
+    assert.equal(node('review-writer').getAttribute('aria-pressed'),'true');
+    assert.equal($('#focus-overview').hidden,true);
+    for (const [id,position] of Object.entries(cardsBeforeFocus)) {
+      const card = document.querySelector(`[data-node="${id}"]`);
+      assert.deepEqual([card.style.left,card.style.top],position);
+    }
+    assert.deepEqual(await sampleDownload(),baseline);
+    assert.deepEqual((await sampleDownload()).connections,baseline.connections);
+    assert.equal($('#undo').disabled,true);
+    assert.equal($('#redo').disabled,true);
+    $('#fit').click();
+    focusButton('structure').click();
+    $('#open').click();
+    await tick();
+    document.querySelector('#body [data-example="task-review"]').click();
+    await tick();
+    assert.equal($('#focus-trail').hidden,true,'project switch clears breadcrumbs');
+    assert.equal($('#focus-overview').hidden,true);
+    $('#open').click();
+    await tick();
+    document.querySelector('#body [data-example="nested-teams"]').click();
+    await tick();
+    assert.equal($('#focus-trail').hidden,true);
+    assert.deepEqual(await sampleDownload(),baseline);
+    $('#fit').click();
     const koControls = (await import('../frontend/ko.js')).default;
+    assert.ok(koControls['Focus breadcrumb'] && koControls['Focus breadcrumb'] !== 'Focus breadcrumb');
     for (const key of ['Select department','Expand department','Collapse department','Focus department','Focus','Back to overview'])
       assert.ok(koControls[key] && koControls[key] !== key,`${key} has a Korean label`);
     assert.deepEqual(await sampleDownload(),baseline);
@@ -425,13 +557,55 @@ export async function verifyNavigation({$, click, tick}) {
   assert.equal(location.hash,startingHash);
   assert.deepEqual(await read(),before);
 
-  // Group names are committed by Manage, which rerenders navigation from the new design.
+  // Exercise the production resize listener and keep the captured return frame intact.
+  const renameOverview = $('#world').style.transform, navDesign = await live();
+  const originalCanvasRect = canvas.getBoundingClientRect, resizeErrors = [];
+  const onResizeError = event => resizeErrors.push(event.message);
+  document.querySelector('[data-canvas-focus="research"]').click();
+  $('#in').click();
+  const manualFocus = $('#world').style.transform;
+  window.addEventListener('error',onResizeError);
+  try {
+    canvas.getBoundingClientRect = () => ({left:0,top:0,right:480,bottom:360,width:480,height:360});
+    window.dispatchEvent(new window.Event('resize'));
+    assert.deepEqual(resizeErrors,[],'resize callback must not throw');
+    assert.notEqual($('#world').style.transform,manualFocus,'resize handler updates focused view');
+    const boundary = document.querySelector('[data-department="research"]');
+    const [x,y,z] = [...$('#world').style.transform.matchAll(/-?\d+(?:\.\d+)?/g)].map(m=>Number(m[0]));
+    const left = parseFloat(boundary.style.left)-parseFloat(boundary.style.width)/2;
+    const right = parseFloat(boundary.style.left)+parseFloat(boundary.style.width)/2;
+    const top = parseFloat(boundary.style.top)-parseFloat(boundary.style.height)/2;
+    const bottom = parseFloat(boundary.style.top)+parseFloat(boundary.style.height)/2;
+    assert.ok(x+left*z>=8-1e-7 && x+right*z<=472+1e-7);
+    assert.ok(y+top*z>=8-1e-7 && y+bottom*z<=352+1e-7);
+    $('#focus-overview').click();
+    assert.equal($('#world').style.transform,renameOverview,'resize does not overwrite return camera');
+    assert.equal(node('evidence-reviewer').getAttribute('aria-pressed'),'true','resize preserves selection');
+  } finally {
+    canvas.getBoundingClientRect = originalCanvasRect;
+    window.removeEventListener('error',onResizeError);
+  }
+  assert.deepEqual(await live(),navDesign);
+  // Manage replaces the design while a focused breadcrumb is on screen.
+  document.querySelector('[data-canvas-focus="research"]').click();
+  $('#manage').click();
+  document.querySelector('#body [data-item="research"]').click();
+  $('#item-name').value = 'Research <&"temp">';
+  $('#apply-item').click();
+  await tick();
+  assert.equal($('#error').hidden,true,$('#error').textContent);
+  assert.equal($('#focus-trail button[aria-current]').textContent,'Research <&"temp">');
+  assert.equal($('#focus-trail').querySelector('temp'),null,'label is literal text');
+  assert.equal(group('research').textContent,'Research <&"temp">');
   $('#manage').click();
   document.querySelector('#body [data-item="research"]').click();
   $('#item-name').value = 'Research <updated>';
   $('#apply-item').click();
   await tick();
   assert.equal($('#error').hidden,true,$('#error').textContent);
+  assert.equal($('#focus-trail button[aria-current]').textContent,'Research <updated>');
+  $('#focus-trail button').click();
+  assert.equal($('#world').style.transform,renameOverview);
   assert.equal(group('research').textContent,'Research <updated>');
   assert.equal(tree.querySelector('updated'),null);
   assert.equal(member('analysis','evidence-reviewer').textContent,'Updated <Analyst>');
