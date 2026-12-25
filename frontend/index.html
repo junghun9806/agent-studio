@@ -21,29 +21,35 @@
       <input id="project-name" aria-label="Project name" autocomplete="off" placeholder="Project name">
       <button id="open" title="Open project" data-icon="down"></button>
     </div>
-    <span id="status" role="status"></span>
+    <span id="status" role="status" aria-atomic="true"></span>
     <div class="actions">
       <button id="language" class="outline" lang="ko">한국어</button>
       <button id="download" title="Download JSON" data-icon="download"></button>
-      <button id="save" class="outline" title="Save (Ctrl+S)" data-icon="save"><span>Save</span></button>
+      <button id="save" aria-keyshortcuts="Control+S Meta+S" class="outline" title="Save (Ctrl+S)" data-icon="save"><span>Save</span></button>
       <button id="run" class="primary" data-icon="play">Simulate</button>
     </div>
   </header>
   <main>
-    <nav aria-label="Design tools">
-      <button id="projects" data-icon="folder" title="Open or import projects">Projects</button>
-      <hr>
-      <button id="add-agent" data-icon="bot" title="Add agent">Agent</button>
-      <button id="add-channel" data-icon="channel" title="Add channel">Channel</button>
-      <button id="add-edge" data-icon="edge" title="Add link">Link</button>
-      <button id="manage" data-icon="panel" title="Edit groups, resources and skills">Manage</button>
-      <hr>
-      <button id="compare" data-icon="compare" title="Compare with saved design">Compare</button>
-      <button id="history" data-icon="history" title="History">History</button>
-      <button id="board" data-icon="review" title="Team board">Board</button>
-      <button id="openclaw" data-icon="server" title="OpenClaw deployment and live runs">OpenClaw</button>
-      <button id="help" data-icon="help" title="Guide and shortcuts">Help</button>
-    </nav>
+    <div class="tool-rail">
+      <button type="button" data-nav-scroll="left" aria-controls="design-tools" aria-label="Scroll tools left">‹</button>
+      <nav id="design-tools" aria-label="Design tools">
+        <button id="projects" data-icon="folder" title="Open or import projects">Projects</button>
+        <hr>
+        <button id="add-agent" data-icon="bot" title="Add agent">Agent</button>
+        <button id="add-channel" data-icon="channel" title="Add channel">Channel</button>
+        <button id="add-edge" data-icon="edge" title="Add link">Link</button>
+        <button id="manage" data-icon="panel" title="Edit groups, resources and skills">Manage</button>
+        <hr>
+        <button id="routes" data-icon="search">Routes</button>
+        <button id="automation" data-icon="lock">Automation</button>
+        <button id="compare" data-icon="compare" title="Compare with saved design">Compare</button>
+        <button id="history" data-icon="history" title="History">History</button>
+        <button id="board" data-icon="review" title="Team board">Board</button>
+        <button id="openclaw" data-icon="server" title="OpenClaw deployment and live runs">OpenClaw</button>
+        <button id="help" data-icon="help" aria-keyshortcuts="Shift+/" title="Guide and shortcuts">Help (?)</button>
+      </nav>
+      <button type="button" data-nav-scroll="right" aria-controls="design-tools" aria-label="Scroll tools right">›</button>
+    </div>
     <section id="tree" aria-label="Project navigation"><details open><summary>Project navigation</summary><div id="tree-search-panel"><label for="tree-search" id="tree-search-label">Find agent</label><input id="tree-search" type="search" autocomplete="off" aria-labelledby="tree-search-label"><div id="tree-results" hidden></div></div><div id="tree-diagnostics" role="note" hidden></div><div id="tree-items"></div></details></section>
     <section id="canvas" aria-label="Design canvas">
       <div id="world">
@@ -64,12 +70,12 @@
       <button id="focus-overview" class="toolbar" type="button" hidden>Back to overview</button>
       <div id="focus-trail" role="navigation" hidden></div>
       <div class="toolbar" id="tools">
-        <button id="select" title="Select (V)" data-icon="pointer" aria-pressed="true"></button>
-        <button id="pan" title="Pan (H)" data-icon="hand" aria-pressed="false"></button>
+        <button id="select" aria-keyshortcuts="V" title="Select (V)" data-icon="pointer" aria-pressed="true"></button>
+        <button id="pan" aria-keyshortcuts="H" title="Pan (H)" data-icon="hand" aria-pressed="false"></button>
         <i></i>
         <button id="card-edit" title="Edit cards" aria-expanded="false" aria-controls="card-menu" data-icon="write"></button>
-        <button id="undo" title="Undo (Ctrl+Z)" data-icon="undo"></button>
-        <button id="redo" title="Redo (Ctrl+Shift+Z)" data-icon="redo"></button>
+        <button id="undo" aria-keyshortcuts="Control+Z Meta+Z" title="Undo (Ctrl+Z)" data-icon="undo"></button>
+        <button id="redo" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y Meta+Y" title="Redo (Ctrl+Shift+Z)" data-icon="redo"></button>
       </div>
       <div id="counts"></div>
       <div class="toolbar" id="zoom">
@@ -77,7 +83,7 @@
         <button id="percent" title="Actual size">100%</button>
         <button id="in" title="Zoom in" data-icon="plus"></button>
         <i></i>
-        <button id="fit" title="Fit to view (F)" data-icon="fit"></button>
+        <button id="fit" aria-keyshortcuts="F" title="Fit to view (F)" data-icon="fit"></button>
       </div>
       <svg id="minimap" width="148" height="94" aria-label="Minimap"></svg>
       <button id="toggle" title="Toggle properties" data-icon="panel"></button>
@@ -85,6 +91,7 @@
     <aside aria-label="Properties"></aside>
   </main>
   <input type="file" accept=".json,application/json" id="import-file" hidden>
+  <div id="drop-preview" role="status" hidden></div>
   <div id="notice" role="status" hidden></div>
   <div id="card-menu" hidden></div>
   <dialog aria-labelledby="title">

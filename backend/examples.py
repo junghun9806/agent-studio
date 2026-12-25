@@ -11,7 +11,7 @@ def paths(name):
 
 def published():
     names = ["task-review","experiment-analysis","parallel-review"]
-    for name in SAMPLES.values():
+    for name in (*SAMPLES.values(), "research-handoffs", "chart-comparison"):
         if all(p.is_file() and not p.is_symlink() for p in (ROOT/(name+".json"),ROOT/"ko"/(name+".json"))):
             names.append(name)
     return names

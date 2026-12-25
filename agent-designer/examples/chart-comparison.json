@@ -1,0 +1,37 @@
+{
+  "name": "Chart comparison",
+  "agents": {
+    "analyst": {
+      "name": "Result Analyst",
+      "role": "Preserve units and source. Use the chart skill locally or forward the original measurements to the chart agent when requested.",
+      "input": "Measurements",
+      "output": "Chart or original measurements",
+      "model": "", "x": 125, "y": 170, "skills": {},
+      "skill_refs": {"chart": "1.0"}
+    },
+    "chart-agent": {
+      "name": "Chart Agent",
+      "role": "Plot a horizontal bar per sample, label each value and include units and source.",
+      "input": "Measurements",
+      "output": "SVG chart",
+      "model": "", "x": 395, "y": 80, "skills": {}
+    },
+    "reviewer": {
+      "name": "Independent Reviewer",
+      "role": "Compare the chart with the original measurements. Report discrepancies in labels, values, units or source.",
+      "input": "Chart and original measurements",
+      "output": "Independent assessment",
+      "model": "", "x": 395, "y": 270, "skills": {}
+    }
+  },
+  "skill_library": {
+    "chart": {
+      "1.0": "---\nname: chart\ndescription: Plot labeled measurements as an SVG bar chart.\n---\nDraw one horizontal bar per sample from zero. Label each sample and its value. Show units on the axis and cite the supplied source below the plot."
+    }
+  },
+  "channels": {}, "groups": {}, "resources": {},
+  "connections": [
+    {"source": "analyst", "target": "chart-agent", "input": "Measurements", "output": "SVG chart"},
+    {"source": "analyst", "target": "reviewer", "input": "Chart and original measurements", "output": "Independent assessment"}
+  ]
+}

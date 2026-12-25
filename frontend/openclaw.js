@@ -1,8 +1,12 @@
-import { t } from './i18n.js';
+import { teamHistory } from './automation.js';
+import { mountPlan, routingHistory } from './routing.js';
+import { canShowLiveOverlay, refreshLiveOverlay, showLiveOverlay } from './handoffs.js';
+import { language, t } from './i18n.js';
 import { maxTokens, options as loopOptions, bindPolicy, reviewActions, reasonLabel } from './loop.js';
 import { icon } from './icons.js';
 import { agent, suggestedPath } from './graph.js';
 
+const tr = (en,ko) => language === 'ko' ? ko : en;
 const modes = {sequential:t("Sequential"), parallel:t("Parallel"), delegate:t("Selective delegation")};
 const states = {running:t("Running"), stopping:t("Stopping"), stopped:t("Stopped"), succeeded:t("Succeeded"), failed:t("Failed")};
 function jobState(job) {
@@ -13,7 +17,7 @@ const tabs = {setup:t("Setup & deployment"), run:t("Live run"), jobs:t("Jobs")};
 const controls = {start:t("Start"), stop:t("Stop"), restart:t("Restart")};
 const tokens = {input:t("Input"),output:t("Output"),total:t("Total"),cacheRead:t("Cache read"),cacheWrite:t("Cache write")};
 
-export function openClaw({d, project, dirty, model, request, dialog, esc, discard, load, choices, assignModel, saveProject}) {
+export function openClaw({d, project, dirty, model, request, dialog, esc, discard, load, choices, assignModel, saveProject, close, render, reopen, jobId}) {
   if (!d) return;
   const saved = !!project && !dirty;
   const revision = {project_id:project?.id, version:project?.version};
@@ -133,7 +137,9 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       });
     }
     $('#oc-deploy').onclick = () => {
-      if (!confirm(`${d.name} v${project.version} ${t("using")} ${model.trim()} ${t("as the model? This replaces any existing deployment.")}`)) return;
+      const removed = (status.deployment?.agents || []).filter(id=>!agents.includes(id));
+      const impact = removed.length ? '\n'+tr('Registrations removed from the active deployment','활성 배포에서 등록 해제될 에이전트')+' · '+removed.join(', ') : '';
+      if (!confirm(`${d.name} v${project.version} ${t("using")} ${model.trim()} ${t("as the model? This replaces any existing deployment.")}${impact}`)) return;
       perform(t("Validating and deploying…"), () => api('deploy',{...revision,model:model.trim()}), data => {
         status = data;
         model = status.model || model.trim();
@@ -279,6 +285,12 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       </div>
       <div id="oc-path"></div>
       <button class="outline" id="oc-add">${icon('plus')}${t("Add step")}</button>
+      <div id="oc-plan"></div>
+      <small>${tr('If enabled, team automation can add paid calls. It is off during repeat review.',
+        '팀 자동 관리가 활성화되면 추가 유료 호출이 발생할 수 있습니다. 반복 검토 중에는 자동 관리가 꺼집니다.')}</small>
+      ${Object.values(d.groups).some(g => g.entry_agent) ? `<p>${tr(
+        'Team handoffs are simulated before live execution. A mismatch blocks the job.',
+        '실행 전에 팀 인계 경로를 시뮬레이션합니다. 순서가 다르면 실행이 차단됩니다.')}</p>` : ''}
       <label>${t("Live input")}<textarea id="oc-input" rows="4" placeholder="${t("Describe the task")}"></textarea></label>
       <label class="oc-check"><input type="checkbox" id="oc-stream" ${disabled(status.deployment?.streaming)}>
         ${t("Stream responses")}${status.deployment?.streaming ? '' : t(" · Redeploy to enable")}</label>
@@ -286,6 +298,15 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       <button class="primary" id="oc-execute" ${disabled(input.trim())}>${icon('play')}${t("Live run")}</button>`;
     const next = prefix => prefix.length ? d.connections.filter(e => e.source === prefix.at(-1) &&
       agent(d,e.target) && !prefix.includes(e.target)).map(e => e.target) : agents;
+    const mode = $('#oc-mode'), start = $('#oc-start');
+    const planPath = [];
+    const plan = mountPlan({box:$('#oc-plan'),path:planPath,d,esc,initialRoute:{kind:'direct'},
+      installedSkills:current(status.deployment) ? status.deployment.installed_skills || {} : {}});
+    function refreshPlan() {
+      // Only a fixed sequence has an unambiguous next recipient.
+      planPath.splice(0,planPath.length,...(mode.value==='sequential' ? path : [start.value]));
+      plan.refresh();
+    }
     function steps() {
       $('#oc-path').innerHTML = path.map((id,i) => `<div class="row step"><span>${i+1}</span>
         <select aria-label="${t("Step")} ${i+1}">${choices(id,next(path.slice(0,i)))}</select>
@@ -294,11 +315,11 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
         el.querySelector('select').onchange = e => { path.splice(i,path.length,e.target.value); steps(); };
         el.querySelector('button').onclick = () => { path.splice(i); steps(); };
       });
+      refreshPlan();
       $('#oc-add').disabled = !next(path).length || path.length >= 32;
     }
     steps();
     $('#oc-add').onclick = () => { path.push(next(path)[0]); steps(); };
-    const mode = $('#oc-mode'), start = $('#oc-start');
     const excluded = new Set();
     let selected = path;
     const validate = () => {
@@ -346,6 +367,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
         }
         if (selected.length > 32) $('#oc-validation').textContent = t("Select up to 32 agents.");
       }
+      refreshPlan();
       validate();
     }
     $('#oc-branches').onchange = ({target}) => {
@@ -374,13 +396,21 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
         try { data.loop=collectPolicy(); }
         catch (error) { report(error.message,true); return; }
       }
-      if (confirmCall(selected,t("Start a live run"),data.mode,data.loop)) perform(t("Starting job…"), () => api('run',data), showJob);
+      const choice = plan.payload().route;
+      let action = t("Start a live run");
+      if (choice && choice.kind !== 'direct') {
+        data.route = choice;
+        action += ' · '+$('#oc-plan select').selectedOptions[0].textContent;
+      }
+      if (confirmCall(selected,action,data.mode,data.loop)) perform(t("Starting job…"), () => api('run',data), showJob);
     };
   }
   function route(job) {
     const mode = job.mode || 'sequential';
     const label = job.round_label ? job.round_label+' · ' : '';
-    return esc(label+modes[mode]+' · '+job.path.join(mode==='sequential'?' → ':', ')+(job.stream?t(" · Live"):''));
+    const skill = job.route?.kind==='skill' ? ' · '+tr('Skill','스킬')+' '+job.route.skill : '';
+    const team = job.team_events?.length ? ' · '+tr('Team events','팀 이벤트')+' '+job.team_events.length : '';
+    return esc(label+modes[mode]+' · '+job.path.join(mode==='sequential'?' → ':', ')+(job.stream?t(" · Live"):'')+skill+team);
   }
   function history({jobs}) {
     content.innerHTML = `<h3>${t("All projects · Last")} ${jobs.length}${t(" jobs")}</h3>` + (jobs.map(job =>
@@ -400,6 +430,8 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       <small>${t("Job")} ${esc(job.id)} · v${esc(job.version)}</small>
       ${job.resumed_from ? `<p>${t("Previous job")} ${esc(job.resumed_from)}${t(" · Continued")}</p>` : ''}
       <p>${route(job)}</p>
+      <button class="outline" id="oc-overlay" hidden>${tr('Show on organization','조직도에 표시')}</button>
+      <div id="oc-plan-history"></div><div id="oc-team-history"></div>
       <div id="oc-error" class="fail"></div>
       <pre class="oc-log" id="oc-logs" aria-label="${t("Job log")}"></pre>
       <details><summary>${t("Live input")}</summary><pre>${esc(job.input)}</pre></details>
@@ -412,6 +444,25 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     const url = 'jobs/'+encodeURIComponent(job.id);
     const control = $('#oc-control');
     content.dataset.status = job.status;
+    const overlay = $('#oc-overlay');
+    overlay.hidden = !(current(job) && Object.keys(d.groups).length && canShowLiveOverlay(job));
+    if (!overlay.hidden) refreshLiveOverlay(job);
+    overlay.onclick = overlay.hidden ? null : () => showLiveOverlay({job,d,close,render,reopen});
+    const planned = job.route && !job.steps.some(step => step.route)
+      ? [{agent:job.route.agent,route:job.route}] : job.steps;
+    $('#oc-plan-history').innerHTML = routingHistory({steps:planned},esc);
+    const team = $('#oc-team-history');
+    const snapshot = JSON.stringify([job.team_events,job.team_budget,job.team_outputs]);
+    if (snapshot !== team.snapshot) {
+      team.snapshot = snapshot;
+      const expanded = new Set([...team.querySelectorAll('details[open]')].map(el=>el.querySelector('summary').textContent));
+      team.innerHTML = teamHistory(job,esc) +
+        (job.team_budget ? `<details><summary>${tr('Shared budget','공유 예산')}</summary><pre>${esc(JSON.stringify(job.team_budget,null,2))}</pre></details>` : '') +
+        (job.team_outputs || []).map(step => `<details><summary>${esc(step.agent)} · ${t("Output")}</summary>
+          ${step.quality_metric === 'quote_coverage' ? `<p>${tr('Quote coverage','인용 근거 비율')} · ${step.quality == null ? '—' : esc(step.quality)+'%'}</p>` : ''}
+          <pre>${esc(step.output)}</pre><small>${t("Token usage ·")} ${esc(JSON.stringify(step.usage || {}))}</small></details>`).join('');
+      team.querySelectorAll('details').forEach(el=>{el.open=expanded.has(el.querySelector('summary').textContent);});
+    }
     const skipped = job.skipped || [];
     $('#oc-state').textContent = `${jobState(job)} ${t("· Completed")} ${job.steps.length}/${job.path.length - skipped.length}`;
     if (job.loop) {
@@ -445,7 +496,11 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     control.disabled = active ? job.status === 'stopping' : !current(job) || !canRun() || (job.deployment && job.deployment !== status.deployment.generation);
     const resume = $('#oc-resume');
     resume.hidden = !['failed','stopped'].includes(job.status);
-    resume.disabled = control.disabled;
+    resume.disabled = control.disabled || !!job.team_pending?.length;
+    if (!resume.hidden && job.team_pending?.length) {
+      $('#oc-error').textContent += ' '+tr('Usage uncertain. Reconcile team registrations before starting a new job.',
+        '사용량이 불확실합니다. 새 작업을 시작하기 전에 팀 등록 상태를 확인하세요.')+' '+job.team_pending.join(', ');
+    }
     resume.onclick = () => {
       const remaining = job.path.filter(id => !job.steps.some(step => step.agent === id) && !skipped.includes(id));
       if (confirmCall(job.loop?job.path:remaining,t("Reuse completed steps and resume"),job.mode,job.loop))
@@ -468,5 +523,10 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     }
     if (active) poll(job.stream ? 600 : 1500, () => api(url), updateJob);
   }
-  page('setup');
+  if (jobId) {
+    perform(t("Loading job…"), async () => {
+      status = await api('status');
+      return api('jobs/'+encodeURIComponent(jobId));
+    },showJob);
+  } else page('setup');
 }

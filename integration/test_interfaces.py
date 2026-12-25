@@ -107,8 +107,14 @@ class StudioIntegration(unittest.TestCase):
     def test_interop(self):
         with self.mcp() as (send, call):
             listed = {item['name'] for item in send('tools/list', {})['result']['tools']}
-            self.assertEqual(len([name for name in listed if not name.startswith('openclaw_')]), 17)
-            self.assertTrue({'board_read','board_post'} <= listed)
+            self.assertEqual({name for name in listed if not name.startswith('openclaw_')}, {
+                'board_read', 'board_post', 'list_projects', 'get_example', 'get_loop_profile',
+                'save_loop_profile', 'get_project', 'create_project', 'analyze_design',
+                'analyze_project', 'compare_designs', 'save_project', 'preview_agent_edit',
+                'edit_agent', 'simulate_path', 'list_runs', 'get_run', 'get_membership',
+                'simulate_membership', 'preview_organization', 'preview_handoffs',
+                'preview_skills', 'compare_chart',
+            })
             self.assertTrue({'save_loop_profile','get_loop_profile','openclaw_preview',
                              'openclaw_approve','openclaw_continue'} <= listed)
             self.assertTrue({'openclaw_status', 'openclaw_run', 'openclaw_gateway'} <= listed)

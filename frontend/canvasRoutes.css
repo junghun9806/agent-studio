@@ -1,0 +1,34 @@
+.membership-link {
+  fill: none;
+  stroke: #547e73;
+  stroke-width: 2.5;
+  cursor: pointer;
+  stroke-dasharray: 4 4;
+  pointer-events: stroke;
+}
+.route-count {
+  font-size: 15px;
+  font-weight: bold;
+  text-anchor: middle;
+  fill: var(--ink);
+  stroke: white;
+  stroke-width: 5px;
+  paint-order: stroke;
+  cursor: pointer;
+}
+.membership-link:is(:hover, :focus-visible) { stroke: var(--blue); stroke-width: 5; }
+/* Keep controls within the space reserved by canvasProjection. */
+.department .department-actions { width: 204px; }
+.department .department-references {
+  width: 202px;
+  height: 34px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.department .department-references:has(button) { pointer-events: auto; }
+.department :is([data-canvas-group], [data-canvas-ref]) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.department:not(.folded) { background: #e9f0fc22; }

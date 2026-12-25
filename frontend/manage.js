@@ -1,9 +1,12 @@
-import { t } from './i18n.js';
+import { language, t } from './i18n.js';
+import { checkParent, moveMember, reviewGroups } from './organization.js';
+const tr = (en,ko) => language==='ko' ? ko : en;
 // Work on a draft. All changes pass the same validation as API submissions.
-export function manageDesign({members, d, selection, esc, dialog, action, request, mode, apply}) {
+export function manageDesign({members, d, selection, esc, dialog, action, request, mode, apply, project, dirty}) {
   const $ = selector => document.querySelector('#body '+selector);
   const agents = Object.keys(d.agents);
   let who = agents.includes(selection) ? selection : agents[0];
+  const reviewTitle=tr('Review OpenClaw unregistration','OpenClaw 등록 해제 검토');
   const tabs = {groups:t("Group"),resources:t("Resource"),skills:t("Skill")};
   const options = (items, value) => Object.entries(items).map(([id,label]) =>
     `<option value="${esc(id)}" ${id===value?'selected':''}>${esc(label)}</option>`).join('');
@@ -16,6 +19,9 @@ export function manageDesign({members, d, selection, esc, dialog, action, reques
       `<button data-section="${k}" aria-selected="${kind===k}">${title}</button>`).join('')}</div>
       ${kind==='skills' && who ? `<label>${t("Agent")}<select id="skill-agent">${options(names(d.agents),who)}</select></label>
       <p>${t("Skill documents are saved in the design. Deployment does not automatically install or run them.")}</p>`:''}
+      ${kind==='groups' && who && Object.keys(d.groups).length ? `<button id="move-member">${tr('Move or remove membership','소속 이동 또는 해제')}</button>`:''}
+      ${kind==='groups' ? `<button id="registration-review" ${project?'':'disabled'}>${reviewTitle}</button>
+      ${!project || dirty ? `<p>${tr('Save the project before recording an unregistration review.','등록 해제 검토를 기록하려면 먼저 프로젝트를 저장하세요.')}</p>`:''}` : ''}
       ${Object.entries(items).map(([id,item])=>`<button class="entry" data-item="${esc(id)}">
         <strong>${esc(item.name || id)}</strong><small>${esc(kind==='groups'?item.agents.length+t(" members"):kind==='resources'?d.groups[item.owner].name:id)}</small></button>`).join('')}
       ${blocked?`<p>${kind==='skills'?t("Add an agent first."):t("Add a group first.")}</p>`:
@@ -23,7 +29,65 @@ export function manageDesign({members, d, selection, esc, dialog, action, reques
     for (const el of document.querySelectorAll('#body [data-section]')) el.onclick=()=>home(el.dataset.section);
     for (const el of document.querySelectorAll('#body [data-item]')) el.onclick=()=>edit(kind,el.dataset.item);
     if ($('#new-item')) $('#new-item').onclick=()=>edit(kind,'');
+    if ($('#move-member')) $('#move-member').onclick=move;
+    if ($('#registration-review')) $('#registration-review').onclick=()=>action(reviews);
     if ($('#skill-agent')) $('#skill-agent').onchange=e=>{who=e.target.value; home(kind);};
+  }
+
+  async function reviews() {
+    const url='/api/projects/'+encodeURIComponent(project.id)+'/unregister';
+    const {records}=await request(url,undefined,'GET');
+    const impactText=impact=>[
+      [t('Group membership'),impact.memberships],
+      [tr('Team entry points','팀 진입점'),impact.entries],
+      [tr('Routes','경로'),impact.routes.map(e=>e.source+' → '+e.target)],
+      [t('Resource'),impact.resources.map(r=>r.resource+' ('+(mode[r.mode]||r.mode)+')')]
+    ].map(([label,items])=>label+' · '+(items.join(', ')||t('None'))).join('\n');
+    dialog(reviewTitle,`
+      <p>${tr('This records a review only. The design and live registrations remain unchanged. Undo cannot erase this record.',
+        '검토만 기록합니다. 설계와 실제 등록은 유지됩니다. 실행 취소로 이 기록을 지울 수 없습니다.')}</p>
+      ${dirty || !who ? '' : `<label>${t('Agent')} · v${esc(project.version)}<select id="review-agent">${options(names(d.agents),who)}</select></label>
+        <button id="review-impact">${tr('Preview impact','영향 미리 보기')}</button>`}
+      <h3>${tr('Review history','검토 기록')}</h3>
+      ${records.map(r=>`<details><summary>${esc(r.agent)} · v${esc(r.version)} · ${esc(r.created_at)}</summary>
+        <pre>${esc(impactText(r.impact))}</pre></details>`).join('')||t('None')}
+      <div class="row manage-actions"><button id="back">${t('List')}</button></div>`);
+    $('#back').onclick=()=>home();
+    if ($('#review-impact')) $('#review-impact').onclick=()=>action(async()=>{
+      const payload={version:project.version,agent:$('#review-agent').value};
+      const preview=await request(url,payload);
+      if (!confirm([reviewTitle+' · '+payload.agent+' · v'+payload.version,impactText(preview.impact),
+        tr('Record review only? No changes will be sent to OpenClaw.','검토만 기록하시겠습니까? OpenClaw에 변경 사항을 보내지 않습니다.')].join('\n'))) return;
+      await request(url,{...payload,confirm:preview.confirm});
+      await reviews();
+    });
+  }
+
+  async function applyGroups(next) {
+    if (await reviewGroups(d,next,request,text=>confirm(text))) apply(next);
+  }
+
+  function move() {
+    const groups=names(d.groups);
+    const choices=member=>Object.fromEntries(Object.entries(groups).filter(([k])=>d.groups[k].agents.includes(who)===member));
+    const sources=choices(true), destinations=choices(false);
+    const remove=tr('Remove this membership only','이 소속만 해제');
+    dialog(tr('Move or remove membership','소속 이동 또는 해제'),`
+      <label>${t('Agent')}<select id="move-agent">${options(names(d.agents),who)}</select></label>
+      <label>${tr('From','기존 그룹')}<select id="move-from">${options(Object.keys(sources).length?sources:{'':t('Ungrouped')})}</select></label>
+      <label>${tr('To','대상 그룹')}<select id="move-to">${options({...destinations,...(Object.keys(sources).length?{'':remove}:{})})}</select></label>
+      <label>${tr('Destination access','대상 그룹 권한')}<select id="move-access">${options({only:t('Membership only'),member:t('Membership and group access')})}</select></label>
+      <p>${tr('Other memberships and routes are preserved. OpenClaw registrations stay unchanged.',
+        '다른 소속과 경로 및 OpenClaw 등록이 유지됩니다.')}</p>
+      <div class="row manage-actions"><button id="back">${t('List')}</button>
+      <button id="preview-move" class="primary">${tr('Preview changes','변경 미리 보기')}</button></div>`);
+    $('#back').onclick=()=>home();
+    $('#move-agent').onchange=e=>{who=e.target.value; move();};
+    const refresh=()=>{ $('#move-access').disabled=!$('#move-to').value; };
+    $('#move-to').onchange=refresh;
+    refresh();
+    $('#preview-move').onclick=()=>action(()=>applyGroups(moveMember(d,who,$('#move-from').value,
+      $('#move-to').value,$('#move-access').value==='only')));
   }
 
   function edit(kind,id) {
@@ -78,7 +142,7 @@ export function manageDesign({members, d, selection, esc, dialog, action, reques
         if(group && (Object.values(d.groups).some(g=>g.parent===key) ||
             Object.values(d.resources).some(r=>r.owner===key || r.readers.includes(key))))
           throw Error(t("Remove this group from subgroups, ownership and sharing settings first."));
-        if(!confirm(key+t(" will be deleted. Continue?"))) return;
+        if(!group && !confirm(key+t(" will be deleted. Continue?"))) return;
         delete items[key];
         if(resource) for(const a of Object.values(next.agents)) delete a.resource_access?.[key];
         if(skill) {
@@ -87,8 +151,10 @@ export function manageDesign({members, d, selection, esc, dialog, action, reques
           delete a.github_skills?.[key];
         }
       } else if(group) {
+        checkParent(d.groups,key,$('#parent').value);
         items[key]={x:60,y:60,...item,name,parent:$('#parent').value,inherit_access:$('#inherit').value==='yes',
           description:$('#description').value, agents:agents.filter(k=>member(k)),membership_only:agents.filter(k=>member(k)==='only')};
+        if (item.entry_agent && !items[key].agents.includes(item.entry_agent)) delete items[key].entry_agent;
       } else if(resource) {
         const type=$('#share').value;
         items[key]={...item,name,type,owner:$('#owner').value,default_access:$('#default-access').value,
@@ -100,6 +166,9 @@ export function manageDesign({members, d, selection, esc, dialog, action, reques
           else delete a.resource_access?.[key];
         }
       } else items[key]=$('#skill-text').value;
+      // A new root has no inherited grants or existing resources. Its form
+      // already shows every addition, with no existing memberships removed.
+      if(group && (id || items[key].parent)) return applyGroups(next);
       const report=await request('/api/designs/analyze',next);
       if(resource && !remove && agents.some(k=>member(k) && member(k)!==report.resource_access[k][key].mode))
         throw Error(t("Permissions exceed membership or sharing limits. Check group rules."));

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { copyCards, pasteCards, bounds, camera, focusCamera, departmentProjection, edgePath, nodes, removeNode, reveal, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
+import { canvasProjection, copyCards, pasteCards, bounds, camera, clampZoom, focusCamera, departmentProjection, edgePath, nodes, removeNode, reveal, revealBounds, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
 
 test('cycle fallback root folding keeps members, endpoints and saved routing intact', () => {
   const d = structuredClone(nested);
@@ -116,6 +116,29 @@ test('focused projected bounds fit a usable rectangle without changing shared or
   assert.equal(focusCamera({group:{x:0,y:0,w:200,h:100}}, {left:10,right:10,top:0,bottom:100}),null);
 });
 
+test('tree navigation reserves control space only above 310 pixels high', () => {
+  assert.deepEqual(revealBounds(320,310),{left:12,right:308,top:8,bottom:302});
+  assert.deepEqual(revealBounds(320,311),{left:12,right:308,top:80,bottom:181});
+  const view = Object.freeze({x:0,y:0,z:1});
+  const node = Object.freeze({x:600,y:900,w:200,h:100});
+  assert.equal(reveal(view,node,revealBounds(24,800)),view);
+  const rect = revealBounds(124,800);
+  assert.deepEqual(rect,{left:12,right:112,top:80,bottom:670});
+  const next = reveal(view,node,rect);
+  assert.deepEqual(next,{x:-238,y:-75,z:.5});
+  assert.equal(reveal(next,node,rect),next);
+});
+
+test('manual zoom preserves the pointer anchor at both limits and at reset', () => {
+  const view = Object.freeze({x:-10,y:30,z:2});
+  for (const [requested,expected] of [[0,.001],[.001,.001],[1,1],[3,3],[3.6,3]]) {
+    const next = zoomAt(view,190,130,clampZoom(requested));
+    assert.equal(next.z,expected);
+    assert.equal(next.x + 100*next.z,190);
+    assert.equal(next.y + 50*next.z,130);
+  }
+});
+
 test('reveal translates only as needed, preserves zoom and source geometry', () => {
   const view = {x:0,y:0,z:1}, rect = {left:20,top:30,right:320,bottom:230};
   const center = {x:160,y:120};
@@ -174,11 +197,13 @@ test('deletion removes only references to the selected agent', () => {
   const d = example('experiment-analysis');
   const before = structuredClone(d);
   d.groups.review.membership_only = ['reviewer'];
+  d.groups.review.entry_agent = 'reviewer';
   d.connections.push({source:'analyst',target:'reviewer'});
   d.custom = {keep:true};
   removeNode(d,'reviewer');
   assert.deepEqual(d.groups.review.agents,[]);
   assert.deepEqual(d.groups.review.membership_only,[]);
+  assert.equal(Object.hasOwn(d.groups.review,'entry_agent'),false);
   assert.deepEqual(d.connections,[]);
   assert.deepEqual(d.resources,before.resources);
   assert.deepEqual(d.custom,{keep:true});
@@ -318,4 +343,98 @@ test('clipboard remaps long and conflicting IDs, isolates skills and omits outbo
   const [other]=pasteCards(d,clip);
   assert.notEqual(a,other);
   assert.equal(d.agents[other].skills.guide,'A');
+});
+
+test('canvas bundles use ordered visible endpoints and retain every original route', () => {
+  const d = {agents:{a:{x:15,y:50}, b:{x:15,y:400}, c:{x:550,y:40}, e:{x:550,y:450}},
+    channels:{chat:{x:750,y:40}}, groups:{
+      left:{agents:[]}, team:{parent:'left',agents:['a','b']}, right:{agents:['c','e']}},
+    connections:[['a','c'],['b','e'],['c','a'],['a','b'],['b','a'],['chat','e'],['e','missing']]
+      .map(([source,target]) => ({source,target}))};
+  const original = structuredClone(d);
+  const p = canvasProjection(d,new Set(['team','left','right']));
+  assert.equal(p.endpoint('a'),p.departments.left.header);
+  assert.equal(p.endpoint('chat'),d.channels.chat);
+  assert.deepEqual(p.routes.map(route => route.indices),[[0,1],[2],[3,4],[5],[6]]);
+  assert.deepEqual(p.routes.filter(route => route.internal).flatMap(route => route.indices),[3,4]);
+  assert.deepEqual(p.departments.left.internal,[3,4]);
+  assert.deepEqual(p.departments.team.internal,[3,4]);
+  const partial = canvasProjection(d,new Set(['team']));
+  assert.equal(partial.endpoint('a'),partial.departments.team.header);
+  assert.deepEqual(partial.routes.map(route => route.indices),[[0],[1],[2],[3,4],[5],[6]]);
+  const open = canvasProjection(d);
+  assert.equal(open.routes.length,d.connections.length);
+  assert.ok(open.routes.every(route => !route.internal));
+  assert.deepEqual(d,original);
+});
+
+test('a shared card links each direct membership and follows only its first path when folding', () => {
+  const d = structuredClone(nested);
+  const id = 'evidence-reviewer';
+  d.groups.sibling = {parent:'research',agents:[id],membership_only:[id]};
+  const original = structuredClone(d);
+  const p = canvasProjection(d);
+  assert.deepEqual(p.owners.get(id),['research','analysis']);
+  assert.deepEqual(p.links,['analysis','sibling','structure'].map(group => ({group,id})));
+  assert.equal(Object.values(p.visible).filter(card => card === d.agents[id]).length,1);
+  assert.deepEqual(p.departments.sibling.references,[id]);
+  const other = canvasProjection(d,new Set(['sibling','structure']));
+  assert.deepEqual(other.links,[{group:'analysis',id}]);
+  assert.equal(other.visible[id],d.agents[id]);
+  const hidden = canvasProjection(d,new Set(['analysis']));
+  assert.equal(hidden.visible[id],undefined);
+  assert.deepEqual(hidden.links,[]);
+  assert.equal(hidden.endpoint(id),hidden.departments.analysis.header);
+  assert.deepEqual(d,original);
+});
+
+test('canvas keyboard activation inspects a bundle, selects a single route or reveals a member', async () => {
+  const {drawRoutes} = await import('./canvasRoutes.js');
+  const d = structuredClone(nested);
+  d.connections.push({...d.connections[0]});
+  const p = canvasProjection(d);
+  const bundle = {dataset:{indices:'0,2'}}, single = {dataset:{indices:'1'}};
+  const link = {dataset:{memberLink:'evidence-reviewer'}};
+  const layer = {querySelectorAll:selector => ({
+    '[data-edge]':[bundle,single], '[data-membership]':[link],
+    '[data-edge],[data-membership]':[bundle,single,link]
+  })[selector]};
+  const previous = globalThis.document;
+  const actions = [];
+  try {
+    globalThis.document = {querySelector:() => layer};
+    drawRoutes({d,p,visible:p.visible,selection:2,esc:String,
+      choose:id => actions.push(['choose',id]), inspect:ids => actions.push(['inspect',ids]),
+      activateTreeAgent:id => actions.push(['member',id])});
+    assert.match(layer.innerHTML,/data-indices="0,2"[^>]*aria-pressed="true"/);
+    assert.match(layer.innerHTML,/×2/);
+    assert.equal(layer.innerHTML.match(/data-member-link="evidence-reviewer"/g).length,2);
+    for (const [el,key] of [[bundle,'Enter'],[single,' '],[link,'Enter'],[bundle,'Escape']])
+      el.onkeydown({key,preventDefault(){},stopPropagation(){}});
+    assert.deepEqual(actions,[['inspect',[0,2]],['choose',1],['member','evidence-reviewer']]);
+  } finally {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  }
+});
+
+test('research handoffs keeps every team header clear of cards, references and other headers', () => {
+  const d = example('research-handoffs');
+  const p = canvasProjection(d), folded = canvasProjection(d,new Set(['research','illustration']));
+  const occupied = Object.values(d.agents).map(card => ({...card,w:194,h:124}));
+  for (const [id,{header,rect,references}] of Object.entries(p.departments)) {
+    assert.deepEqual(folded.departments[id].header,header);
+    assert.equal(header.y-header.h/2,rect.y-rect.h/2);
+    const extra = references.length ? 34 : 0;
+    const band = {...header,h:header.h+extra,y:header.y+extra/2};
+    for (const other of occupied) {
+      assert.ok(Math.abs(band.x-other.x) >= (band.w+other.w)/2 ||
+        Math.abs(band.y-other.y) >= (band.h+other.h)/2,id+' overlaps '+other.name);
+    }
+    occupied.push({...band,name:id});
+  }
+  const parent = p.departments.visualization.rect, child = p.departments.structure.rect;
+  assert.ok(Math.abs(parent.x-child.x)+child.w/2 <= parent.w/2);
+  assert.ok(Math.abs(parent.y-child.y)+child.h/2 <= parent.h/2);
+  assert.deepEqual(p.links.map(link => link.group),['analysis','structure']);
 });

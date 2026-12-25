@@ -1,0 +1,141 @@
+{
+  "name": "Research handoffs",
+  "agents": {
+    "experiment-designer": {
+      "name": "Experiment Designer",
+      "role": "Design a synthetic display test.",
+      "input": "Synthetic test brief",
+      "output": "Sample measurements",
+      "model": "",
+      "x": 100,
+      "y": 260,
+      "skills": {}
+    },
+    "result-analyst": {
+      "name": "Result Analyst",
+      "role": "Summarize sample screen sizes in pixels.",
+      "input": "Sample measurements",
+      "output": "Chart summary",
+      "model": "",
+      "x": 345,
+      "y": 260,
+      "skills": {}
+    },
+    "icon-designer": {
+      "name": "Icon Designer",
+      "role": "Illustrate the display sizes.",
+      "input": "Chart summary",
+      "output": "Annotated icons",
+      "model": "",
+      "x": 590,
+      "y": 260,
+      "skills": {}
+    },
+    "document-writer": {
+      "name": "Document Writer",
+      "role": "Describe the results and units.",
+      "input": "Annotated icons",
+      "output": "Research report",
+      "model": "",
+      "x": 835,
+      "y": 260,
+      "skills": {}
+    }
+  },
+  "channels": {},
+  "groups": {
+    "research": {
+      "name": "Research Department",
+      "parent": "",
+      "agents": [],
+      "x": 100,
+      "y": 120
+    },
+    "experiment": {
+      "name": "Experiment Team",
+      "parent": "research",
+      "agents": [
+        "experiment-designer"
+      ],
+      "x": 100,
+      "y": 120,
+      "entry_agent": "experiment-designer",
+      "accepted_input": "Synthetic test brief",
+      "expected_output": "Sample measurements"
+    },
+    "analysis": {
+      "name": "Analysis Team",
+      "parent": "research",
+      "agents": [
+        "result-analyst"
+      ],
+      "x": 345,
+      "y": 120,
+      "entry_agent": "result-analyst",
+      "accepted_input": "Sample measurements",
+      "expected_output": "Chart summary"
+    },
+    "visualization": {
+      "name": "Visualization Department",
+      "parent": "",
+      "agents": [],
+      "x": 100,
+      "y": 120
+    },
+    "structure": {
+      "name": "Structure Team",
+      "parent": "visualization",
+      "agents": [
+        "result-analyst"
+      ],
+      "x": 345,
+      "y": 120,
+      "entry_agent": "result-analyst",
+      "accepted_input": "Sample measurements",
+      "expected_output": "Chart summary",
+      "membership_only": [
+        "result-analyst"
+      ]
+    },
+    "illustration": {
+      "name": "Illustration Team",
+      "parent": "visualization",
+      "agents": [],
+      "x": 100,
+      "y": 120
+    },
+    "icons": {
+      "name": "Icons",
+      "parent": "illustration",
+      "agents": [
+        "icon-designer"
+      ],
+      "x": 590,
+      "y": 120,
+      "entry_agent": "icon-designer",
+      "accepted_input": "Chart summary",
+      "expected_output": "Annotated icons"
+    }
+  },
+  "resources": {},
+  "connections": [
+    {
+      "source": "experiment-designer",
+      "target": "result-analyst",
+      "input": "Sample measurements",
+      "output": "Chart summary"
+    },
+    {
+      "source": "result-analyst",
+      "target": "icon-designer",
+      "input": "Chart summary",
+      "output": "Annotated icons"
+    },
+    {
+      "source": "icon-designer",
+      "target": "document-writer",
+      "input": "Annotated icons",
+      "output": "Research report"
+    }
+  ]
+}

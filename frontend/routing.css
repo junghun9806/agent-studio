@@ -1,0 +1,12 @@
+.route-editor { overflow-wrap: anywhere; }
+.route-editor button { white-space: normal; }
+.panel-body .route-editor button { width: 100%; margin-top: 8px; }
+.route-editor summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.route-editor details { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 14px; }
+.route-editor img { display: block; width: 100%; margin: 10px 0; }
+.route-checks { display: flex; gap: 6px; flex-wrap: wrap; }
+.route-checks span { background: var(--wash); border-radius: 6px; padding: 3px 6px; font-size: 12px; }
+.route-editor .route-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.route-editor article p, .route-log p { margin: 6px 0 0; }
+.route-editor .route-actions button { flex: 1; }
+#body .route-editor .route-actions .primary { margin: 0; }

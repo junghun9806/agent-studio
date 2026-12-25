@@ -8,6 +8,7 @@ export async function teamBoard({project, d, dirty, request, dialog, esc, action
     claim:t('Claim'),release:t('Release task'),landed:t('Completed')};
   const events = [], tasks = new Map();
   let cursor = 0, jobs = [], actor = agents[0], draft = '', kind = 'note';
+  let posted = false;
   const options = (items,value,label) => items.map(k =>
     `<option value="${esc(k)}" ${k===value?'selected':''}>${esc(label(k))}</option>`).join('');
   const name = a => a==='@operator'?t('Operator'):d.agents[a]?.name+' · '+a;
@@ -23,6 +24,7 @@ export async function teamBoard({project, d, dirty, request, dialog, esc, action
         if (e.task) Object.assign(tasks.get(e.task),{owner:e.owner,closed:e.kind==='landed'});
       }
     } while(page.more);
+    posted = false;
     render();
   }
   function render() {
@@ -32,6 +34,7 @@ export async function teamBoard({project, d, dirty, request, dialog, esc, action
       <div id="team-board">
         <div class="row"><label>${t('Posting as')}<select id="board-author">${options(agents,actor,name)}</select></label>
           <button id="board-refresh">${t('Refresh')}</button></div>
+        ${posted ? `<p role="status">${t('Posted. Refresh to see the latest activity.')}</p>` : ''}
         <form id="board-form"><textarea required id="board-draft" aria-label="${t('Message')}"
           placeholder="${t('Message or completion evidence')}">${esc(draft)}</textarea>
           <div class="row"><select id="board-kind" aria-label="${t('Post type')}">${options(['note','announce','task'],kind,k=>labels[k])}</select>
@@ -56,14 +59,26 @@ export async function teamBoard({project, d, dirty, request, dialog, esc, action
         const target = op==='assign'?board.querySelector('#assignee-'+task).value:'';
         const body = !task || op==='landed'?draft:'';
         if (!body.trim() && op==='landed') return message(t('Enter completion evidence in the message box.'),true);
+        if (posted) {
+          posted = false;
+          board.querySelector('[role="status"]')?.remove();
+        }
         try { await request(url,{actor,kind:op,target,task,body}); }
         catch(e) {
           if(e.status!==409) throw e;
           await refresh();
           return message(e.message,true);
         }
-        if(body) draft='';
-        await refresh();
+        if(body && draft===body) {
+          draft='';
+          board.querySelector('#board-draft').value='';
+        }
+        try { await refresh(); }
+        catch(e) {
+          posted = true;
+          render();
+          throw e;
+        }
       });
     }
     board.querySelector('form').onsubmit=e=>{e.preventDefault();post(kind);};

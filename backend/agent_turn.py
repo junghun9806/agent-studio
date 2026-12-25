@@ -6,7 +6,7 @@ import re
 import subprocess
 import tempfile
 
-from . import quality, roadmap, suite_evidence, workshop
+from . import quality, roadmap, suite_evidence, workshop, escalation
 from .git_cycle import PRIVATE
 from .i18n import tr
 from .openclaw_cli import RuntimeErrorResponse as Problem, redact
@@ -29,6 +29,7 @@ def validate(agent, answer, spec, job, draft):
     require(isinstance(answer,dict) and answer, "A nonempty answer object is required.")
     if spec is None:
         return answer
+    from . import repair
     key = FIELDS[agent]
     if agent == "developer" and answer.get("use_draft") is True:
         require("edits" not in answer, "Use edits or use_draft.")
@@ -37,6 +38,9 @@ def validate(agent, answer, spec, job, draft):
     require(answer.get(key), "Missing role field: "+key)
     if agent == "developer":
         roadmap.draft(spec, answer["edits"], job["id"])
+        repair.validate_edits(job, answer["edits"])
+    elif agent == "planner":
+        repair.validate_plan(job, answer["steps"])
     elif agent in ("reviewer","qc"):
         require(answer["verdict"] in ("pass","revise","needs_author"), "Invalid review verdict.")
     elif agent == "maintainer":
@@ -131,7 +135,7 @@ def repair_sites(spec, edits, report):
     return sites
 
 
-def conversation(agent, message, job, request, progress, cancel, folder, *, root=None, spec=None, request_time=None, board=None, board_context=None, diagnostic=None, library=None):
+def conversation(agent, message, job, request, progress, cancel, folder, *, root=None, spec=None, request_time=None, board=None, board_context=None, diagnostic=None, library=None, save_draft=None):
     test_limit = 5 if agent == "developer" else 1
     instructions = CONTRACT
     if board:
@@ -155,10 +159,58 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             '{"status":"working","action":"request_time","additional_seconds":300,"reason":"Check test results"}. '
             'Give a short reason and positive integer seconds. This delays the next call alert only. '
             'The shared job deadline and token limit still apply.')
+    adaptive = spec and agent == "developer" and job.get("_roadmap_draft")
+    checkpoint = job.get("_draft_checkpoint", {})
+    if not adaptive or checkpoint.get("round") != job.get("round"):
+        checkpoint = {}
+    if adaptive:
+        instructions += tr(' Request team help with {"status":"working","action":"help",'
+                         '"help":"design","reason":"..."} using design, test or planning. '
+                         'This cannot change permissions.',
+                         ' 지원 요청 형식은 {"status":"working","action":"help","help":"design","reason":"..."}입니다. '
+                         'design, test, planning 중 선택하세요. 권한은 변경되지 않습니다.')
+    # Carry evidence only for an identical, completed isolated run. Reservations
+    # without a result still consume the allowance across restarts.
+    tests = []
+    if checkpoint.get("passed_test"):
+        tests.append((checkpoint["edits"], checkpoint["passed_test"]))
+    prior_runs = checkpoint.get("tests_used", 0) - len(tests)
+    test_limit -= prior_runs
     draft = []
     seen, inherited = {}, {}
     def editable_reads():
         return {n:r for n,r in seen.items() if n in spec["packet"]["excerpts"]}
+
+    def source_reads():
+        reads = {k:list(v) for k,v in inherited.get("source_reads",{}).items()}
+        for name,ranges in editable_reads().items():
+            reads.setdefault(name,[]).extend(r for r in ranges if r not in reads.get(name,[]))
+        return reads
+
+    def persist(reserve=0):
+        if not adaptive or not save_draft:
+            return
+        state = dict(round=job["round"], edits=draft, source_reads=source_reads(),
+                     tests_used=prior_runs + len(tests) + reserve)
+        if tests and tests[-1][0] == draft and tests[-1][1].get("passed") is True:
+            state["passed_test"] = tests[-1][1]
+        save_draft(state)
+
+    def escalate(reason, edits, **details):
+        if adaptive and adaptive["level"] < 3:
+            escalation.check_draft(edits, folder)
+            change = escalation.Restart(reason, edits, source_reads(), prior_runs + len(tests), **details)
+            if reason == "developer_request" and tests and tests[-1][0] == edits:
+                report = tests[-1][1]
+                if report.get("passed") is True and report.get("optional_checks_skipped") is False:
+                    change.checkpoint["passed_test"] = report
+            raise change
+
+    def reassess(edits):
+        if adaptive:
+            escalation.check_draft(edits, folder)
+        if adaptive and escalation.increased(adaptive, edits):
+            escalate("increased_risk", edits)
 
     def scope():
         return roadmap.with_reads(roadmap.with_reads(spec,inherited),{"source_reads":editable_reads()})
@@ -179,7 +231,9 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                                  "session context. Read source only if needed. Never reuse stale source as evidence.")
         if agent == "developer":
             previous = job.get("feedback",{}).get("previous",{}).get(agent)
-            if previous:
+            if checkpoint:
+                inherited, draft = checkpoint, checkpoint["edits"]
+            elif previous:
                 inherited = next((s for steps in reversed(job.get("rounds",[])) for s in steps
                                   if s["agent"]==agent and s["output"]==previous),{})
                 draft = quality.read_output({"output":previous}).get("edits",[])
@@ -208,7 +262,7 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             instructions += (" Locations refer to the candidate, not the base. Treat infrastructure errors as "
                              "inconclusive. Never invent a failure cause. Address concrete failures before approval.")
             if agent=="developer":
-                instructions += (f" Up to {test_limit} runs total this turn. Stage a changed draft before each "
+                instructions += (f" Up to {test_limit - len(tests)} runs total this turn. Stage a changed draft before each "
                                  "retest. Test the final candidate and report any outstanding failures.")
             else:
                 instructions += " One run per turn."
@@ -238,13 +292,20 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
         initial["board_events"] = board_context
     current = json.dumps(initial,ensure_ascii=False)
     totals, actions = {}, []
-    tests = []
     recovering = False
     errors = {}
+    evidence = None
+    route = job.get("route")
     for number in count(1):
         if cancel():
             raise Problem(tr("Run stopped.", "실행 중지"),409)
         step = request(current)
+        if route and route.get("kind") == "skill" and route.get("agent") == agent:
+            from .skills import history
+            # A trusted event may arrive on an interim call. Never derive
+            # confirmation from a working or final answer.
+            if history(route, step.get("skill_evidence"))["use"] == "confirmed":
+                evidence = step["skill_evidence"]
         usage = step.get("usage",{})
         for k,v in usage.items():
             if type(v) is int:
@@ -273,6 +334,8 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             if status == "final":
                 require(set(obj)=={"status","answer"}, "Final requires only status and answer.")
                 answer = validate(agent,obj["answer"],scope() if spec else None,job,draft)
+                if adaptive:
+                    reassess(answer["edits"])
                 if library and "skill_proposal" in answer:
                     proposal = workshop.clean(answer.pop("skill_proposal"),folder)
                     if proposal:
@@ -296,18 +359,22 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                     step["board_seq"] = receipt["seq"]
                     actions.append("board_post")
                 if spec and agent == "developer":
-                    reads = {k:list(v) for k,v in inherited.get("source_reads",{}).items()}
-                    for name,ranges in editable_reads().items():
-                        reads.setdefault(name,[]).extend(r for r in ranges if r not in reads.get(name,[]))
-                    step["source_reads"] = reads
+                    step["source_reads"] = source_reads()
                 if tests:
                     final_edits = answer["edits"] if agent=="developer" else draft
                     step["draft_tests"] = [dict(report,matches_final=edits==final_edits) for edits,report in tests]
+                if evidence:
+                    step["skill_evidence"] = evidence
                 return dict(step, output=json.dumps(answer,ensure_ascii=False), usage=totals,
                             status="final", calls=number, actions=actions)
             require(status=="working", "Specify working, blocked or final.")
             action = obj.get("action")
-            if action == "continue":
+            if adaptive and action == "help":
+                details = escalation.help_request(obj, folder)
+                escalate("developer_request", draft, **details)
+                result = tr("Full team already active. Use existing team input. Permissions unchanged.",
+                            "이미 모든 담당자가 참여하고 있습니다. 기존 의견을 참고하세요. 권한은 유지됩니다.")
+            elif action == "continue":
                 result = "Continue your task. Return final when ready."
             elif library and action == "skill_search":
                 query = obj.get("query")
@@ -324,6 +391,7 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                 result = request_time(seconds)
             elif spec and action == "read":
                 result = read_sources(spec,obj,seen,folder)
+                persist()
             elif spec and action == "stage" and agent == "developer":
                 changes = obj.get("changes",[obj])
                 require(isinstance(changes,list) and 1<=len(changes)<=12, "Stage 1–12 changes.")
@@ -339,13 +407,30 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                     candidate[index:index+1] = [edit]
                 require(candidate != draft, "Already staged. Change the edit or submit it.")
                 roadmap.edit_spans(scope(),candidate)
+                from .repair import validate_edits
+                validate_edits(job, candidate)
+                reassess(candidate)
                 draft = candidate
+                persist()
                 result = dict(staged=indexes if "changes" in obj else indexes[0],count=len(draft))
             elif spec and action == "test" and agent in ("developer","reviewer","qc"):
                 require(len(tests)<test_limit, "Draft test allowance exhausted.")
                 require(not tests or tests[-1][0]!=draft, "Draft unchanged. Reuse the previous test result.")
-                result = check_draft(root,job,scope(),draft)
+                persist(reserve=1)
+                try:
+                    result = check_draft(root,job,scope(),draft)
+                except (ValueError, KeyError, TypeError, SyntaxError, RecursionError):
+                    if adaptive:
+                        prior_runs += 1
+                        test_limit -= 1
+                    raise
                 tests.append((draft,result))
+                if not result.get("passed") or result.get("optional_checks_skipped"):
+                    # Retain only structured suite evidence, never raw test output.
+                    evidence = {key: result[key] for key in (
+                        "tree", "kind", "locations", "error", "optional_checks_skipped") if key in result}
+                    escalate("failed_checks", draft, check=evidence)
+                persist()
                 if agent=="developer" and result.get("kind")=="test_failure":
                     if diagnostic:
                         diagnostic(result)

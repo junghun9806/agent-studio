@@ -1,22 +1,34 @@
+import { setupNavigation } from './navigation.js';
+import { drawRoutes } from './canvasRoutes.js';
+import { removalPreview, membershipPreview } from './organization.js';
+import { mountOverlay, showRun, decorateTeams, clearRun, addTeamSteps } from './handoffs.js';
+import { bindRoutingClose, mountRouting, routingHistory, mountPlan } from './routing.js';
+import { policyDialog, teamHistory, teamCanvas } from './automation.js';
 import { teamBoard } from './board.js';
 import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
 import { openClaw } from './openclaw.js';
-import { copyCards, pasteCards, agent, bounds, camera, focusCamera, clamp, departmentProjection, edgePath, groupDiagnostics, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
+import { copyCards, pasteCards, agent, bounds, camera, clampZoom, focusCamera, clamp, canvasProjection, groupDiagnostics, height, nodes, removeNode, reveal, revealBounds, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
 
 const $ = s => document.querySelector(s);
 setupLanguage(discard);
+const routesTitle = language === 'ko' ? '연결 경로' : 'Routes';
+$('#routes').textContent = routesTitle;
+$('#automation').textContent = language === 'ko' ? '자동화' : 'Automation';
+setupNavigation();
 const canvas = $('#canvas'), panel = $('aside'), modal = $('dialog'), body = $('#body');
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const projects = '/api/projects';
-const examples = {'task-review':t("Task review"),'experiment-analysis':t("Experiment analysis"),'parallel-review':t("Parallel review"),'nested-teams':t("Nested teams")};
+const examples = {'task-review':t("Task review"),'experiment-analysis':t("Experiment analysis"),'parallel-review':t("Parallel review"),'nested-teams':t("Nested teams"),
+  'research-handoffs':language === 'ko' ? '연구팀 업무 인계' : 'Research handoffs',
+  'chart-comparison':language === 'ko' ? '차트 비교' : 'Chart comparison'};
 const item = id => agent(d,id) ? d.agents[id] : d.channels[id];
 const label = id => item(id)?.name || id;
 const types = {agents:t("Agent"), channels:t("Channel"), groups:t("Group"), resources:t("Resource")};
 const mode = {read:t("Read only"),write:t("Read and write"),none:t("No access")};
 const status = {succeeded:t("Succeeded"),blocked:t("Blocked"),failed:t("Failed")};
-const fields = {name:t("Name"),role:t("Role"),input:t("Input"),output:t("Expected output"),model:t("Model"),account:t("Account"),recipient:t("Recipient"),x:'X',y:'Y'};
+const fields = {name:t("Name"),role:t("Role"),input:t("Input"),output:t("Expected output"),model:t("Model"),account:t("Account"),recipient:t("Recipient"),inherit_access:t("Inherit parent access"),x:'X',y:'Y'};
 let d, baseline, project, selection, view, drag, tab, pending, busy = false, dirty = false;
 let undo = [], redo = [], clipboard;
 let multi = new Set();
@@ -50,7 +62,9 @@ function message(msg, error = false) {
   box.hidden = false;
   messageTimer = setTimeout(() => box.hidden = true, error ? 9000 : 3000);
 }
-function dialog(title, content) {
+function dialog(title, content, description) {
+  if (description) modal.setAttribute('aria-describedby',description);
+  else modal.removeAttribute('aria-describedby');
   $('#error').hidden = true;
   $('#title').textContent = title;
   body.innerHTML = content;
@@ -62,8 +76,7 @@ function close() {
   $('#error').hidden = true;
   modal.close();
 }
-$('#close').onclick = close;
-modal.oncancel = e => { if (busy) e.preventDefault(); };
+bindRoutingClose(modal,$('#close'),close,()=>busy);
 // Keep the launch secret out of HTTP URLs, project files, and project hashes.
 if (location.hash.startsWith('#access=')) {
   window.sessionStorage.setItem('studioAccess', location.hash.slice(8));
@@ -81,13 +94,13 @@ async function request(url, payload, method = 'POST') {
   if (!res.ok) throw Object.assign(new Error(data.error || res.statusText),{status:res.status});
   return data;
 }
-async function action(fn) {
+async function action(fn, recover) {
   if (busy) return;
   busy = true;
   document.body.classList.add('waiting');
   try { await fn(); }
   catch (e) {
-    if (e.status === 409) conflict(e.message);
+    if (e.status === 409) conflict(e.message,recover);
     else message(e.message,true);
   } finally {
     busy = false;
@@ -98,7 +111,8 @@ async function action(fn) {
 function updateStatus() {
   dirty = JSON.stringify(d) !== baseline;
   $('#status').className = dirty ? 'dirty' : '';
-  $('#status').innerHTML = dirty ? t("Unsaved") : project ? icon('check')+t("Saved · v")+project.version : t("New design");
+  const state = dirty ? t("Unsaved") : project ? t("Saved · v")+project.version : t("New design");
+  if ($('#status').textContent !== state) $('#status').innerHTML = (!dirty && project ? icon('check') : '') + state;
   $('#undo').disabled = !undo.length;
   $('#redo').disabled = !redo.length;
   $('#project-name').style.width = Math.max(70, Math.min(320, 22 + Array.from(d.name).reduce((n,c) => n+(c.charCodeAt(0)>127 ? 16 : 8.7),0)))+'px';
@@ -130,6 +144,7 @@ $('#undo').onclick = () => restore(undo,redo);
 $('#redo').onclick = () => restore(redo,undo);
 function setProject(record) {
   project = record && {id:record.id,version:record.version};
+  teamCanvas(project,esc,()=>$('#automation').click());
   history.replaceState(null,'',location.pathname + (project ? '#'+encodeURIComponent(project.id) : ''));
 }
 function load(design,record) {
@@ -138,6 +153,7 @@ function load(design,record) {
   focusFrames = [];
   showPanel(!mobile.matches);
   close();
+  clearRun();
   setProject(record);
   d = design;
   baseline = JSON.stringify(d);
@@ -201,6 +217,8 @@ $('#import-file').onchange = e => {
   });
 };
 async function save() {
+  // Inputs update the design synchronously. Start a fresh undo group without blurring.
+  pending = null;
   const p = project ? await request(projects+'/'+project.id,{version:project.version,design:d},'PUT') :
     await request(projects,d);
   setProject(p);
@@ -208,10 +226,14 @@ async function save() {
   updateStatus();
   message(t("Project saved."));
 }
+$('#save').onmousedown = e => {
+  if (e.button === 0 && document.activeElement?.matches('aside textarea,aside input,#project-name')) e.preventDefault();
+};
 $('#save').onclick = () => action(save);
-function runtimeDialog(model) {
+function runtimeDialog(model,jobId) {
   openClaw({
     d, project, dirty, model, request, dialog, esc, discard, load, choices,
+    close, render, jobId, reopen:id=>runtimeDialog(undefined,id),
     assignModel(id, value, selected) {
       if (d.agents[id].model !== value) change(() => { d.agents[id].model = value; });
       runtimeDialog(selected);
@@ -228,12 +250,44 @@ function download() {
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 $('#download').onclick = download;
-function conflict(detail) {
-  dialog(t("Saved version changed"),`<p id="conflict">${esc(detail)}</p><p>${t("Your edits are still here. Opening the latest version discards them.")}</p>
-    <div class="row"><button class="outline" id="copy">${t("Download JSON copy")}</button>
-    <button class="primary" id="reload">${t("Open latest version")}</button></div>`);
+function assignmentDiff(latest) {
+  const rows = [];
+  for (const id of new Set([...Object.keys(d.agents), ...Object.keys(latest.agents)])) {
+    const local = d.agents[id]?.skill_refs || {};
+    const saved = latest.agents[id]?.skill_refs || {};
+    for (const key of new Set([...Object.keys(local), ...Object.keys(saved)])) {
+      const left = Object.hasOwn(local,key) ? local[key] : null;
+      const right = Object.hasOwn(saved,key) ? saved[key] : null;
+      if (left !== right) rows.push(`<article><strong>${esc(id)} · ${esc(key)}</strong>
+        <div>${t("Local version")} · ${esc(left ?? t("Unassigned"))}</div>
+        <div>${t("Saved version")} · ${esc(right ?? t("Unassigned"))}</div></article>`);
+    }
+  }
+  return rows.join('') || t("No skill version changes.");
+}
+function conflict(detail, recover) {
+  dialog(t("Saved version changed"),`<p id="conflict">${esc(detail)}</p>
+    <p id="conflict-warning">${t("Your edits are still here. Opening the latest version discards them.")}</p>
+    <div class="row recovery-actions">
+      <button class="primary" id="keep-editing">${t("Keep editing")}</button>
+      ${recover ? `<button class="outline" id="return-simulation">${t("Return to simulation")}</button>` : ''}
+      <button class="outline" id="copy">${t("Download JSON copy")}</button>
+      ${project ? `<button class="outline" id="compare-skills">${t("Compare skill assignments")}</button>
+        <button class="outline" id="reload">${t("Discard my edits and open latest version")}</button>` : ''}
+    </div><div id="skill-diff" role="status"></div>`,'conflict conflict-warning');
+  $('#keep-editing').onclick = close;
+  if (recover) $('#return-simulation').onclick = recover;
   $('#copy').onclick = download;
-  $('#reload').onclick = () => openProject(project.id);
+  if (!project) return;
+  $('#reload').onclick = () => {
+    if (confirm(t("Discard my edits and open latest version?"))) openProject(project.id);
+    else $('#keep-editing').focus();
+  };
+  $('#compare-skills').onclick = () => action(async () => {
+    const latest = await request(projects+'/'+encodeURIComponent(project.id));
+    $('#error').hidden = true;
+    $('#skill-diff').innerHTML = assignmentDiff(latest.design);
+  });
 }
 window.addEventListener('beforeunload',e => {
   if (dirty) { e.preventDefault(); e.returnValue = ''; }
@@ -355,40 +409,12 @@ function focusGroup(id, role = 'canvasFocus') {
   refitFocused();
 }
 $('#focus-overview').onclick = () => exitGroupFocus(true);
-const projection = (positions = nodes(d)) => {
-  const p = departmentProjection(d,canvasCollapsedDepartments,positions);
-  const foldedEndpoint = new Map();
-  function visit(node, root, parent) {
-    const ids = [...new Set([...node.members,...node.children.flatMap(child => visit(child,root,node.id))])];
-    if (parent !== null) {
-      const owned = ids.filter(id => p.owner.get(id) === root);
-      const references = ids.filter(id => p.owner.get(id) !== root);
-      const cards = (owned.length ? owned : references).map(id => positions[id]).filter(Boolean);
-      const base = (p.departments[parent] || p.departments[root]).rect;
-      const left = cards.length ? Math.min(...cards.map(c => c.x-width/2))-12 : base.x-base.w/2+24;
-      const right = cards.length ? Math.max(...cards.map(c => c.x+width/2))+12 : left+width+24;
-      const top = cards.length ? Math.min(...cards.map(c => c.y-height/2))-42 : base.y-base.h/2+46;
-      const bottom = cards.length ? Math.max(...cards.map(c => c.y+height/2))+12 : top+height+64;
-      const rect = {x:(left+right)/2,y:(top+bottom)/2,w:right-left,h:bottom-top};
-      const header = {x:left+Math.min((right-left)/2,width/2+10),y:top+21,w:Math.min(right-left,width+20),h:42};
-      p.departments[node.id] = {ids,owned,references,rect,header,parent};
-      if (canvasCollapsedDepartments.has(node.id)) for (const id of owned) {
-        delete p.visible[id];
-        if (!foldedEndpoint.has(id)) foldedEndpoint.set(id,header);
-      }
-    }
-    return ids;
-  }
-  for (const root of sidebarTree(d).roots) visit(root,root.id,null);
-  const originalEndpoint = p.endpoint;
-  p.endpoint = id => p.owner.has(id) && canvasCollapsedDepartments.has(p.owner.get(id))
-    ? originalEndpoint(id) : foldedEndpoint.get(id) || originalEndpoint(id);
-  return p;
-};
+const projection = positions => canvasProjection(d,canvasCollapsedDepartments,positions);
 const displayed = (p = projection()) => ({...p.visible,...Object.fromEntries(Object.entries(p.departments)
   .map(([id,g]) => ['department:'+id,canvasCollapsedDepartments.has(id) ? g.header : g.rect]))});
 function drawNodes() {
   const p = projection(), entries = Object.entries(p.visible);
+  const focusedNode = document.activeElement?.closest?.('.node')?.closest('[data-node]')?.dataset.node;
   const focused = document.activeElement?.closest?.('[data-canvas-group], [data-canvas-disclosure], [data-canvas-focus]');
   const focusRole = focused && ['canvasGroup','canvasDisclosure','canvasFocus'].find(role => role in focused.dataset);
   const focusId = focusRole && focused.dataset[focusRole];
@@ -421,6 +447,7 @@ function drawNodes() {
     position(element,item(id));
     element.querySelector('.node').onclick = e => clickNode(e,id);
     element.querySelector('.right').onclick = () => edgeDialog(id);
+    if (id === focusedNode) element.querySelector('.node').focus({preventScroll:true});
   });
   document.querySelectorAll('[data-canvas-group]').forEach(button => {
     button.onclick = () => choose({kind:'group',id:button.dataset.canvasGroup});
@@ -440,6 +467,7 @@ function drawNodes() {
   document.querySelectorAll('[data-canvas-ref]').forEach(button => {
     button.onclick = () => activateTreeAgent(button.dataset.canvasRef);
   });
+  decorateTeams({d,choose});
   if (focusRole) [...document.querySelectorAll('[data-canvas-group], [data-canvas-disclosure], [data-canvas-focus]')]
     .find(el => el.dataset[focusRole] === focusId)?.focus();
   drawEdges();
@@ -450,19 +478,21 @@ function position(element,n) {
 }
 function drawEdges(all = nodes(d)) {
   const p = projection(all), visible = displayed(p);
-  $('#edges g').innerHTML = d.connections.map(({source,target},i) => {
-    const a = p.endpoint(source), b = p.endpoint(target);
-    if (!a || !b) return '';
-    const path = edgePath(a,b,visible);
-    return `<g data-edge="${i}" tabindex="0" role="button" aria-label="${esc(source)} → ${esc(target)}" aria-pressed="${selection === i}">
-      <path d="${path}" class="hit"/><path d="${path}" marker-end="url(#arrow)"/></g>`;
-  }).join('');
-  document.querySelectorAll('[data-edge]').forEach(el => {
-    el.onclick = () => choose(Number(el.dataset.edge));
-    el.onkeydown = e => { if (e.key === 'Enter') el.onclick(); };
-  });
+  drawRoutes({d,p,visible,selection,choose,esc,inspect:inspectRoutes,activateTreeAgent});
   minimap();
 }
+function inspectRoutes(indices) {
+  dialog(routesTitle,indices.map(index => {
+    const {source,target} = d.connections[index];
+    return `<button class="entry" data-route-index="${index}">
+      <strong>${index+1}. ${esc(label(source))} → ${esc(label(target))}</strong>
+      <small>${esc(source)} → ${esc(target)}</small></button>`;
+  }).join('') || (language === 'ko' ? '연결이 없습니다.' : 'No connections.'));
+  for (const button of body.querySelectorAll('[data-route-index]')) {
+    button.onclick = () => { close(); choose(Number(button.dataset.routeIndex)); };
+  }
+}
+$('#routes').onclick = () => inspectRoutes(d.connections.map((_,i) => i));
 function minimap() {
   if (!view) return;
   const all = displayed(), b = bounds(all);
@@ -496,15 +526,15 @@ function fit() {
   transform();
 }
 function revealAgent(id) {
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  const rect = {left:12, right:w-12, top:h>310 ? 80 : 8, bottom:h>310 ? h-130 : h-8};
+  const rect = revealBounds(canvas.clientWidth,canvas.clientHeight);
   view = reveal(view,d.agents[id],rect);
   transform();
 }
 function activateTreeAgent(id) {
   exitGroupFocus();
-  const owner = projection().owner.get(id);
-  if (owner && canvasCollapsedDepartments.delete(owner)) drawNodes();
+  const folded = canvasCollapsedDepartments.size;
+  for (const owner of projection().owners.get(id) || []) canvasCollapsedDepartments.delete(owner);
+  if (folded !== canvasCollapsedDepartments.size) drawNodes();
   choose(id);
   treeRevealId = id;
   // On narrow screens the inspector overlays the canvas rather than resizing it.
@@ -512,7 +542,7 @@ function activateTreeAgent(id) {
   revealAgent(id);
 }
 function zoom(z,x=canvas.clientWidth/2,y=canvas.clientHeight/2) {
-  view = zoomAt(view,x,y,Math.max(.001,Math.min(3,z)));
+  view = zoomAt(view,x,y,clampZoom(z));
   transform();
 }
 $('#fit').onclick = fit;
@@ -562,6 +592,7 @@ function rectangle(e) {
   return hits;
 }
 function finishGesture() {
+  $('#drop-preview').hidden = true;
   drag = null;
   $('#ghost')?.remove();
   $('#marquee')?.remove();
@@ -576,7 +607,7 @@ function cancelGesture() {
   else drawNodes();
 }
 canvas.onpointerdown = e => {
-  if (drag || e.button !== 0 || e.target.closest('.toolbar,#toggle,#minimap,#empty,[data-edge],.department')) return;
+  if (drag || e.button !== 0 || e.target.closest('.toolbar,#toggle,#minimap,#empty,[data-edge],[data-membership],.department')) return;
   const card = e.target.closest('.card');
   const id = card?.dataset.node;
   const pan = canvas.classList.contains('pan');
@@ -618,7 +649,15 @@ canvas.onpointermove = e => {
   } else {
     const group = drag.ids.some(k=>agent(d,k)) && groupAt(e);
     $('.drop-target')?.classList.remove('drop-target');
-    if (group) group.classList.add('drop-target');
+    const preview = $('#drop-preview');
+    preview.hidden = true;
+    if (group) {
+      group.classList.add('drop-target');
+      const key = group.dataset.navGroup;
+      const added = drag.ids.filter(k=>agent(d,k) && !d.groups[key].agents.includes(k));
+      preview.textContent = added.length ? membershipPreview(d,key,added) : t("No new agents to add.");
+      preview.hidden = false;
+    }
     const all = nodes(d);
     const delta = (axis,pixels) => drag.ids.reduce((v,k) => {
       const start = all[k][axis];
@@ -658,7 +697,9 @@ canvas.onpointerup = e => {
     change(()=>ids.forEach(k=>Object.assign(item(k),positions[k])));
   }
 };
-canvas.onpointercancel = cancelGesture;
+canvas.onpointercancel = e => {
+  if (drag?.pointer === e.pointerId) cancelGesture();
+};
 canvas.onlostpointercapture = e => {
   if (drag?.pointer===e.pointerId && !canvas.hasPointerCapture(e.pointerId)) cancelGesture();
 };
@@ -778,6 +819,7 @@ function renderNavigation() {
       renderNavigation();
     };
   });
+  decorateTeams({d,choose});
   $('#tree-search-label').textContent = t("Find agent");
   syncNavigationSelection();
   renderSearch();
@@ -808,7 +850,7 @@ function choose(id, show = true, ids = []) {
     button.setAttribute('aria-pressed',String(isSelected(button.closest('.card').dataset.node)));
   });
   document.querySelectorAll('[data-edge]').forEach(edge => {
-    edge.setAttribute('aria-pressed',String(Number(edge.dataset.edge) === id));
+    edge.setAttribute('aria-pressed',String(typeof id === 'number' && edge.dataset.indices.split(',').includes(String(id))));
   });
   if (show) showPanel(true);
   inspect();
@@ -864,6 +906,17 @@ function field(key) {
     : `<input id="${key}" ${numeric ? 'type="number" min="0" max="100000" step="any" required' : ''}>`}</label>`;
 }
 
+function applyDesign(next) {
+  change(() => {
+    d = next;
+    if (isGroupSelection() && !Object.hasOwn(d.groups,selection.id)) selection = null;
+  });
+  close();
+  message(t("Changes applied. Save the project."));
+}
+function editorContext() {
+  return {d,request,dialog,action,esc,message,apply:applyDesign,close,result};
+}
 function inspect() {
   const edge = typeof selection === 'number';
   const group = isGroupSelection();
@@ -880,6 +933,13 @@ function inspect() {
   if (group) {
     const entry = d.groups[selection.id];
     box.innerHTML = entry ? `<div class="identity"><strong>${esc(entry.name || selection.id)}</strong></div><p>${esc(t('Department overview'))}</p><p>${esc(entry.description || '')}</p>` : '';
+    if (entry) {
+      const id = selection.id;
+      const indices = projection().departments[id]?.internal || [];
+      box.insertAdjacentHTML('beforeend',`<button class="outline" id="team-routes">${language === 'ko' ? '팀 내부 연결' : 'Internal routes'} · ${indices.length}</button>`);
+      $('#team-routes').onclick = () => inspectRoutes(indices);
+      mountOverlay({...editorContext(),box,id,kind:'group'});
+    }
     return;
   }
   if (multi.size) {
@@ -922,6 +982,20 @@ function inspect() {
   box.querySelectorAll('[data-link]').forEach(el => el.onclick = () => choose(Number(el.dataset.link)));
   $('#link').onclick = () => edge ? edgeDialog(n.source,n.target,selection) : edgeDialog(selection);
   $('#delete').onclick = () => removeSelected();
+  if (isAgent) {
+    const groups = projection().memberships.get(selection) || [];
+    if (groups.length) {
+      box.insertAdjacentHTML('beforeend',`<h3>${t('Group')}</h3><div id="memberships"></div>`);
+      for (const id of groups) {
+        const button = document.createElement('button');
+        button.className = 'outline';
+        button.textContent = d.groups[id].name || id;
+        button.onclick = () => choose({kind:'group',id});
+        $('#memberships').append(button);
+      }
+    }
+    mountRouting({...editorContext(),box,id:selection,kind:'agent',simulate:(path,route)=>runDialog(path,'',route)});
+  }
 }
 
 async function analyze(box,id) {
@@ -962,7 +1036,7 @@ function removeSelected(cut=false) {
     const prompt = edge ? t("Delete this connection?") : ids.length===1
       ? label(ids[0])+t(" and its connections will be deleted. Continue?")
       : t("Delete selected cards and their connections?")+' ('+ids.length+')';
-    if (!confirm(prompt)) return;
+    if (!confirm(edge ? prompt : prompt+'\n'+removalPreview(d,ids))) return;
   }
   change(()=>{
     if (edge) d.connections.splice(selection,1);
@@ -973,6 +1047,7 @@ function removeSelected(cut=false) {
 function copySelection(cut=false) {
   const ids = selectedIds();
   if (!ids.length) return;
+  const impact = cut ? removalPreview(d,ids) : null;
   clipboard = copyCards(d,ids);
   if (cut) {
     const before = JSON.stringify(d);
@@ -980,7 +1055,7 @@ function copySelection(cut=false) {
     // Only an unchanged project can recover the exact external links and permissions.
     clipboard.cut = {before,after:JSON.stringify(d),ids};
   }
-  message((cut ? t("Cards cut") : t("Cards copied"))+' · '+ids.length);
+  message((cut ? t("Cards cut") : t("Cards copied"))+' · '+ids.length+(impact ? '\n'+impact : ''));
 }
 function pasteSelection(clip=clipboard) {
   if (!clip) return message(t("Copy cards in this project first."));
@@ -1110,31 +1185,42 @@ $('#compare').onclick = () => action(async () => {
     rows.map(r=>`<p>${esc(r)}</p>`).join('') || t("<p>No changes.</p>"));
 });
 
-function runDialog(path=suggestedPath(d), input='') {
+function runDialog(path=suggestedPath(d), input='', initialRoute, retryOf) {
   if (!Object.keys(d.agents).length) return message(t("Add an agent first."),true);
   dialog(t("Simulate"),`<p>${t("Check delegation in the selected order. No model calls or messages.")}</p>
     <h3>${t("Run path")}</h3><div id="path"></div>
     <button class="outline" id="add-step">${icon('plus')}${t("Add step")}</button>
+    <div id="route-plan"></div>
     <label>${t("Sample input")}<textarea id="run-input" rows="3" placeholder="${t("Describe the task")}"></textarea></label>
     <button id="execute" class="primary">${icon('play')}${dirty || !project?t("Save and "):''}${t("Run")}</button>`);
   $('#run-input').value = input;
+  const plan = mountPlan({box:$('#route-plan'),path,d,initialRoute,esc});
   function steps() {
     $('#path').innerHTML = path.map((id,i)=>`<div class="row step"><span>${i+1}</span>
       <select class="run-step" aria-label="${t("Step")} ${i+1}">${choices(id,i?Object.keys(d.agents):undefined)}</select>
       <button class="remove-step" aria-label="${t("Remove step")} ${i+1}" ${path.length===1?'disabled':''}>${icon('x')}</button></div>`).join('');
-    document.querySelectorAll('.run-step').forEach((el,i)=>el.onchange=()=>path[i]=el.value);
+    document.querySelectorAll('.run-step').forEach((el,i)=>el.onchange=()=>{ path[i]=el.value; plan.refresh(); });
     document.querySelectorAll('.remove-step').forEach((el,i)=>el.onclick=()=>{ path.splice(i,1); steps(); });
+    addTeamSteps({d,path,steps,esc});
+    plan.refresh();
   }
   steps();
   $('#add-step').onclick = () => {
-    path.push(d.connections.find(e=>e.source===path.at(-1) && agent(d,e.target))?.target || Object.keys(d.agents)[0]);
+    const source = d.groups[path.at(-1)]?.entry_agent || path.at(-1);
+    path.push(d.connections.find(e=>e.source===source && agent(d,e.target))?.target || Object.keys(d.agents)[0]);
     steps();
   };
-  $('#execute').onclick = () => action(async () => {
+  $('#execute').onclick = () => {
     const input = $('#run-input').value;
-    if (!project || dirty) await save();
-    result(await request(projects+'/'+project.id+'/runs',{version:project.version,path,input}));
-  });
+    const routing = plan.payload();
+    const submittedPath = [...path];
+    action(async () => {
+      if (!project || dirty) await save();
+      result(await request(projects+'/'+project.id+'/runs',{
+        version:project.version,path:submittedPath,input,...routing,...(retryOf ? {retry_of:retryOf} : {})
+      }));
+    }, () => runDialog(submittedPath,input,routing.route,retryOf));
+  };
 }
 $('#run').onclick = () => runDialog();
 function result(run) {
@@ -1145,24 +1231,32 @@ function result(run) {
     <h3>${t("Sample input")}</h3><pre>${esc(run.input)}</pre>
     ${run.steps.map((s,i)=>`<article><strong>${i+1}. ${esc(s.agent)}</strong>
       <h4>${t("Input")}</h4><pre>${esc(s.input)}</pre><h4>${t("Output")}</h4><pre>${esc(s.output)}</pre></article>`).join('')}
+    ${routingHistory(run,esc)}${teamHistory(run,esc)}
     <button id="rerun" class="outline">${t("Run again on current design")}</button>
     </div>`);
+  showRun({run,d,esc,render,close,choose,request,action,result});
   $('#rerun').onclick = () => {
     const current = nodes(d);
-    if (!run.path.every(id=>Object.hasOwn(current,id) && agent(d,id)===agent(run.design,id)))
+    if (!run.path.every(id => run.design.groups[id]?.entry_agent
+      ? agent(d,d.groups[id]?.entry_agent)
+      : Object.hasOwn(current,id) && agent(d,id)===agent(run.design,id)))
       return message(t("A node in this path was removed or changed type."),true);
-    runDialog([...run.path],run.input);
+    runDialog([...run.path],run.input,run.route ?? run.steps[0]?.plan,run.id);
   };
 }
 $('#history').onclick = () => action(async () => {
   const runs = project ? (await request(projects+'/'+project.id+'/runs')).runs : [];
   dialog(t("Simulation history"),runs.map(r=>`<button class="entry" data-run="${esc(r.id)}"><b>${status[r.status]}</b>
     ${esc(r.path.join(' → '))}<small>v${r.version}</small></button>`).join('') || t("<p>No runs for this project.</p>"));
+  if (project) {
+    body.insertAdjacentHTML('beforeend',`<button class="outline" id="automation-history">${language === 'ko' ? '자동화 기록' : 'Automation history'}</button>`);
+    $('#automation-history').onclick = () => $('#automation').click();
+  }
   body.querySelectorAll('[data-run]').forEach(el=>el.onclick=()=>action(async()=>result(await request('/api/runs/'+el.dataset.run))));
 });
 $('#help').onclick = () => dialog(t("Guide"),`<h3>${t("Canvas")}</h3><p>${t("Drag a node or edit its X and Y coordinates. Click its right port or drag it to another node to connect them. Select an arrow to edit its input and output.")}</p>
   <p>${t("Drag empty space to select cards. Shift-click to toggle a card. Use the hand to pan. Drop agents on a group name to add membership only.")}</p>
-  <h3>${t("Shortcuts")}</h3>
+  <h3>${t("Shortcuts")}</h3><p>${t("On Mac, use ⌘ instead of Ctrl.")}</p>
   <p>${t("Right-click a card or open Edit cards. Card copies stay in this project until reload.")}</p>
   <p>${t("Ctrl+C / X / V Copy, cut, paste · Ctrl+D Duplicate · Ctrl+A Select all · Ctrl+G Create group")}</p>
   <p>${t("F2 Rename · Arrows Move · Shift + arrows Move by 10 · Esc Cancel or deselect")}</p><p>${t("V Select · H Pan · F Fit · Delete Remove")}</p><p>${t("Ctrl + S Save · Ctrl + Z Undo · Ctrl + Shift + Z Redo")}</p>
@@ -1196,9 +1290,15 @@ function openEditMenu(x,y) {
   const commands = cardCommands();
   editMenu.innerHTML = commands.map(([key,title,shortcut,enabled])=>
     `<button data-command="${key}" ${enabled?'':'disabled'}>${t(title)}<kbd>${shortcut}</kbd></button>`).join('');
+  const cut = editMenu.querySelector('[data-command="x"]');
+  if (!cut.disabled) {
+    cut.title = removalPreview(d,selectedIds());
+    cut.setAttribute('aria-description',cut.title);
+  }
   editMenu.querySelectorAll('button').forEach((button,i)=>{
     button.onclick=()=>{
       hideEditMenu();
+      $('#card-edit').focus({preventScroll:true});
       commands[i][4]();
     };
   });
@@ -1219,6 +1319,7 @@ canvas.oncontextmenu=e=>{
   const id=e.target.closest('.card')?.dataset.node;
   const edge=e.target.closest('[data-edge]');
   if (id && !isSelected(id)) choose(id,false);
+  if (edge?.dataset.indices.includes(',')) return inspectRoutes(edge.dataset.indices.split(',').map(Number));
   if (edge) choose(Number(edge.dataset.edge),false);
   openEditMenu(e.clientX,e.clientY);
 };
@@ -1231,9 +1332,13 @@ editMenu.onfocusout=e=>{
 window.addEventListener('blur',hideEditMenu);
 document.onkeydown = e => {
   if (e.key==='Escape' && drag) return cancelGesture();
-  if (modal.open || busy || !d || e.isComposing || drag || e.defaultPrevented || e.altKey) return;
+  if (modal.open || !d || e.isComposing || drag || e.defaultPrevented || e.altKey) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = (/^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code.slice(3) : e.key).toLowerCase();
+  if (busy) {
+    if (mod && key==='s' && !e.shiftKey) e.preventDefault();
+    return;
+  }
   if (!editMenu.hidden) {
     if (key==='escape') {
       hideEditMenu();
@@ -1252,8 +1357,8 @@ document.onkeydown = e => {
   }
   if (mod && key==='s' && !e.shiftKey) {
     e.preventDefault();
-    document.activeElement?.blur();
-    return $('#save').click();
+    if (!e.repeat) $('#save').click();
+    return;
   }
   if (e.target.matches?.('input,textarea,select') || e.target.isContentEditable) {
     if (e.key==='Enter' && e.target.matches('aside input,#project-name')) {
@@ -1261,6 +1366,10 @@ document.onkeydown = e => {
       e.target.blur();
     }
     return;
+  }
+  if (!mod && key==='?') {
+    e.preventDefault();
+    return $('#help').click();
   }
   if (key==='escape') return chooseMany([]);
   const ids = selectedIds();
@@ -1317,8 +1426,9 @@ action(async () => {
 $('#manage').onclick = () => manage();
 function manage(members) {
   return manageDesign({
-    members, d, selection, esc, dialog, action, request, mode,
-    apply(next) { change(() => { d = next; }); close(); message(t("Changes applied. Save the project.")); }
+    members, d, project, dirty, selection, esc, dialog, action, request, mode,
+    apply:applyDesign
   });
 }
 $('#board').onclick = () => action(()=>teamBoard({project,d,dirty,request,dialog,esc,action,message}));
+$('#automation').onclick = () => action(() => policyDialog({d,project,dirty,request,dialog,action,esc,message,close,result}));

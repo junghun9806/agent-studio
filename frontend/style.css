@@ -1,3 +1,8 @@
+@import './canvasRoutes.css';
+@import './handoffs.css';
+@import './routing.css';
+@import './automation.css';
+
 :root {
   --line: #e0e5ed;
   --ink: #17243b;
@@ -113,6 +118,8 @@ header {
 #download { margin-right: 6px; }
 
 /* Tool rail */
+.tool-rail { display: contents; }
+[data-nav-scroll] { display: none; }
 main { display: flex; min-height: 0; flex: 1; position: relative; }
 #tree { flex: 0 0 220px; min-width: 0; overflow: auto; border-right: 1px solid var(--line); background: white; }
 #tree summary { cursor: pointer; padding: 12px; font-weight: 600; }
@@ -186,6 +193,19 @@ nav hr { border: 0; border-top: 1px solid var(--line); width: 40px; margin: 5px 
 #tools, .toolbar { gap: 3px; padding: 5px; }
 .toolbar i { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 #tools { top: 20px; left: 20px; }
+.toolbar button[title]:focus-visible::after {
+  content: attr(title);
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: white;
+  font-size: 12px;
+  pointer-events: none;
+}
+#zoom button[title]:focus-visible::after { top: auto; bottom: calc(100% + 6px); }
 #toggle { right: 20px; top: 20px; padding: 13px; }
 #counts {
   top: 34px;
@@ -389,6 +409,12 @@ dialog::backdrop { background: #14244145; }
 #body > :first-child,  #body form > :first-child { margin-top: 0; }
 #body > .row { flex-wrap: wrap; }
 #body > .row button { flex: 1; }
+#body .recovery-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#body .recovery-actions button { margin: 0; white-space: normal; }
+#body .recovery-actions button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 #body .entry {
   width: 100%;
   justify-content: flex-start;
@@ -414,7 +440,7 @@ pre {
   border-radius: 8px;
 }
 [data-status=succeeded] b { color: #047558; }
-#notice, #error {
+#drop-preview, #notice, #error {
   max-height: 32vh;
   overflow: auto;
   position: fixed;
@@ -430,6 +456,8 @@ pre {
   z-index: 5;
   overflow-wrap: anywhere;
 }
+#drop-preview, #notice { white-space: pre-line; }
+#drop-preview { pointer-events: none; }
 #error { background: #a02b3e; }
 dialog #error { position: static; transform: none; max-width: 100%; margin: 0 20px 20px; }
 
@@ -458,26 +486,42 @@ dialog #error { position: static; transform: none; max-width: 100%; margin: 0 20
   }
 }
 @media (max-width: 640px) {
-  header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 10px 12px 6px; }
+  header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; padding: 6px 12px 10px; }
   .brand { border: 0; padding: 0; }
   .brand b { display: block; }
   .brand svg { width: 26px; height: 26px; }
-  .project { grid-column: 1; grid-row: 2; }
-  #status { grid-column: 2; grid-row: 2; justify-content: flex-end; }
-  .actions { grid-column: 2; grid-row: 1; }
-  #save span { display: none; }
-  #save, #run { padding-inline: 9px; }
+  .actions { grid-column: 1 / -1; margin: 0; }
+  #language { margin-right: auto; }
+  #language, #save, #run { padding-inline: 9px; }
   main { flex-direction: column; }
-  nav {
+  #tree { flex-basis: min(180px, 35dvh); }
+  .tool-rail {
+    display: flex;
+    flex: none;
     order: 1;
-    border: 0;
     border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  [data-nav-scroll] {
+    display: flex;
+    flex: 0 0 36px;
+    margin-block: 4px;
+    font-size: 24px;
+    background: var(--wash);
+    color: var(--blue);
+  }
+  [data-nav-scroll][aria-disabled=true] { opacity: .4; cursor: default; }
+  .tool-rail button:focus-visible { outline-offset: -2px; }
+  nav {
+    border: 0;
     flex-flow: row nowrap;
-    flex-basis: auto;
-    padding: 3px 2px max(3px, env(safe-area-inset-bottom));
+    flex: 1;
+    padding: 3px 0;
     gap: 0;
   }
-  nav button { padding: 7px 0; font-size: 10.5px; min-width: 46px; flex: 1; gap: 4px; }
+  nav button { padding: 7px 0; font-size: 10.5px; min-width: max-content; flex: 0 0 25%; gap: 4px; }
+  @media (min-width: 450px) { nav button { flex-basis: calc(100% / 6); } }
+  @media (min-width: 580px) { nav button { flex-basis: 12.5%; } }
   nav .icon { width: 20px; height: 20px; }
   nav hr { display: none; }
   #help { margin: 0; }
@@ -485,16 +529,17 @@ dialog #error { position: static; transform: none; max-width: 100%; margin: 0 20
   #toggle { right: 10px; top: 10px; }
   #zoom { left: 10px; bottom: 10px; }
   #minimap { right: 10px; bottom: 10px; }
-  #notice, #error { bottom: 72px; }
+  #drop-preview, #notice, #error { bottom: 72px; }
   #body { padding: 16px; }
   .dialog-head { padding: 10px 12px 10px 16px; }
 }
 @media (max-width: 450px) {
-  .brand { font-size: 14px; }
-  .brand b { white-space: normal; line-height: 1.15; }
-  .brand span { display: block; }
+  .brand b { display: none; }
   .actions { gap: 4px; }
-  #download { padding: 6px; margin: 0; }
+  .actions button { gap: 5px; }
+  #download { margin: 0; }
+  #save, #run { flex: 1; padding-inline: 6px; }
+  #body .recovery-actions { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-height: 500px) {
   #minimap { display: none; }
@@ -588,3 +633,8 @@ dialog #error { position: static; transform: none; max-width: 100%; margin: 0 20
 @container (max-width: 585px) {
   #counts { display: none; }
 }
+
+[data-route-index] { flex-wrap: wrap; overflow-wrap: anywhere; }
+[data-route-index] small { flex-basis: 100%; color: var(--hint); }
+#memberships { display: flex; flex-wrap: wrap; gap: 6px; }
+#memberships button { white-space: normal; overflow-wrap: anywhere; }

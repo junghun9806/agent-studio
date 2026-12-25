@@ -139,6 +139,14 @@ def issue_ids(issues, reports):
     return concrete[:100] or issues
 
 
+def revision_issue(report):
+    repair = report.get("repair")
+    if report.get("verdict") == "revise" and isinstance(repair, dict):
+        issue = repair.get("issue")
+        if isinstance(issue, str) and 0 < len(issue.strip()) <= 100:
+            return issue.strip().casefold()
+
+
 def evaluate(job, plan):
     cfg = job["loop"]
     thresholds = cfg["thresholds"]
@@ -178,6 +186,10 @@ def evaluate(job, plan):
                 targets = list(dict.fromkeys(targets+[r["target"] for r in repairs]))
                 issues = issues+[r["issue"] for r in repairs]
     issues = issue_ids(issues, reports)
+    # Preserve the missing-plan gate while tracking every independent objection
+    # in adaptive retry and stall decisions, even if the judge omitted an ID.
+    if plan.selection and issues:
+        issues = issues + [key for report in reports.values() if (key := revision_issue(report))]
     gap = sum(max(0,t-scores[k]) for k,t in thresholds.items())
     issues = sorted(set(i.strip().casefold() for i in issues))
     result.update(scores=scores,critical_errors=errors,issues=issues,targets=targets,
@@ -270,6 +282,14 @@ def continuation(job,data,plan):
         last=job["reviews"][-1]
         job.setdefault("notes",[]).append(dict(round=job["round"],note=note,targets=targets))
         job["reset_after"]=job["round"]
-        advance(job,plan,dict(targets=targets,feedback=note,issues=last.get("issues",[])))
+        revision = dict(targets=targets, feedback=note, issues=last.get("issues", []))
+        if plan.selection:
+            from . import escalation, repair
+            job["_roadmap_draft"] = plan.selection
+            if plan.omitted:
+                escalation.promote(job, "manual_revision", [])
+            repair.advance(job, plan, revision)
+        else:
+            advance(job, plan, revision)
     job["status"]="stopped"
     return job

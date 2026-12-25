@@ -816,6 +816,16 @@ export async function verifyNavigation({$, click, tick}) {
   assert.deepEqual(await read(),saved);
   assert.equal(location.hash,malformedHash);
 
+  // Exercise the editor bindings and verify that viewport changes stay local.
+  $('#percent').click();
+  for (let i = 0; i < 8; i++) $('#in').click();
+  assert.ok($('#world').style.transform.endsWith('scale(3)'));
+  for (let i = 0; i < 46; i++) $('#out').click();
+  assert.ok($('#world').style.transform.endsWith('scale(0.001)'));
+  $('#percent').click();
+  assert.ok($('#world').style.transform.endsWith('scale(1)'));
+  assert.deepEqual(await read(),saved);
+
   // jsdom does not reload on language changes; browser checks cover reload and viewport.
   const language = window.localStorage.getItem('agent-studio-language');
   $('#language').click();

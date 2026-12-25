@@ -9,9 +9,43 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "agent-designer"))
 try:
     from analysis import analyze, compare
-    from design import validate
+    from design import agent_access_groups, resolve_access, validate as validate_base
 finally:
     sys.path.pop(0)
+
+
+def _explain_parents(groups):
+    """Include the actual child-to-parent links in a rejected move."""
+    checked = set()
+    for start in groups:
+        chain = {}
+        key = start
+        while key and key not in checked:
+            if key in chain or key not in groups:
+                label = (tr("Parent cycle", "상위 그룹 순환") if key in chain
+                         else tr("Missing parent", "누락된 상위 그룹"))
+                raise ValueError(label + " · " + " → ".join([*chain, key]))
+            chain[key] = None
+            key = groups[key]["parent"]
+        checked.update(chain)
+
+
+def validate(design):
+    """Apply the desktop schema first, preserving all optional editor metadata."""
+    try:
+        validate_base(design)
+    except ValueError as exc:
+        if str(exc).startswith("Invalid parent group for "):
+            _explain_parents(design["groups"])
+        raise
+    if "skill_library" in design or any("skill_refs" in a for a in design["agents"].values()):
+        from . import skills
+        skills.validate(design)
+    if any({"entry_agent", "accepted_input", "expected_output"}.intersection(g)
+           for g in design["groups"].values()):
+        from . import handoffs
+        handoffs.validate(design)
+    return design
 
 
 def _unique_keys(items):
@@ -36,6 +70,10 @@ def parse(body):
 
 def simulate(design, path, value):
     """Walk only the requested path. Never invoke tools or deliver messages."""
+    if isinstance(path, list) and any(isinstance(key, str) and key in design.get("groups", {})
+                                      for key in path):
+        from . import handoffs
+        path = handoffs.resolve(design, path)
     agents = design["agents"]
     channels = design["channels"]
     if not isinstance(value, str):

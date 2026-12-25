@@ -8,7 +8,8 @@ import re
 import sqlite3
 from uuid import uuid4
 
-from . import designer, board
+from . import designer, board, adaptive_api, membership
+from .openclaw_cli import RuntimeErrorResponse
 
 
 _SCHEMA = """
@@ -52,6 +53,7 @@ def _read_run(row):
     run = dict(row)
     for field in ("design", "path", "steps"):
         run[field] = json.loads(run[field])
+    run.update(json.loads(run.pop("details") or "{}"))
     return run
 
 
@@ -62,7 +64,7 @@ class Service:
         with closing(self._connect()) as db:
             if db.execute("PRAGMA user_version").fetchone()[0] > 1:
                 raise ValueError(tr("This database was created with a newer version.", "새 버전에서 만든 데이터베이스입니다."))
-            db.executescript(_SCHEMA + board.SCHEMA)
+            db.executescript(_SCHEMA + board.SCHEMA + membership.SCHEMA + adaptive_api.SCHEMA)
 
     def _connect(self):
         db = sqlite3.connect(self.db_path)
@@ -70,7 +72,7 @@ class Service:
         db.execute("PRAGMA foreign_keys = ON")
         return db
 
-    def request(self, method, path, body: bytes = b""):
+    def request(self, method, path, body: bytes = b"", *, owner=False, live=False):
         try:
             if path.startswith("/api/openclaw/"):
                 from .runtime import Runtime
@@ -83,8 +85,19 @@ class Service:
                     designer.validate(data.get("before")),
                     designer.validate(data.get("after")),
                 )
+            if method == "POST" and path in adaptive_api.PREVIEWS:
+                return 200, adaptive_api.preview(path, designer.parse(body))
             with closing(self._connect()) as db, db:
+                match = adaptive_api.PROJECT.fullmatch(path)
+                if match:
+                    return adaptive_api.handle(db, self.db_path, *match.groups(), method, body, owner, live)
                 return self._dispatch(db, method, path, body)
+        except membership.Missing as exc:
+            return 404, {"error": str(exc)}
+        except membership.Conflict as exc:
+            return 409, {"error": str(exc)}
+        except RuntimeErrorResponse as exc:
+            return exc.status, {"error": str(exc)}
         except (ValueError, RecursionError) as exc:
             message = str(exc).encode("utf-8", "replace").decode("utf-8")
             return 422, {"error": message}
@@ -120,7 +133,10 @@ class Service:
 
         match = re.fullmatch(r"/api/runs/([^/]+)", path)
         if match and method == "GET":
-            row = db.execute("SELECT * FROM runs WHERE id = ?", (match[1],)).fetchone()
+            row = db.execute(
+                "SELECT runs.*, details FROM runs LEFT JOIN run_details ON run_id = runs.id "
+                "WHERE runs.id = ?", (match[1],)
+            ).fetchone()
             if row is None:
                 return 404, {"error": tr("Run not found.", "실행 기록을 찾을 수 없습니다.")}
             return 200, _read_run(row)
@@ -166,7 +182,8 @@ class Service:
         if method == "GET":
             if runs:
                 rows = db.execute(
-                    "SELECT * FROM runs WHERE project_id = ? ORDER BY rowid DESC", (project_id,)
+                    "SELECT runs.*, details FROM runs LEFT JOIN run_details ON run_id = runs.id "
+                    "WHERE project_id = ? ORDER BY runs.rowid DESC", (project_id,)
                 )
                 return 200, {"runs": [_read_run(item) for item in rows]}
             return 200, {"id": project_id, "version": row["version"], "design": json.loads(row["design"])}
@@ -176,6 +193,7 @@ class Service:
             return self._create_run(db, project_id, row, data)
 
         design = designer.validate(data.get("design"))
+        membership.invalidate(db, project_id)
         db.execute(
             "UPDATE projects SET version = version + 1, name = ?, design = ? WHERE id = ?",
             (design["name"], json.dumps(design, ensure_ascii=False), project_id),
@@ -185,7 +203,7 @@ class Service:
     def _create_run(self, db, project_id, row, data):
         design = json.loads(row["design"])
         path, value = data.get("path"), data.get("input")
-        status, steps, error = designer.simulate(design, path, value)
+        status, steps, error, details = adaptive_api.simulate(db, project_id, design, data)
         run_id = uuid4().hex
         db.execute(
             """INSERT INTO runs(id, project_id, version, design, path, input, status, steps, error)
@@ -193,8 +211,9 @@ class Service:
             (run_id, project_id, row["version"], row["design"], json.dumps(path),
              value, status, json.dumps(steps, ensure_ascii=False), error),
         )
+        db.execute("INSERT INTO run_details VALUES (?, ?)", (run_id, json.dumps(details, ensure_ascii=False)))
         return 200, {
-            "id": run_id, "project_id": project_id, "version": row["version"],
+            **details, "id": run_id, "project_id": project_id, "version": row["version"],
             "design": design, "path": path, "input": value, "status": status,
             "steps": steps, "error": error,
         }

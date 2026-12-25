@@ -19,12 +19,17 @@ NAV_TEST = "integration/navigation.test.mjs"
 TEAM_REFERENCES = ("scripts/automatic.py", "scripts/develop.py", "backend/roadmap.py",
                    "backend/quality.py", "backend/agent_turn.py")
 TEST_REFERENCES = {
-    NAV_TEST: ("integration/editor.mjs", "integration/editor-extra.mjs", "tests/e2e/test_browser.py"),
+    NAV_TEST: ("integration/editor.mjs", "integration/editor-extra.mjs", "integration/adaptive.test.mjs",
+               "tests/e2e/test_browser.py"),
+    "frontend/handoffs.test.mjs": ("integration/adaptive.test.mjs", *examples.paths("research-handoffs")),
+    "frontend/routing.test.mjs": ("frontend/adaptive-ko.test.mjs", *examples.paths("chart-comparison")),
+    "backend/test_dynamic.py": ("integration/test_team_journey.py", "integration/test_adaptive_mcp.py",
+                                "backend/adaptive_api.py", "backend/test_adaptive_api.py"),
 }
 DOCS = ("docs/ROADMAP.md", "docs/ROADMAP_Ko.md")
 # Ranked candidates, never arbitrary paths supplied by the model.
 ARCHITECTURE_SCOPES = {
-    "0.1": "backend/source_map.py backend/test_roadmap.py",
+    "0.1": "backend/source_map.py backend/test_roadmap.py backend/test_source_map.py",
     "0.2": "backend/runtime.py backend/board.py backend/test_board.py",
     "0.3": "frontend/app.js frontend/graph.js frontend/graph.test.mjs",
 }
@@ -32,9 +37,9 @@ TEAM_SCOPES = {
     "0.4": "backend/improvement.py backend/test_improvement.py",
     "0.5": "backend/improvement.py backend/workflow.py backend/test_improvement.py",
     "0.6": "backend/improvement.py backend/workflow.py backend/runtime.py backend/test_roadmap.py backend/test_workflow.py",
-    "0.7": "backend/improvement.py backend/agent_turn.py backend/runtime.py backend/test_agent_turn.py backend/test_roadmap.py",
-    "0.8": "backend/runtime.py backend/quality.py backend/coordination/clarification.py backend/test_quality.py backend/test_roadmap.py",
-    "0.9": "backend/team_learning.py backend/test_team_learning.py",
+    "0.7": "backend/improvement.py backend/agent_turn.py backend/runtime.py backend/test_agent_turn.py backend/test_roadmap.py backend/escalation.py backend/test_escalation.py",
+    "0.8": "backend/runtime.py backend/quality.py backend/coordination/clarification.py backend/test_quality.py backend/test_roadmap.py backend/repair.py backend/test_repair.py backend/agent_turn.py",
+    "0.9": "backend/team_learning.py backend/test_team_learning.py backend/team_report.py backend/test_team_report.py backend/runtime.py",
 }
 # Prioritize team selection without renumbering tasks in saved jobs and drafts.
 FIRST_TASKS = ("0.4", "0.5", "0.6", "0.7", "0.8", "0.9")
@@ -42,11 +47,31 @@ FIRST_TASKS = ("0.4", "0.5", "0.6", "0.7", "0.8", "0.9")
 SCOPES = {
     "improve": " ".join(team_learning.FILES),
     "1": "frontend/graph.js frontend/graph.test.mjs frontend/app.js frontend/index.html frontend/manage.js frontend/ko.js frontend/style.css",
-    "2": "frontend/graph.js frontend/graph.test.mjs frontend/app.js frontend/style.css frontend/index.html frontend/ko.js",
-    "3": "frontend/manage.js frontend/graph.test.mjs frontend/graph.js frontend/app.js frontend/ko.js frontend/style.css",
-    "4": "backend/workflow.py backend/test_workflow.py frontend/openclaw.js frontend/openclaw.test.mjs frontend/app.js",
-    "routing": "frontend/manage.js frontend/openclaw.test.mjs frontend/openclaw.js backend/deployment.py backend/test_deployment.py frontend/ko.js",
-    "agents": "backend/workflow.py backend/test_workflow.py backend/runtime.py backend/deployment.py backend/test_deployment.py",
+    "2": "frontend/graph.js frontend/graph.test.mjs frontend/app.js frontend/style.css frontend/index.html frontend/ko.js "
+        "frontend/canvasRoutes.js frontend/canvasRoutes.css",
+    "3": "frontend/manage.js frontend/graph.test.mjs frontend/graph.js frontend/app.js frontend/ko.js frontend/style.css "
+        "frontend/organization.js frontend/organization.test.mjs backend/organization.py backend/test_organization.py",
+    "4": "backend/workflow.py backend/test_workflow.py frontend/openclaw.js frontend/openclaw.test.mjs frontend/app.js "
+        "frontend/handoffs.js frontend/handoffs.css frontend/handoffs.test.mjs backend/handoffs.py backend/test_handoffs.py",
+    "routing": "frontend/manage.js frontend/openclaw.test.mjs frontend/openclaw.js backend/deployment.py backend/test_deployment.py frontend/ko.js "
+        "frontend/routing.js frontend/routing.css frontend/routing.test.mjs backend/skills.py backend/test_skills.py backend/chart.py backend/test_chart.py "
+        "backend/test_skill_evidence.py backend/test_adaptive_workflow.py",
+    "agents": "backend/workflow.py backend/test_workflow.py backend/runtime.py backend/deployment.py backend/test_deployment.py "
+        "frontend/automation.js frontend/automation.css frontend/automation.test.mjs backend/dynamic.py backend/test_dynamic.py "
+        "backend/budgets.py backend/test_budgets.py backend/membership.py backend/test_membership.py "
+        "backend/registry.py backend/test_registry.py backend/simulation.py backend/test_simulation.py "
+        "backend/test_adaptive_runtime.py",
+}
+# Keep the workshop pilots independent of live deployments and publication paths.
+PILOT_SCOPES = {
+    "5.1": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs",
+    "5.2": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs",
+    "5.3": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs",
+    "5.4": "frontend/manage.js frontend/organization.js frontend/organization.test.mjs frontend/app.js",
+    "5.5": "frontend/handoffs.js frontend/handoffs.css frontend/handoffs.test.mjs frontend/openclaw.js frontend/openclaw.test.mjs",
+    "5.6": "backend/simulation.py backend/test_simulation.py backend/test_workflow.py",
+    "5.7": "backend/round_history.py backend/test_quality.py backend/test_loop_profile.py",
+    "5.8": "backend/simulation.py backend/test_simulation.py backend/test_budgets.py",
 }
 PROCEDURES = {
     "adaptive_team": "Use Level 3 for this policy change. Preserve independent review, publication checks and budgets. Test with scripted roles and no live model calls.",
@@ -154,7 +179,7 @@ def plan(root, task=None, base=None):
     task = task or next(iter(queue))
     require(task in queue, "Select an open task.", "미완료 항목을 선택하세요.")
     section, line, translated = queue[task]
-    scope = TEAM_SCOPES.get(task) or ARCHITECTURE_SCOPES.get(task) or SCOPES.get(section)
+    scope = TEAM_SCOPES.get(task) or ARCHITECTURE_SCOPES.get(task) or PILOT_SCOPES.get(task) or SCOPES.get(section)
     require(scope, "Define a file scope for this milestone.", "이 단계의 파일 범위를 지정하세요.")
     tracked = set(git(root, "ls-tree", "-r", "--name-only", base).splitlines())
     files = [name for name in scope.split() if name in tracked]
@@ -206,7 +231,7 @@ def plan(root, task=None, base=None):
         for name in (*examples.paths("task-review"),"agent-designer/design.py","backend/examples.py"):
             if name in tracked:
                 references[name] = git(root,"show",base+":"+name)
-    if mapped and task in ("0.6", "0.7", "0.8"):
+    if mapped and task in ("0.6", "0.7", "0.8", "0.9"):
         for name in TEAM_REFERENCES:
             if name in tracked and name not in full:
                 references[name] = git(root, "show", base+":"+name)

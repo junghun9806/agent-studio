@@ -4,6 +4,10 @@
 
 Design a team of AI agents on a canvas, test who can hand work to whom, and decide when a human should step in. The local web editor, CLI and MCP server share a project database. OpenClaw runs the agents when you enable live execution.
 
+[Try skill routing, team handoffs and temporary reviewers](docs/team-walkthrough.md)
+
+[User interaction checklist and issue resolutions](docs/user-qa.md) · [UX proposals](docs/ux-ideas/)
+
 ![The review lead sends work to a procedure reviewer and an evidence reviewer. Both report to one editor.](docs/images/en/parallel.png)
 
 [Quick start](#quick-start) · [Design a workflow](#design-a-workflow) · [Read the graph](#read-the-graph) · [Review loops](#review-loops) · [Live runs](#live-runs) · [CLI and MCP](#cli-and-mcp)
