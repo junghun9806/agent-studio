@@ -17,7 +17,7 @@ import threading
 import time
 from uuid import UUID, uuid4
 
-from . import designer, account, workflow, quality, workshop
+from . import designer, account, workflow, quality, workshop, escalation, repair, team_report
 from .openclaw_cli import ROOT, RuntimeErrorResponse as Problem, binary, environment, execute, redact, terminate, turn, turn_seconds
 
 
@@ -297,9 +297,12 @@ class Runtime:
             if (not isinstance(entry, dict) or set(entry) != {"base", "paths", "scope"}
                     or entry["base"] != packet["base"] or entry["paths"] != paths):
                 return None
-            preview = roadmap.improvement.team_preview(entry["scope"], paths)
+            # Policy work always requires the full team, even with a local scope label.
+            scope = ({"components": [{"kind": "team_policy"}]}
+                     if packet["task"] in roadmap.TEAM_SCOPES else entry["scope"])
+            preview = roadmap.improvement.team_preview(scope, paths)
             return dict(version=1, level=preview["level"], roles=preview["roles"],
-                        base=packet["base"], task=packet["task"], paths=paths, scope=entry["scope"])
+                        base=packet["base"], task=packet["task"], paths=paths, scope=scope)
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
             return None
 
@@ -333,7 +336,9 @@ class Runtime:
             if campaign:
                 extra.update(campaign)
             if resume:
-                for field in ("roadmap_budget","round","rounds","reviews","feedback","tokens_used","elapsed","missing_usage","seed_job","notes","reset_after"):
+                if "_team_run" in data:
+                    extra["_team_run"] = team_report.resume(data["_team_run"])
+                for field in ("escalations","_draft_checkpoint","roadmap_budget","round","rounds","reviews","feedback","tokens_used","elapsed","missing_usage","seed_job","notes","reset_after"):
                     if field in data:
                         extra[field] = data[field]
             elif data.get("seed_job") and "id" not in data:
@@ -414,8 +419,17 @@ class Runtime:
         if method == "GET" and path == "/jobs":
             with closing(sqlite3.connect(self.db)) as db:
                 ids = db.execute("SELECT id FROM openclaw_jobs ORDER BY rowid DESC LIMIT 100").fetchall()
-            return {"jobs": [{k:v for k,v in self.job(i).items() if k not in ("input", "steps", "logs", "partial", "rounds", "feedback", "reviews", "loop", "notes")}
+            hidden = {"input", "steps", "logs", "partial", "rounds", "feedback", "reviews", "loop", "notes",
+                      "_team_run", "_draft_checkpoint", "escalations"}
+            return {"jobs": [{k:v for k,v in self.job(i).items() if k not in hidden}
                              for i, in ids]}
+        report = re.fullmatch(r"/jobs/([a-f0-9]{32})/team-report", path)
+        if report and method == "GET":
+            with closing(sqlite3.connect(self.db)) as db:
+                result = team_report.report(db, report[1])
+            if result is None:
+                raise Problem(tr("No recorded team report.", "기록된 팀 보고서가 없습니다."), 404)
+            return result
         match = re.fullmatch(r"/jobs/([a-f0-9]{32})(?:/(stop|restart|resume|approve|continue))?", path)
         if match and method == "GET" and not match[2]:
             return self.job(match[1])
@@ -580,6 +594,9 @@ class Runtime:
                 message = roadmap.planner_brief(spec["packet"],job)
             elif looping:
                 message = quality.prompt(job,plan,agent,message)
+            if spec and job.get("_roadmap_draft"):
+                message = repair.brief(job, agent, message)
+                message = escalation.brief(job, agent, message)
             session = str(uuid4())
 
             if strict:
@@ -630,21 +647,22 @@ class Runtime:
                 def progress(usage, number):
                     with self.lock():
                         quality.account(job, {"usage":usage})
+                        if spec and agent not in job["_team_run"]["roles"]:
+                            job["_team_run"]["roles"].append(agent)
                         job["logs"].append(now()+f" {agent} call {number}")
                         job["elapsed"] = elapsed + time.monotonic() - started
                         self.store(job)
+
+                def save_draft(state):
+                    job["_draft_checkpoint"] = state
+                    save(None)
 
                 def diagnostic(report):
                     # Only suite_evidence fields and the candidate tree are retained.
                     save(agent+" draft diagnostic "+json.dumps(report,ensure_ascii=False))
 
-                shared = board_context = None
-                if spec and agent in ("planner","developer") and os.getenv("STUDIO_TEAM_BOARD")=="1":
-                    from .board import channel, recent
-                    from .service import Service
-                    service = Service(self.db)
-                    shared = channel(service, job, agent, folder)
-                    board_context = recent(service, job, folder)
+                from .board import worker_board
+                shared, board_context = worker_board(self.db, job, agent, folder, spec)
                 context = (self.roadmap_session(job["project_id"],agent,spec["packet"])
                            if spec else nullcontext(session))
                 library = None
@@ -655,7 +673,8 @@ class Runtime:
                         save(agent+" workshop unavailable")
                 with context as session:
                     step = conversation(agent,message,job,request,progress,cancel,folder,root=ROOT,spec=spec,
-                                        request_time=request_time, board=shared, board_context=board_context, diagnostic=diagnostic, library=library)
+                                        request_time=request_time, board=shared, board_context=board_context, diagnostic=diagnostic,
+                                        library=library, save_draft=save_draft)
             else:
                 step = request(message)
             step = plan.decode(agent, step)
@@ -673,6 +692,7 @@ class Runtime:
                     if (not spec or spec["packet"] != packet or packet.get("protocol") != "final-v1"
                             or packet["base"] != roadmap.git(ROOT,"rev-parse","refs/heads/main").strip()):
                         raise Problem(tr("Roadmap input changed.", "로드맵 입력이 변경되었습니다."))
+                    team_report.begin(job, packet)
             while True:
                 plan = workflow.Workflow(design, job["path"], job["mode"], job["steps"],
                                          selection=job.get("_roadmap_draft"))
@@ -683,6 +703,12 @@ class Runtime:
                     return stop.exists() or bool(quality.budget(job,deadline))
                 try:
                     plan.run(job, invoke, cancelled, save, account=None if strict else quality.account)
+                except escalation.Restart as change:
+                    escalation.restart(job, change)
+                    save(tr("Roadmap escalation · ", "로드맵 검토 확대 · ") + change.reason)
+                    if stop.exists():
+                        break
+                    continue
                 except Problem:
                     if not quality.budget(job,deadline):
                         raise
@@ -716,18 +742,9 @@ class Runtime:
                     job["stop_reason"] = result["reason"]
                     job["logs"].append(now()+" "+result["reason"])
                     break
-                if plan.omitted & set(result["targets"]):
-                    # No previous output exists for an omitted revision target.
-                    # Escalate the next round instead of manufacturing one.
-                    existing = [a for a in result["targets"] if a in plan.done]
-                    job["feedback"] = dict(targets=existing, issues=result["issues"],
-                                           feedback=result["feedback"],
-                                           previous={a:plan.done[a]["output"] for a in existing})
-                    job["rounds"].append(job["steps"])
-                    job["steps"] = []
-                    job["skipped"] = []
-                    job.pop("_roadmap_draft", None)
-                    job["round"] += 1
+                if spec and plan.selection:
+                    escalation.revision(job, plan, result)
+                    repair.advance(job, plan, result, spec)
                 else:
                     quality.advance(job,plan,result)
                 save((f'{job["round"]}차 검토 시작 · 수정 담당 ' if korean() else f'Starting review round {job["round"]} · revision targets ') + ", ".join(result["targets"]))

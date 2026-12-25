@@ -1,8 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from agent_tools import invoke
 from backend.service import Service
@@ -70,6 +72,39 @@ class BoardTest(unittest.TestCase):
         page=self.read()
         self.assertTrue(page['more'])
         self.assertEqual(len(self.read(page['cursor'])['events']),1)
+
+    @patch.dict(os.environ, STUDIO_TEAM_BOARD='1')
+    def test_worker_board(self):
+        from backend.board import worker_board
+        from backend.improvement import design
+        self.post('note', body='another project')
+        self.project = invoke(self.service, 'create_project', dict(design=design()))['id']
+        self.post('note', actor='planner', body='user'+'@example.org')
+        job = dict(project_id=self.project, version=1)
+        for role in ('planner', 'developer'):
+            send, context = worker_board(self.service.db_path, job, role, None, {'packet': {}})
+            self.assertEqual(context[0]['body'], '[redacted]')
+            self.assertEqual(len(context), 1)
+            self.assertEqual(send(dict(action='board_read'))['events'][0]['body'], '[redacted]')
+        _, context = worker_board(self.service.db_path, dict(job, version=2), 'planner', None, True)
+        self.assertEqual(context, [])
+
+    @patch.dict(os.environ)
+    def test_worker_board_skips_database_when_ineligible(self):
+        from backend.board import worker_board
+        with patch('backend.service.Service') as service:
+            for flag, role, spec in ((None, 'planner', True), ('0', 'developer', True),
+                                     ('true', 'planner', True), ('1', 'reviewer', True),
+                                     ('1', 'unknown', True), ('1', 'developer', None),
+                                     ('1', 'planner', {})):
+                with self.subTest(flag=flag, role=role, spec=spec):
+                    if flag is None:
+                        os.environ.pop('STUDIO_TEAM_BOARD', None)
+                    else:
+                        os.environ['STUDIO_TEAM_BOARD'] = flag
+                    self.assertEqual(worker_board(self.service.db_path, {}, role, None, spec),
+                                     (None, None))
+                    service.assert_not_called()
 
     def test_bound_worker(self):
         from backend.board import channel

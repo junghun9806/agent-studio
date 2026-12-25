@@ -1,6 +1,7 @@
 """Append-only team events. The browser and MCP clients share one trusted operator."""
 from contextlib import closing
 import json
+import os
 from .git_cycle import PRIVATE
 from .designer import parse
 from .i18n import tr
@@ -17,6 +18,7 @@ CREATE INDEX IF NOT EXISTS board_feed ON board_events(project,version,seq);
 CREATE INDEX IF NOT EXISTS board_task ON board_events(project,version,task,seq);
 """
 KINDS = ('announce','note','task','assign','claim','release','landed')
+_WORKER_ROLES = ('planner', 'developer')
 
 
 def handle(db, project, version, cursor, method, body):
@@ -78,10 +80,19 @@ def recent(service, job, folder):
             for row in reversed(rows)]
 
 
+def worker_board(db_path, job, agent, folder, spec):
+    """Return a bound channel and recent events for opted-in roadmap workers."""
+    if not spec or agent not in _WORKER_ROLES or os.getenv('STUDIO_TEAM_BOARD') != '1':
+        return None, None
+    from .service import Service
+    service = Service(db_path)
+    return channel(service, job, agent, folder), recent(service, job, folder)
+
+
 def channel(service, job, agent, folder):
     """Bind identity and version at the worker, outside model-controlled JSON."""
     from .openclaw_cli import redact
-    if agent not in ('planner','developer'):
+    if agent not in _WORKER_ROLES:
         return None
     url=f"/api/projects/{job['project_id']}/board/{job['version']}"
 

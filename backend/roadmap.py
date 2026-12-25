@@ -24,7 +24,7 @@ TEST_REFERENCES = {
 DOCS = ("docs/ROADMAP.md", "docs/ROADMAP_Ko.md")
 # Ranked candidates, never arbitrary paths supplied by the model.
 ARCHITECTURE_SCOPES = {
-    "0.1": "backend/source_map.py backend/test_roadmap.py",
+    "0.1": "backend/source_map.py backend/test_roadmap.py backend/test_source_map.py",
     "0.2": "backend/runtime.py backend/board.py backend/test_board.py",
     "0.3": "frontend/app.js frontend/graph.js frontend/graph.test.mjs",
 }
@@ -32,9 +32,9 @@ TEAM_SCOPES = {
     "0.4": "backend/improvement.py backend/test_improvement.py",
     "0.5": "backend/improvement.py backend/workflow.py backend/test_improvement.py",
     "0.6": "backend/improvement.py backend/workflow.py backend/runtime.py backend/test_roadmap.py backend/test_workflow.py",
-    "0.7": "backend/improvement.py backend/agent_turn.py backend/runtime.py backend/test_agent_turn.py backend/test_roadmap.py",
-    "0.8": "backend/runtime.py backend/quality.py backend/coordination/clarification.py backend/test_quality.py backend/test_roadmap.py",
-    "0.9": "backend/team_learning.py backend/test_team_learning.py",
+    "0.7": "backend/improvement.py backend/agent_turn.py backend/runtime.py backend/test_agent_turn.py backend/test_roadmap.py backend/escalation.py backend/test_escalation.py",
+    "0.8": "backend/runtime.py backend/quality.py backend/coordination/clarification.py backend/test_quality.py backend/test_roadmap.py backend/repair.py backend/test_repair.py backend/agent_turn.py",
+    "0.9": "backend/team_learning.py backend/test_team_learning.py backend/team_report.py backend/test_team_report.py backend/runtime.py",
 }
 # Prioritize team selection without renumbering tasks in saved jobs and drafts.
 FIRST_TASKS = ("0.4", "0.5", "0.6", "0.7", "0.8", "0.9")
@@ -206,7 +206,7 @@ def plan(root, task=None, base=None):
         for name in (*examples.paths("task-review"),"agent-designer/design.py","backend/examples.py"):
             if name in tracked:
                 references[name] = git(root,"show",base+":"+name)
-    if mapped and task in ("0.6", "0.7", "0.8"):
+    if mapped and task in ("0.6", "0.7", "0.8", "0.9"):
         for name in TEAM_REFERENCES:
             if name in tracked and name not in full:
                 references[name] = git(root, "show", base+":"+name)

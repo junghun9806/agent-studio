@@ -193,6 +193,10 @@ class RoadmapTests(unittest.TestCase):
             else:
                 body = {"planner": {"steps": ["plan"]}, "architect": {"design": "design"},
                         "qa": {"acceptance_tests": ["check"]}}
+                if agent == "planner" and failure:
+                    body[agent]["steps"] = [dict(issue="failed-isolated-test",
+                        reproduction="Run the isolated suite", files=[e["file"] for e in self.edits],
+                        acceptance="Both isolated checks pass on the revised count")]
                 if agent == "maintainer":
                     maintainer_messages.append(message)
                     if failure and current_round == 1:
@@ -258,10 +262,10 @@ class RoadmapTests(unittest.TestCase):
                         change(altered)
                         with self.assertRaises((ValueError, Problem)):
                             automatic.check_review(altered)
-            for failure in ("reviewer", "qc"):
-                with self.subTest(failed_role=failure):
+            for failure, level in (("reviewer", 1), ("qc", 1), ("qc", 3)):
+                with self.subTest(failed_role=failure, level=level):
                     write(rt.root/"adaptive-team.json", {packet["task"]:dict(
-                        base=packet["base"], paths=paths, scope=scopes[0])})
+                        base=packet["base"], paths=paths, scope=scopes[level - 1])})
                     seen.clear()
                     maintainer_messages.clear()
                     repaired = rt.start(dict(cfg, mode="parallel", input=json.dumps(packet, ensure_ascii=False)))
@@ -270,6 +274,11 @@ class RoadmapTests(unittest.TestCase):
                     self.assertEqual(outcome["round"], 2)
                     self.assertEqual(len(outcome["rounds"]), 1)
                     self.assertEqual(len(maintainer_messages), 2)
+                    self.assertIn("repair_steps", maintainer_messages[-1])
+                    self.assertEqual(seen.count("planner"), 1 if level == 1 else 2)
+                    for role in ("reviewer", "qc", "maintainer"):
+                        checked = next(s for s in outcome["steps"] if s["agent"] == role)
+                        self.assertEqual(checked["_candidate_tree"], "repaired-tree")
                     failed = next(s for s in outcome["rounds"][0] if s["agent"] == failure)
                     self.assertEqual(json.loads(failed["output"])["verdict"], "revise")
                     self.assertFalse(failed["draft_tests"][-1]["passed"])
