@@ -163,8 +163,15 @@ export function focusCamera(items, rect) {
     y:(rect.top + rect.bottom)/2 - (b.y + b.h/2)*z};
 }
 
+export const clampZoom = z => Math.max(.001,Math.min(3,z));
+
 export function zoomAt(view,x,y,z) {
   return {x:x-(x-view.x)*z/view.z, y:y-(y-view.y)*z/view.z, z};
+}
+
+export function revealBounds(w,h) {
+  const tall = h > 310;
+  return {left:12, right:w-12, top:tall ? 80 : 8, bottom:tall ? h-130 : h-8};
 }
 
 // The rectangle is in canvas pixels; node positions and the saved design never change.

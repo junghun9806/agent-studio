@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { copyCards, pasteCards, bounds, camera, focusCamera, departmentProjection, edgePath, nodes, removeNode, reveal, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
+import { copyCards, pasteCards, bounds, camera, clampZoom, focusCamera, departmentProjection, edgePath, nodes, removeNode, reveal, revealBounds, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
 
 test('cycle fallback root folding keeps members, endpoints and saved routing intact', () => {
   const d = structuredClone(nested);
@@ -114,6 +114,29 @@ test('focused projected bounds fit a usable rectangle without changing shared or
     assert.deepEqual(d,original);
   }
   assert.equal(focusCamera({group:{x:0,y:0,w:200,h:100}}, {left:10,right:10,top:0,bottom:100}),null);
+});
+
+test('tree navigation reserves control space only above 310 pixels high', () => {
+  assert.deepEqual(revealBounds(320,310),{left:12,right:308,top:8,bottom:302});
+  assert.deepEqual(revealBounds(320,311),{left:12,right:308,top:80,bottom:181});
+  const view = Object.freeze({x:0,y:0,z:1});
+  const node = Object.freeze({x:600,y:900,w:200,h:100});
+  assert.equal(reveal(view,node,revealBounds(24,800)),view);
+  const rect = revealBounds(124,800);
+  assert.deepEqual(rect,{left:12,right:112,top:80,bottom:670});
+  const next = reveal(view,node,rect);
+  assert.deepEqual(next,{x:-238,y:-75,z:.5});
+  assert.equal(reveal(next,node,rect),next);
+});
+
+test('manual zoom preserves the pointer anchor at both limits and at reset', () => {
+  const view = Object.freeze({x:-10,y:30,z:2});
+  for (const [requested,expected] of [[0,.001],[.001,.001],[1,1],[3,3],[3.6,3]]) {
+    const next = zoomAt(view,190,130,clampZoom(requested));
+    assert.equal(next.z,expected);
+    assert.equal(next.x + 100*next.z,190);
+    assert.equal(next.y + 50*next.z,130);
+  }
 });
 
 test('reveal translates only as needed, preserves zoom and source geometry', () => {

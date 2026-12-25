@@ -3,7 +3,7 @@ import { t, language, setupLanguage } from './i18n.js';
 import { manageDesign } from './manage.js';
 import { icon } from './icons.js';
 import { openClaw } from './openclaw.js';
-import { copyCards, pasteCards, agent, bounds, camera, focusCamera, clamp, departmentProjection, edgePath, groupDiagnostics, height, nodes, removeNode, reveal, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
+import { copyCards, pasteCards, agent, bounds, camera, clampZoom, focusCamera, clamp, departmentProjection, edgePath, groupDiagnostics, height, nodes, removeNode, reveal, revealBounds, route, searchOccurrences, sidebarTree, suggestedPath, width, zoomAt } from './graph.js';
 
 const $ = s => document.querySelector(s);
 setupLanguage(discard);
@@ -496,8 +496,7 @@ function fit() {
   transform();
 }
 function revealAgent(id) {
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  const rect = {left:12, right:w-12, top:h>310 ? 80 : 8, bottom:h>310 ? h-130 : h-8};
+  const rect = revealBounds(canvas.clientWidth,canvas.clientHeight);
   view = reveal(view,d.agents[id],rect);
   transform();
 }
@@ -512,7 +511,7 @@ function activateTreeAgent(id) {
   revealAgent(id);
 }
 function zoom(z,x=canvas.clientWidth/2,y=canvas.clientHeight/2) {
-  view = zoomAt(view,x,y,Math.max(.001,Math.min(3,z)));
+  view = zoomAt(view,x,y,clampZoom(z));
   transform();
 }
 $('#fit').onclick = fit;
