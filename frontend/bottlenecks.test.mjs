@@ -20,7 +20,7 @@ test('parallel dependencies use recorded time, including ongoing Korean starts',
   assert.equal(bottlenecks(failed).longest.seconds,7);
 });
 
-test('no timing invented for missing, reversed, previous round or skipped evidence',()=>{
+test('no timing invented for missing, reversed, previous round or omitted evidence',()=>{
   const job = {...run,mode:'sequential',path:['a','b'],logs:run.logs.slice(0,2)};
   for (const change of [{logs:[]},{logs:job.logs.slice(1)},{logs:[time(2)+' a started',job.logs[1]]},
     {round:2},{skipped:['b']},{mode:'delegate'}]) {
