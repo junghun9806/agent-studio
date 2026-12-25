@@ -247,6 +247,9 @@ def continuation(job,data,plan):
     if not isinstance(limits,dict) or limits.keys()-{"max_rounds","max_seconds","max_tokens"}:
         raise Problem(tr("Check the new total limits.", "연장할 총한도를 확인하세요."),422)
     cfg=policy({**job["loop"],**limits},plan)
+    task_limit = job.get("roadmap_budget",{}).get("rounds_per_task")
+    if task_limit and cfg["max_rounds"] > task_limit:
+        raise Problem(tr("Per-task round limit exceeded.", "과제별 회차 한도를 초과했습니다."),422)
     if any(cfg[k]<job["loop"][k] for k in limits):
         raise Problem(tr("Total limits cannot decrease.", "기존 총한도를 줄일 수 없습니다."),422)
     if cfg["max_seconds"]<=job["elapsed"] or cfg["max_tokens"]<=job["tokens_used"]:

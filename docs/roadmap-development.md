@@ -8,6 +8,22 @@
 
 [한국어](roadmap-development_ko.md) · [Backlog](ROADMAP.md) · [Git workflow](git-workflow.md)
 
+## Independent review rounds per task
+
+Use a campaign to run up to five tasks with up to five review rounds **each**, including the initial implementation. Time and tokens are shared. A task passing in round two leaves the next task all five rounds. Unused rounds do not accumulate. If a task reaches its cap without approval, the campaign pauses. Developer draft tests have a separate allowance. The first command previews the settings. The second enables live model calls and automatic PR creation, merge and sync after the existing gates pass.
+
+```sh
+./run-development --campaign
+./run-development --campaign --tasks 5 --rounds-per-task 5 --minutes 90 --tokens 5000000 --run
+```
+
+To switch a stopped legacy campaign, use its latest job ID. The following commands preserve usage, count prior tasks once and keep previous review records. The first command saves limits without making model calls. The second previews continuation. Add `--run` to the second command to proceed. Existing cumulative campaigns retain their old behavior until switched.
+
+```sh
+./run-development --set-budget JOB --tasks 5 --rounds-per-task 5
+./run-development --auto JOB
+```
+
 ## Run from the repository root
 
 ```sh

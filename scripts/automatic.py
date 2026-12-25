@@ -12,6 +12,7 @@ from backend.runtime import Runtime, now, read
 from backend.openclaw_cli import execute as cli
 from backend.i18n import tr
 from backend.workflow import Workflow
+from scripts import campaign
 from scripts.develop import (ROOT, DATA, carry_limits, display, latest, preflight,
                              provision, repair, wait)
 
@@ -89,11 +90,10 @@ def promote(rt, job, cycle, repo, *, next_base=None):
 
 
 def next_task(db,cfg,job,repo):
-    budget = dict(job["roadmap_budget"])
-    budget["offset"] += job["round"]
-    remaining = budget["max_rounds"] - budget["offset"]
-    if remaining <= 0:
+    budget = campaign.advance(job["roadmap_budget"],job)
+    if budget is None:
         return None
+    remaining = campaign.ceiling(budget)
     spec = roadmap.plan(ROOT)
     if not spec:
         return None
@@ -104,7 +104,7 @@ def next_task(db,cfg,job,repo):
     packet = spec["packet"]
     check_remote(ROOT,packet["base"],repo)
     config = roadmap.task_config(cfg,packet)
-    config["loop"].update(max_rounds=min(5,remaining),max_seconds=budget["max_seconds"],
+    config["loop"].update(max_rounds=budget.get("rounds_per_task",min(5,remaining)),max_seconds=budget["max_seconds"],
                           max_tokens=budget["max_tokens"])
     preflight(packet)
     provision(db,cfg)
@@ -132,7 +132,7 @@ def next_task(db,cfg,job,repo):
 
 def review_summary(job):
     last = next((row for row in reversed(job.get("reviews",[])) if row["round"] == job["round"]),{})
-    return dict(total_rounds=job["roadmap_budget"]["offset"] + job["round"],
+    return dict(**campaign.progress(job),total_rounds=job["roadmap_budget"]["offset"] + job["round"],
                 reason=job.get("stop_reason") or job["status"],scores=last.get("scores"),votes=last.get("votes"))
 
 
@@ -157,6 +157,9 @@ def refresh_gateway(rt, job):
 
 def continuation_budget(job, rounds):
     budget = job["roadmap_budget"]
+    if "max_tasks" in budget:
+        require(rounds is None, "Use per-task limits.", "과제별 한도를 사용하세요.")
+        return budget
     if rounds is None or rounds == budget["max_rounds"]:
         return budget
     require(job.get("stop_reason") == "passed" and job.get("approved")
@@ -171,22 +174,22 @@ def can_recheck(job):
     return (job.get("stop_reason")=="repeated_objection" and job["status"]=="succeeded"
             and not job.get("missing_usage") and not job.get("approved")
             and job["round"] < job["loop"]["max_rounds"]
-            and job["round"]+budget["offset"] < budget["max_rounds"]
+            and job["round"] < campaign.ceiling(budget)
             and job["tokens_used"] < budget["max_tokens"] and job["elapsed"] < budget["max_seconds"])
 
 
 def reload_synced(base, state, job, budget):
     """Re-enter through the persisted approved job before planning on new code."""
     if (base == state["merged"] or state["local_main"] != state["merged"]
-            or job["round"]+budget["offset"] >= budget["max_rounds"]):
+            or not campaign.another_task(budget,job)):
         return
     require(state["stage"]=="synced" and roadmap.git(ROOT,"rev-parse","HEAD").strip()==state["merged"]
             and not roadmap.git(ROOT,"status","--porcelain"),
             "Check synced checkout before reload.", "재시작 전 동기화 상태를 확인하세요.")
     display(dict(stage="reload",base=state["merged"]))
     os.chdir(ROOT)
-    os.execv(sys.executable,[sys.executable,"-B","-m","scripts.develop","--auto",job["id"],
-                             "--rounds",str(budget["max_rounds"]),"--run"])
+    flags = [] if "max_tasks" in budget else ["--rounds",str(budget["max_rounds"])]
+    os.execv(sys.executable,[sys.executable,"-B","-m","scripts.develop","--auto",job["id"],*flags,"--run"])
 
 
 def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,recheck=False,recheck_note=None,tokens=None):
@@ -203,7 +206,7 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
         require(budget and all(job[k]==cfg[k] for k in ("project_id","version","path")),
                 "Set a roadmap budget first.", "먼저 로드맵 예산을 저장하세요.")
         budget = continuation_budget(job,rounds)
-        display(dict(job=job["id"],budget=budget,round=job["round"],interval=5,
+        display(dict(job=job["id"],budget=budget,round=job["round"],**campaign.progress(job),
                      publish_and_merge=execute,remaining_tokens=budget["max_tokens"]-job["tokens_used"],
                      remaining_seconds=int(budget["max_seconds"]-job["elapsed"])))
         extend = tokens is not None and job["id"]==key
@@ -211,7 +214,7 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
             require(budget["max_tokens"] == tokens, "Check the latest campaign budget.", "최근 작업 예산을 확인하세요.")
         resume = resume_failed and job["id"] == key and job["status"] in ("failed","stopped")
         retry = (recheck and job["id"] == key and job.get("stop_reason") == "repeated_objection"
-                 and job["round"]+budget["offset"] < budget["max_rounds"])
+                 and job["round"] < campaign.ceiling(budget))
         if not execute:
             if extend:
                 return repair(db,cfg,key,False,resume=True,tokens=tokens)
@@ -227,13 +230,13 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
                 if state["stage"] == "synced":
                     verify_sync(cycle,state,cycle.remote(),next_base)
                     following = roadmap.plan(ROOT)
-                    if following and job["round"]+budget["offset"] < budget["max_rounds"]:
+                    if following and campaign.advance(budget,job):
                         p = following["packet"]
                         display(dict(next_task=p["task"],goal=p["goal"],base=p["base"],
                                      input_chars=len(json.dumps(p,ensure_ascii=False)),paid=False))
             if resume:
                 return repair(db,cfg,key,False,resume=True)
-            if job.get("stop_reason") == "round_limit" and job["round"]+budget["offset"] < budget["max_rounds"]:
+            if job.get("stop_reason") == "round_limit" and job["round"] < campaign.ceiling(budget):
                 repair(db,cfg,job["id"],False)
             return
         require(roadmap.git(ROOT,"symbolic-ref","HEAD").strip()=="refs/heads/main"
@@ -266,7 +269,7 @@ def run(db,cfg,key,execute,*,resume_failed=False,next_base=None,rounds=None,rech
                 display(dict(stage="recheck",round=used))
                 _,job = repair(db,cfg,job["id"],True,recheck=True)
                 continue
-            if reason == "round_limit" and used < budget["max_rounds"]:
+            if reason == "round_limit" and job["round"] < campaign.ceiling(budget):
                 if job["reviews"][-1].get("reason") == "round_limit":
                     # Re-evaluate at a batch boundary before resetting the history.
                     graph = Workflow(roadmap.team(),job["path"],job["mode"],job["steps"])
