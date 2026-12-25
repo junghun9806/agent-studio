@@ -1,3 +1,4 @@
+import {claimView} from './claim-views.js';
 // The shell detaches the panel contents on every seek and live update.
 // Reattach the same editor so unsaved values survive replay and tab changes.
 const panels = new WeakMap();
@@ -17,6 +18,10 @@ export function claims(root, ctx) {
   root.replaceChildren(panel);
   const $ = selector => panel.querySelector(selector);
   let items = [], selected = ctx.claimId, busy = false;
+  const state = {expanded:new Map()};
+  let mode = ctx.claimId ? 'document' : 'overview';
+  const modes = {overview:tr('Overview','개요'),river:tr('Evidence flow','근거 흐름'),
+    document:tr('Document','문서'),hierarchy:tr('Hierarchy','계층 구조')};
   const kinds = {claim:tr('Claim','주장'), source:tr('Source','출처'),
     calculation:tr('Calculation','계산'), inference:tr('Inference','추론')};
   const relations = {supports:tr('Supports','뒷받침함'), contradicts:tr('Contradicts','반박함'),
@@ -90,6 +95,19 @@ export function claims(root, ctx) {
         <section data-claim-tree="impact"><h3>${tr('Downstream impact','영향을 받는 항목')}</h3>
           ${tree(item,true) || tr('No other item cites this.','이 항목을 인용한 항목이 없습니다.')}</section>
       </div>`;
+    const detail = $('[data-claim-detail]');
+    const explore = $('[data-explore]');
+    const layout = $('[data-layout]');
+    layout.dataset.layout = mode;
+    for (const button of panel.querySelectorAll('[data-mode]')) {
+      button.setAttribute('aria-pressed',String(mode===button.dataset.mode));
+    }
+    explore.replaceChildren();
+    if (mode !== 'overview') {
+      claimView(explore,{items,selected,mode,state,show,summary,linkStatements,record:ctx.record,
+        request,tr,esc,kinds,relations});
+    }
+    detail.scrollTop = 0;
     const seek = $('[data-claim-seek]');
     if (seek) seek.onclick = () => ctx.seek(item.seq);
   }
@@ -111,7 +129,14 @@ export function claims(root, ctx) {
         <button class="primary" data-claim-add ${items.length >= 200 ? 'disabled' : ''}>${tr('Add entry','항목 추가')}</button>
         <button data-claim-refresh>${tr('Refresh','새로고침')}</button>
       </div>
-      <div data-claim-editor></div><div data-claim-detail></div>`;
+      <div data-claim-editor></div>
+      ${items.length ? `<div class="cv-tabs" role="group" aria-label="${tr('Claim view','주장 보기')}">
+        ${Object.entries(modes).map(([key,label])=>`<button data-mode="${key}">${label}</button>`).join('')}</div>` : ''}
+      <div data-layout><div data-explore></div><div data-claim-detail></div></div>`;
+    for (const tab of panel.querySelectorAll('[data-mode]')) tab.onclick = () => {
+      mode = tab.dataset.mode;
+      show(selected);
+    };
     $('[data-claim-add]').onclick = edit;
     $('[data-claim-refresh]').onclick = load;
     if (!items.length) return;
@@ -184,6 +209,8 @@ export function claims(root, ctx) {
   }
 
   async function load() {
+    state.job = null;
+    state.expanded.clear();
     panel.textContent = tr('Loading claims…','주장 불러오는 중…');
     try { render(await request(url)); }
     catch {
@@ -199,7 +226,7 @@ export function linkStatements(pre, items, agent, open) {
   const text = pre.textContent;
   const ranges = [];
   for (const item of items) {
-    if (item.kind !== 'claim' || item.origin !== 'agent' || item.agent !== agent) continue;
+    if (item.kind !== 'claim' || (agent !== null && (item.origin !== 'agent' || item.agent !== agent))) continue;
     const start = text.indexOf(item.text);
     if (start < 0 || start !== text.lastIndexOf(item.text)) continue;
     ranges.push({start,end:start + item.text.length,item});
@@ -211,6 +238,7 @@ export function linkStatements(pre, items, agent, open) {
     if (ranges.some(other => other !== range && other.start < end && other.end > start)) continue;
     const button = pre.ownerDocument.createElement('button');
     button.className = 'ex-statement';
+    button.dataset.statement = item.id;
     button.textContent = item.text;
     button.onclick = () => open(item.id);
     parts.push(text.slice(offset,start),button);

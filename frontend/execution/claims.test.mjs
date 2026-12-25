@@ -86,3 +86,32 @@ test('only unique agent statements get links, preserving literal text', () => {
   assert.equal(pre.textContent,'Note <a>');
   assert.equal(pre.querySelector('a'),null);
 });
+
+test('impact follows references forward and excludes unrelated branches',async () => {
+  const {$} = await mount(async()=>({enabled:true,claims:items}));
+  $('[data-mode=river]').click();
+  $('[data-pick=b]').click();
+  $('[data-impact]').click();
+  assert.ok(!$('[data-pick=a]'));
+  assert.ok($('[data-pick=b]'));
+  assert.ok($('[data-pick=c]'));
+  $('[data-mode=document]').click();
+  $('[data-paste]').click();
+  $('[data-local] textarea').value = 'Conclusion Conclusion';
+  $('[data-apply]').click();
+  assert.ok(!$('.cv-prose button'));
+  assert.ok($('.cv-paper [data-pick=c]'));
+});
+
+test('shared team and nested agent entries each appear once',async () => {
+  const rows = items.map((i,n)=>({...i,origin:'agent',agent:n?'w':'s',seq:n+1}));
+  const {root,ctx,$} = await mount(async()=>({enabled:true,claims:rows}));
+  ctx.record.team = {agents:['s','w'],groups:[
+    {id:'org',agents:[]},{id:'a',parent:'org',agents:['s','w']},{id:'b',agents:['s']}
+  ]};
+  ctx.record.events = rows.map(i=>({seq:i.seq,type:'step',agent:i.agent}));
+  $('[data-mode=hierarchy]').click();
+  assert.match($('.cv-tree').textContent,/Shared · org \/ a \+ b/);
+  assert.equal(root.querySelectorAll('.cv-tree [data-pick]').length,3);
+  assert.ok($('.cv-tree details details details [data-pick=c]'));
+});

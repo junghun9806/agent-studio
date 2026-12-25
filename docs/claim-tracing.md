@@ -40,3 +40,13 @@ Set `trace_claims` to true on the normal run request or in `simulate_path`, `ope
 ```
 
 Kinds are `source`, `calculation`, `inference` and `claim`. Each earlier entry can be referenced once with `derived`, `supports` or `contradicts`. Optional `seq` refers to a recorded event in this run. Limits are 200 entries per run, 16 references per entry and 16 entries per agent turn. The structural execution endpoint excludes claim text.
+
+## Compare views
+
+In **Execution views → Claims**, choose an entry and switch views to keep following it.
+
+- **Evidence flow** draws arrows from cited records to the statements that cite them. Select a card to highlight its paths, drag the background to pan or use the zoom controls. **Downstream** counts distinct later entries reached through references, including objections. These are candidates for review if a source changes. The viewer does not monitor the underlying files.
+- **Document** displays recorded OpenClaw outputs beside the evidence. **Paste text** also works with simulations. The pasted text stays in the browser until cleared or the execution viewer closes. Only unique, non-overlapping verbatim matches are highlighted. An exact text match alone does not verify the claim.
+- **Hierarchy** groups agent reports by recorded team and author. Shared agents appear once with their group paths. Manual entries use their location labels. Expand a branch and select an entry to inspect its evidence, objections and downstream references.
+
+These views show the whole run. The event link moves the replay cursor without filtering the claims.
