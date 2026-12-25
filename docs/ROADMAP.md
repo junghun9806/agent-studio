@@ -8,7 +8,7 @@ Agent Studio should let a project owner design a multi-agent organization, follo
 - Where does its work come from and where does it go?
 - What happened during the last run?
 
-**Next milestone — Adaptive development teams.** Start with risk classification, team preview and opt-in execution. Then introduce escalation, targeted repair planning and measurement. Use the results to guide module separation before returning to open product work.
+**Integration status.** The checked items are implemented on the development branch. Verification uses local fixtures and isolated browsers. A live OpenClaw deployment needs separate validation.
 
 The default queue selects open items in the order `0.4 → 0.5 → 0.6 → 0.7 → 0.8 → 0.9 → 0.1 → 0.2 → 0.3`, then resumes the existing product queue. Checkbox positions remain stable because saved reviews reference these IDs.
 
@@ -35,13 +35,13 @@ Follow-up planning should use the dependency report to identify module owners, s
 
 ## Current capabilities
 
-This baseline comes from source inspection at commit `4703f09`. The checklists below describe proposed work. Features from the earlier Windows prototype need separate verification in this repository.
+The table gives entry points for the current implementation. Each completed task links to its implementation or regression tests.
 
 | Area | What exists today | Where to start |
 | --- | --- | --- |
 | Project access | Web editor, CLI and MCP share projects and run history | [README](../README.md) |
 | Organization | Groups have a parent, direct members, permission inheritance and membership-only options | [Management editor](../frontend/manage.js) |
-| Instructions and skills | Deployment writes agent instructions to `AGENTS.md` and directs the agent to read applicable `SKILL.md` files. | [Deployment](../backend/deployment.py) at `bb90fde` |
+| Instructions and skills | Deployment writes agent instructions to `AGENTS.md` and directs the agent to read applicable `SKILL.md` files. | [Deployment](../backend/deployment.py) |
 | Canvas | Agents and channels appear as nodes. Connections link their IDs. | [Graph model](../frontend/graph.js) and [renderer](../frontend/app.js) |
 | Execution | Simulation and OpenClaw workflows support reviewing how tasks move between agents | [Workflow](../backend/workflow.py) and [OpenClaw UI](../frontend/openclaw.js) |
 
@@ -65,10 +65,10 @@ Show instructions and skills in the agent inspector. A skill can appear as a bad
 
 ### First implementation slice
 
-- [ ] In the task editor, default to the current agent. Preview the standing rules, available skill descriptions and any explicit handoff. Show which files will change before deployment.
-- [ ] Let teams share a versioned skill by reference. Require explicit assignment to an agent. Load the full procedure only when selected. Flag conflicting rules during preview. Skill assignment must preserve tool and resource permissions.
-- [ ] In simulation, show the planned choice and reason. In run history, distinguish a planned skill from confirmed use. Mark use as unknown when the runtime provides no evidence.
-- [ ] Compare the same chart task with a local skill and a delegated chart agent. Use identical input and check values, units and source attribution. Record elapsed time, model calls and token use when available. Keep independent review as a separate test.
+- [x] In the task editor, default to the current agent. Preview the standing rules, available skill descriptions and any explicit handoff. Show which files will change before deployment. — [frontend/routing.js](../frontend/routing.js) · [frontend/routing.test.mjs](../frontend/routing.test.mjs)
+- [x] Let teams share a versioned skill by reference. Require explicit assignment to an agent. Load the full procedure only when selected. Flag conflicting rules during preview. Skill assignment must preserve tool and resource permissions. — [backend/skills.py](../backend/skills.py) · [backend/test_skills.py](../backend/test_skills.py)
+- [x] In simulation, show the planned choice and reason. In run history, distinguish a planned skill from confirmed use. Mark use as unknown when the runtime provides no evidence. — [backend/simulation.py](../backend/simulation.py) · [backend/test_skill_evidence.py](../backend/test_skill_evidence.py)
+- [x] Compare the same chart task with a local skill and a delegated chart agent. Use identical input and check values, units and source attribution. Record elapsed time, model calls and token use when available. Keep independent review as a separate test. — [backend/chart.py](../backend/chart.py) · [backend/test_chart.py](../backend/test_chart.py)
 
 **Done when** Result Analyst can produce a chart without registering another agent, and an explicitly requested independent review still reaches the reviewer. The owner can inspect both paths and compare quality and cost before changing defaults.
 
@@ -76,11 +76,11 @@ Show instructions and skills in the agent inspector. A skill can appear as a bad
 
 An authorized agent can decide to add or remove teammates as work changes. The owner enables this per project and selects who can manage the team, which roles they can change and whether changes can persist. Within that policy, the system applies decisions without asking for approval each time.
 
-- [ ] **Choose a role.** At a task boundary, compare direct work, an assigned skill and existing teammates. If the task needs independent judgment or parallel capacity that the team lacks, record the reason and register a temporary agent from an allowed role template. Check for an equivalent active agent first.
-- [ ] **Control growth.** Enforce shared limits on concurrent agents, total registrations, delegation depth, tokens and elapsed time across all descendants. Prevent agents from expanding their own permissions, changing limits or granting team management rights. Explain blocked requests and offer an existing route or pause.
-- [ ] **Remove safely.** When a role is finished or redundant, stop assigning new work, complete or transfer pending tasks and preserve outputs. Retire the agent from the active team and remove its dedicated agent registration in OpenClaw. Preserve shared registrations, owner-defined handoffs and required independent review. Block removal if a required route would break.
-- [ ] **Manage persistent membership.** Temporary agents expire at the end of a run. When persistent changes are enabled, use owner-defined criteria for repeated demand, quality, cost and inactivity to automatically promote or retire eligible agents across runs. Version the team design and retain history for restoration.
-- [ ] **Show and verify changes.** Preview decisions in simulation. Expose the decision maker, reason, affected IDs, before and after membership, budget impact and confirmed runtime state in the canvas, run history, API and MCP. Allow the owner to pause automation and restore a prior version. Reconcile uncertain OpenClaw operations before retrying.
+- [x] **Choose a role.** At a task boundary, compare direct work, an assigned skill and existing teammates. If the task needs independent judgment or parallel capacity that the team lacks, record the reason and register a temporary agent from an allowed role template. Check for an equivalent active agent first. — [backend/dynamic.py](../backend/dynamic.py) · [backend/test_dynamic.py](../backend/test_dynamic.py)
+- [x] **Control growth.** Enforce shared limits on concurrent agents, total registrations, delegation depth, tokens and elapsed time across all descendants. Prevent agents from expanding their own permissions, changing limits or granting team management rights. Explain blocked requests and offer an existing route or pause. — [backend/budgets.py](../backend/budgets.py) · [backend/test_budgets.py](../backend/test_budgets.py)
+- [x] **Remove safely.** When a role is finished or redundant, stop assigning new work, complete or transfer pending tasks and preserve outputs. Retire the agent from the active team and remove its dedicated agent registration in OpenClaw. Preserve shared registrations, owner-defined handoffs and required independent review. Block removal if a required route would break. — [backend/registry.py](../backend/registry.py) · [backend/test_registry.py](../backend/test_registry.py)
+- [x] **Manage persistent membership.** Temporary agents expire at the end of a run. When persistent changes are enabled, use owner-defined criteria for repeated demand, quality, cost and inactivity to automatically promote or retire eligible agents across runs. Version the team design and retain history for restoration. — [backend/membership.py](../backend/membership.py) · [integration/test_team_journey.py](../integration/test_team_journey.py)
+- [x] **Show and verify changes.** Preview decisions in simulation. Expose the decision maker, reason, affected IDs, before and after membership, budget impact and confirmed runtime state in the canvas, run history, API and MCP. Allow the owner to pause automation and restore a prior version. Reconcile uncertain OpenClaw operations before retrying. — [frontend/automation.js](../frontend/automation.js) · [backend/adaptive_api.py](../backend/adaptive_api.py) · [integration/test_adaptive_mcp.py](../integration/test_adaptive_mcp.py)
 
 **Done when** a developer uses a skill for a routine check, then automatically registers a temporary reviewer for an independent assessment and removes it after the report is saved. A repeat run with persistent changes enabled demonstrates automatic promotion and retirement. Tests cover concurrent requests, budget exhaustion, protected roles, interrupted registration and restoration without duplicate agents or lost work.
 
@@ -122,25 +122,25 @@ Trace one task from Experiment Designer through Result Analyst and Icon Designer
 - [x] Show top-level departments as collapsible containers. Keep nearby nodes stable as a team expands. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 - [x] Use a single click to select, a disclosure button to expand and a double-click on the team header to focus. Provide keyboard equivalents. — [frontend/app.js](../frontend/app.js) · [frontend/index.html](../frontend/index.html) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 - [x] Fit the focused team's boundary within the canvas. Show a breadcrumb and restore the previous zoom, position and selection on return. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/index.html](../frontend/index.html) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
-- [ ] Combine connections with the same visible source, destination and direction. Let users inspect the original endpoints. Keep internal connections available inside the group.
-- [ ] Define how shared agents appear when several parent groups are visible. Test a single canvas node with links from each membership before introducing duplicate visual nodes.
+- [x] Combine connections with the same visible source, destination and direction. Let users inspect the original endpoints. Keep internal connections available inside the group. — [frontend/canvasRoutes.js](../frontend/canvasRoutes.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs)
+- [x] Define how shared agents appear when several parent groups are visible. Test a single canvas node with links from each membership before introducing duplicate visual nodes. — [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs)
 
 **Done when** a user can trace the example task in overview and focus modes. Each original connection appears exactly once in the detailed route list, and folding never rewrites routing data.
 
 ## 3. Edit organization safely
 
-- [ ] Preview membership and inherited access changes before moving an agent or reparenting a team.
-- [ ] Reject moves into a group's own descendants. Explain which existing relationship blocks the move.
-- [ ] Distinguish removing a membership, deleting an agent from the design and unregistering it from OpenClaw. Show affected routes and resources before confirmation.
-- [ ] Support undo for local edits. Keep external operations separately reviewed and recorded.
+- [x] Preview membership and inherited access changes before moving an agent or reparenting a team. — [backend/organization.py](../backend/organization.py) · [backend/test_organization.py](../backend/test_organization.py)
+- [x] Reject moves into a group's own descendants. Explain which existing relationship blocks the move. — [frontend/organization.js](../frontend/organization.js) · [frontend/organization.test.mjs](../frontend/organization.test.mjs)
+- [x] Distinguish removing a membership, deleting an agent from the design and unregistering it from OpenClaw. Show affected routes and resources before confirmation. — [frontend/manage.js](../frontend/manage.js) · [integration/adaptive.test.mjs](../integration/adaptive.test.mjs)
+- [x] Support undo for local edits. Keep external operations separately reviewed and recorded. — [frontend/app.js](../frontend/app.js) · [integration/editor.mjs](../integration/editor.mjs)
 
 **Done when** moving a team preserves stable IDs and explicit connections, shows permission changes and allows local undo without contacting the Gateway.
 
 ## 4. Follow work across teams
 
-- [ ] Define optional team entry agents, accepted inputs and expected outputs. Resolve handoffs to concrete agent IDs in a preview.
-- [ ] Overlay run status on the organization view. Open a team to inspect individual handoffs, failures and retries.
-- [ ] Run the example in simulation and compare its event sequence with the expanded graph before enabling live execution.
+- [x] Define optional team entry agents, accepted inputs and expected outputs. Resolve handoffs to concrete agent IDs in a preview. — [backend/handoffs.py](../backend/handoffs.py) · [backend/test_handoffs.py](../backend/test_handoffs.py)
+- [x] Overlay run status on the organization view. Open a team to inspect individual handoffs, failures and retries. — [frontend/handoffs.js](../frontend/handoffs.js) · [frontend/handoffs.test.mjs](../frontend/handoffs.test.mjs)
+- [x] Run the example in simulation and compare its event sequence with the expanded graph before enabling live execution. — [backend/simulation.py](../backend/simulation.py) · [backend/test_simulation.py](../backend/test_simulation.py)
 
 **Done when** a user can locate a failed handoff from the overview and inspect its original request and result without rerunning the task.
 

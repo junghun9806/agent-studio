@@ -1,0 +1,24 @@
+// Start a fresh module graph so every editor reads the Korean locale at import.
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
+const {JSDOM} = createRequire(import.meta.url)('jsdom');
+const {window} = new JSDOM('<aside></aside><main></main>', {url:'http://localhost/?lang=ko'});
+globalThis.window = window;
+globalThis.document = window.document;
+const {mountRouting, routingHistory} = await import('./routing.js');
+const {mountOverlay} = await import('./handoffs.js');
+const {teamHistory} = await import('./automation.js');
+const {checkParent} = await import('./organization.js');
+const example = name => JSON.parse(readFileSync('agent-designer/examples/ko/'+name+'.json'));
+const box = document.querySelector('aside');
+const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;');
+mountOverlay({box, id:'analysis', d:example('research-handoffs'), esc});
+assert.match(box.textContent,/진입 에이전트/);
+assert.match(box.textContent,/허용 입력/);
+mountRouting({box, kind:'agent', id:'analyst', d:example('chart-comparison'), esc});
+assert.match(box.textContent,/차트 작업 경로 비교/);
+assert.match(routingHistory({steps:[{agent:'analyst',plan:{kind:'skill',skill:'chart'}}]},esc),/알 수 없음/);
+assert.match(teamHistory({events:[{action:'register',agent:'auto-reviewer'}]},esc),/예산 영향/);
+assert.throws(()=>checkParent({sub:{parent:'root'}},'root','sub'),/이동할 수 없습니다/);
+window.close();

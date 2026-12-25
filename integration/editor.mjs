@@ -1,3 +1,4 @@
+import { verifyAdaptive } from './adaptive.test.mjs';
 import { verifyNavigation } from './navigation.test.mjs';
 // Run the actual editor modules with DOM events and a real temporary SQLite service.
 // Only layout, native dialogs, and the network transport are replaced.
@@ -37,9 +38,11 @@ globalThis.ResizeObserver = class { observe(){} };
 globalThis.fetch = async (path, options={}) => {
   if (path==='/api/openclaw/status') return Response.json({installed:false,enabled:false,gateway:{},logs:[],deployment:null});
   if (path.startsWith('/examples/')) return new Response(readFileSync('agent-designer'+path));
+  // The in-process transport models the owner of this temporary project store.
+  assert.ok(!path.endsWith("/reconcile"), "Runtime access is outside this offline test");
   writeFileSync(dir+'/body',options.body || '');
   execFileSync('python3', ['-B','-c',
-    'import json,sys; from pathlib import Path; from backend.service import Service; p=Path(sys.argv[1]); (p/"response").write_text(json.dumps(Service(p/"db").request(sys.argv[2],sys.argv[3],(p/"body").read_bytes())))',
+    'import json,sys; from pathlib import Path; from backend.service import Service; p=Path(sys.argv[1]); (p/"response").write_text(json.dumps(Service(p/"db").request(sys.argv[2],sys.argv[3],(p/"body").read_bytes(),owner=True)))',
     dir, options.method || 'GET', path], {timeout:5000,stdio:'inherit'});
   const [status, data] = JSON.parse(readFileSync(dir+'/response'));
   return Response.json(data, {status});
@@ -167,6 +170,7 @@ await click('#save');
 const deleted = (await (await fetch('/api/projects/'+location.hash.slice(1))).json()).design;
 assert.deepEqual(deleted.agents['search-planner'].resource_access,{});
 assert.deepEqual(deleted.resources,{});
+await verifyAdaptive({$, click, fill, tick});
 await verifyNavigation({$, click, tick});
 console.log('DOM + SQLite checks passed');
 window.close();

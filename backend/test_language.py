@@ -12,7 +12,8 @@ class LanguageTests(unittest.TestCase):
 
     @patch.dict(os.environ, STUDIO_LANG='en')
     def test_translations_preserve_routes_and_access(self):
-        for name in ('task-review', 'parallel-review', 'experiment-analysis'):
+        for name in ('task-review', 'parallel-review', 'experiment-analysis',
+                     'research-handoffs', 'chart-comparison'):
             original=self.example(name)
             token=language.set('ko')
             try:

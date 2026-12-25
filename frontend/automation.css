@@ -1,0 +1,23 @@
+#team-snapshot {
+  position: absolute;
+  bottom: 80px;
+  left: 20px;
+  max-width: min(330px, calc(100% - 40px));
+  max-height: 45%;
+  display: block;
+  overflow: auto;
+  font-size: 12px;
+  user-select: text;
+  touch-action: pan-y;
+}
+#team-snapshot button { color: var(--blue); font-weight: 600; }
+.team-event { margin: 6px 0; padding: 8px; background: var(--wash); border-radius: 6px; overflow-wrap: anywhere; }
+.team-event summary { cursor: pointer; font-weight: 600; }
+.team-event dl { display: grid; grid-template-columns: 34% 1fr; gap: 6px; margin-bottom: 0; }
+.team-event dt { color: var(--hint); }
+.team-event dd { margin: 0; }
+#team-policy .team-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); gap: 0 12px; }
+#team-policy label { margin-top: 10px; overflow-wrap: anywhere; }
+#team-policy input[type=checkbox] { width: auto; margin: 0 8px 0 0; accent-color: var(--blue); }
+#team-policy .row { flex-wrap: wrap; justify-content: flex-start; margin-top: 14px; }
+#team-policy h3 { border-top: 1px solid var(--line); padding-top: 14px; }

@@ -56,13 +56,42 @@ def _grants(agents, policy, warnings):
         return (isinstance(items, list) and all(isinstance(item, str) and item in allowed for item in items)
                 and len(set(items)) == len(items))
 
+    assigned = {key: set(agent["skills"]) | set(agent.get("skill_refs", {}))
+                for key, agent in agents.items()}
     if (not isinstance(skills, dict) or not valid(commands, agents)
-            or any(key not in agents or not valid(ids, agents[key]["skills"]) for key, ids in skills.items())):
+            or any(key not in agents or not valid(ids, assigned[key]) for key, ids in skills.items())):
         raise ValueError(tr("Check the skills or exec list in the approval file.", "승인 파일의 skills 또는 exec 목록을 확인하세요."))
-    for key, agent in agents.items():
-        if set(agent["skills"]).difference(skills.get(key, [])):
+    for key, names in assigned.items():
+        if names.difference(skills.get(key, [])):
             warnings.append((f"{key}의 승인되지 않은 스킬을 설치하지 않았습니다." if korean() else f"Skipped an unapproved skill for {key}."))
     return {key: skills.get(key, []) for key in agents}, commands
+
+
+def preview_files(design, choice):
+    """List relative outputs for a validated design without materializing a deployment."""
+    warnings = []
+    policy = _policy(_digest(design), warnings)
+    grants, _ = _grants(design["agents"], policy, warnings)
+    required = ["openclaw.json", "channel-plan.json", "studio-design.json"]
+    approved, pending = set(), set()
+    for key, agent in design["agents"].items():
+        required.append(f"workspaces/{key}/AGENTS.md")
+        for name in agent["skills"]:
+            files = approved if name in grants[key] else pending
+            folder = f"workspaces/{key}/skills/{name}"
+            files.add(f"{folder}/SKILL.md")
+            package = agent.get("github_skills", {}).get(name, {})
+            files.update(f"{folder}/{file}" for file in package.get("files", {}))
+        for name, version in agent.get("skill_refs", {}).items():
+            files = approved if name in grants[key] else pending
+            files.add(f"procedures/{name}/{version}/SKILL.md")
+    # A shared version has one file even if only some assignees have approval.
+    pending -= approved
+    result = {"required_files": required, "approved_files": sorted(approved),
+              "pending_files": sorted(pending), "files": required + sorted(approved | pending)}
+    if choice["kind"] == "skill":
+        result["skill_approved"] = choice["skill"] in grants[choice["agent"]]
+    return result
 
 
 def _install_skill(workspace, agent, skill):
@@ -169,6 +198,16 @@ def _agent(design, key, root, draft, folders, skills, command, sandbox):
             access = "ro" if mode == "read" else "rw"
             binds.append(f"{folder}:/resources/{resource}:{access}")
             sections.append(f"- /resources/{resource} ({access})")
+    # Shared procedures are supplied by the host only on an approved turn.
+    # They must never enable tools or enter automatic runtime skill discovery.
+    for name in skills:
+        if name in agent.get("skill_refs", {}):
+            version = agent["skill_refs"][name]
+            folder = draft / "procedures" / name / version
+            if not folder.exists():
+                folder.mkdir(parents=True)
+                (folder / "SKILL.md").write_text(design["skill_library"][name][version], encoding="utf-8")
+    skills = [name for name in skills if name in agent["skills"]]
     for skill in skills:
         _install_skill(draft / workspace, agent, skill)
         sections.append(f"Read skills/{skill}/SKILL.md and follow its instructions when applicable.")
@@ -226,7 +265,9 @@ def build_deployment(design: dict, destination: Path, port: int, token: str, mod
         draft = Path(temp) / "deployment"
         draft.mkdir(mode=0o700)
         folders = _folders(design["resources"], root, draft, policy.get("resources", {}), warnings)
-        sandbox = bool(folders or commands or any(skills.values()))
+        sandbox = bool(folders or commands or any(
+            name in design["agents"][key]["skills"] for key, names in skills.items() for name in names
+        ))
         entries = {key: _agent(design, key, root, draft, folders, skills[key], key in commands, sandbox)
                    for key in design["agents"]}
         defaults = {"skipBootstrap": True, "model": {"primary": _model(model)}}
@@ -285,9 +326,9 @@ def _object(value):
 def _snapshot(design):
     """Keep editor fields only. Importing this JSON grants no permissions."""
     fields = {
-        "agents": "name role input output model thinking x y skills bundled_skills github_skills resource_access",
+        "agents": "name role input output model thinking x y skills skill_refs bundled_skills github_skills resource_access",
         "channels": "name account x y",
-        "groups": "name parent description x y agents inherit_access membership_only",
+        "groups": "name parent description x y agents inherit_access membership_only entry_agent accepted_input expected_output",
         "resources": "name owner type default_access readers source_folder",
     }
 
@@ -297,6 +338,8 @@ def _snapshot(design):
     result = {"name": design["name"], "connections": [
         select(edge, "source target input output recipient") for edge in design["connections"]
     ]}
+    if "skill_library" in design:
+        result["skill_library"] = design["skill_library"]
     for section, names in fields.items():
         result[section] = {k: select(v, names) for k, v in design[section].items()}
     for agent in result["agents"].values():

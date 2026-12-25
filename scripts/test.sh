@@ -9,10 +9,13 @@ python3 -m unittest discover -s integration
 if command -v node >/dev/null; then
   for file in frontend/*.js; do node --input-type=module --check < "$file"; done
   node --experimental-default-type=module frontend/graph.test.mjs
+  node --experimental-default-type=module frontend/organization.test.mjs
   export NODE_PATH="${NODE_PATH:-/usr/share/nodejs}"
   if node -e 'require("jsdom")' 2>/dev/null; then
     node --experimental-default-type=module integration/editor.mjs
-    node --experimental-default-type=module frontend/openclaw.test.mjs
+    for file in frontend/adaptive-ko.test.mjs frontend/openclaw.test.mjs frontend/handoffs.test.mjs frontend/routing.test.mjs frontend/automation.test.mjs; do
+      node --experimental-default-type=module "$file"
+    done
   else
     echo 'SKIP • DOM checks need jsdom'
   fi

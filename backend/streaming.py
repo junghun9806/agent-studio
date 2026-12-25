@@ -6,7 +6,7 @@ import socket
 import threading
 import time
 
-from .openclaw_cli import RuntimeErrorResponse as Problem, redact
+from .openclaw_cli import RuntimeErrorResponse as Problem, redact, skill_claims, turn_result
 
 MAX_BYTES = 4 * 1024 * 1024
 
@@ -67,6 +67,7 @@ def stream_turn(folder, agent, message, session, cancel, publish, timeout=330):
         watcher = threading.Thread(target=interrupt, daemon=True)
         watcher.start()
         output, usage, last = "", {}, 0
+        claims = []
         with conn.getresponse() as response:
             if response.status != 200 or response.headers.get_content_type() != "text/event-stream":
                 raise Problem((f"Gateway 스트리밍 요청 실패 (HTTP {response.status})" if korean() else f"Gateway streaming request failed (HTTP {response.status})"))
@@ -75,6 +76,7 @@ def stream_turn(folder, agent, message, session, cancel, publish, timeout=330):
                     raise Problem(tr("Run stopped", "실행 중지"), 409)
                 if event.get("error"):
                     raise Problem(tr("Gateway reported a generation failure.", "Gateway가 응답 생성 실패를 보고했습니다."))
+                claims.extend(skill_claims(event.get("meta")))
                 counts = event.get("usage") or {}
                 for src, dst in (("prompt_tokens", "input"), ("completion_tokens", "output"), ("total_tokens", "total")):
                     if type(counts.get(src)) is int:
@@ -96,7 +98,7 @@ def stream_turn(folder, agent, message, session, cancel, publish, timeout=330):
                             last = time.monotonic()
         if not output.strip():
             raise Problem(tr("The agent returned no text.", "에이전트가 텍스트 응답을 반환하지 않았습니다."))
-        return {"agent": agent, "session_id": session, "output": redact(output.strip(), folder), "usage": usage}
+        return turn_result(folder, agent, session, output.strip(), usage, claims)
     except (OSError, HTTPException, ValueError, TypeError, AttributeError, IndexError):
         raise Problem(tr("Failed to receive Gateway stream", "Gateway 스트림 수신 실패")) from None
     finally:

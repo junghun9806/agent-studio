@@ -16,7 +16,8 @@ let poll;
 window.setTimeout = fn => { poll = fn; return 1; };
 window.clearTimeout = () => { poll = null; };
 let approve = false;
-globalThis.confirm = () => approve;
+let prompt;
+globalThis.confirm = text => {prompt=text; return approve;};
 async function click(selector) {
   assert.ok($(selector),selector);
   $(selector).click();
@@ -29,6 +30,10 @@ function fill(selector,value) {
 }
 
 const example = JSON.parse(readFileSync('agent-designer/examples/task-review.json'));
+example.agents['search-planner'].skills = {pending:'Not approved'};
+example.agents['search-planner'].skill_refs = {chart:'1'};
+example.skill_library = {chart:{'1':'Plot a chart'}};
+example.groups = {review:{name:'Review',agents:['evidence-reviewer'],entry_agent:'evidence-reviewer'}};
 const revision = {project_id:'p1',version:1};
 const status = {installed:false,version:null,enabled:false,model:'',authenticated:null,
   gateway:{running:false,healthy:false,port:1234},deployment:null,logs:['<img>']};
@@ -56,7 +61,7 @@ globalThis.fetch = async (url,options={}) => {
     case 'skills': return Response.json({skills:['<img>']});
     case 'import': return Response.json({...example,name:'Imported'});
     case 'deploy':
-      Object.assign(status,{model:data.model,deployment:{...revision,agents:job.path,sandbox:true,warnings:['<img>']}});
+      Object.assign(status,{model:data.model,deployment:{...revision,agents:job.path,sandbox:true,installed_skills:{'search-planner':['chart']},warnings:['<img>']}});
       return Response.json(status);
     case 'gateway':
       status.gateway.running = status.gateway.healthy = data.action !== 'stop';
@@ -104,6 +109,15 @@ await click('#oc-deploy');
 assert.deepEqual(calls.at(-1),['deploy',{...revision,model:'test/model'}]);
 assert.equal($('#oc-warnings').textContent,'<img>');
 assert.match($('#oc-deployed').textContent,/Docker/);
+const active = status.deployment.agents;
+status.deployment.agents = [...active,'previous-agent'];
+await click('#oc-setup');
+approve = false;
+await click('#oc-deploy');
+assert.match(prompt,/Registrations removed.*previous-agent/);
+status.deployment.agents = active;
+await click('#oc-setup');
+approve = true;
 await click('[data-gateway=start]');
 await click('#oc-run');
 assert.ok($('#oc-stream').disabled);
@@ -140,6 +154,53 @@ await click('[data-job]');
 assert.match($('#oc-content').textContent,/30\.1/);
 delete job.round_label;
 assert.equal($('#oc-content').dataset.status,'running');
+// Unapproved procedures cannot be selected. Approved plans preserve downstream review.
+await click('#oc-run');
+const pick = name => [...$('#run-route').options].find(o=>o.textContent.includes(name));
+assert.ok(pick('pending').disabled);
+assert.ok(!pick('chart').disabled);
+select('#run-route',pick('chart').value);
+const route = {kind:'skill',skill:'chart'};
+const plan = {...route,agent:'search-planner',version:'1',reason:'<img>'};
+Object.assign(job,{route:plan,mode:'sequential',team_events:[{actor:'search-planner',
+  action:'register',agent:'audit',reason:'<img>',before:[],after:['audit'],runtime:'registered'}],
+  team_budget:{tokens:40},team_outputs:[{agent:'audit',output:'<img> verified',quality_metric:'quote_coverage',quality:75}]});
+await click('#oc-execute');
+assert.deepEqual(calls.at(-1)[1].route,route);
+assert.deepEqual(calls.at(-1)[1].path,job.path);
+assert.match($('#oc-plan-history').textContent,/Unknown/);
+assert.match($('#oc-team-history').textContent,/registered/);
+assert.match($('#oc-team-history').textContent,/verified/);
+assert.match($('#oc-team-history').textContent,/Quote coverage · 75%/);
+assert.match($('#oc-team-history').textContent,/40/);
+assert.equal($('#oc-content img'),null);
+$('#oc-team-history details').open = true;
+job.team_budget.tokens++;
+job.steps = [{agent:'search-planner',output:'plan',route:{...plan,use:'confirmed'}}];
+job.status = 'failed';
+job.team_pending = ['audit'];
+await poll();
+assert.ok($('#oc-resume').disabled);
+assert.match($('#oc-error').textContent,/Usage uncertain/);
+assert.ok($('#oc-team-history details').open);
+assert.match($('#oc-plan-history').textContent,/Confirmed/);
+assert.ok(!$('#oc-overlay').hidden);
+await click('#oc-overlay');
+assert.ok(!modal.open);
+assert.match($('.handoff-bar').textContent,/Failed/);
+await click('.handoff-bar button');
+assert.equal($('#oc-content').dataset.status,'failed');
+await click('#oc-run');
+fill('#oc-input','topic');
+select('#run-route',pick('evidence-reviewer').value);
+delete job.route;
+delete job.team_events;
+delete job.team_pending;
+delete job.team_outputs;
+delete job.team_budget;
+Object.assign(job,{steps:[],status:'running'});
+await click('#oc-execute');
+assert.deepEqual(calls.at(-1)[1].route,{kind:'handoff',target:'evidence-reviewer'});
 const count = calls.length;
 await click('#close');
 await poll();

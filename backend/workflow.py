@@ -15,6 +15,34 @@ from design import resolve_access
 MAX_CALLS = 4
 
 
+def _same_route(saved, current):
+    # The reason is localized for the viewing session.
+    return (isinstance(saved, dict) and isinstance(saved.get("reason"), str)
+            and dict(saved, reason=current["reason"]) == current)
+
+
+def plan_route(design, path, mode, route, *, selection=None):
+    """Bind a task choice to the first agent and the selected graph."""
+    from . import skills
+    graph = Workflow(design, path, mode, selection=selection)
+    # Jobs carry the resolved plan. Rebuild it against the deployed design
+    # before accepting its version or actor on resume.
+    resolved = isinstance(route, dict) and "agent" in route
+    choice = ({k: route[k] for k in ("kind", "skill", "target") if k in route}
+              if resolved else route)
+    plan = skills.plan(design, path[0], choice)
+    if resolved and not _same_route(route, plan):
+        raise Problem(tr("Task route changed during replay.", "재실행 중 작업 경로가 변경되었습니다."), 409)
+    if path[0] in graph.skipped or plan.get("target") in graph.skipped:
+        raise Problem(tr("The selected team skips a requested route participant.",
+                         "선택한 팀에서 요청한 경로의 참여자가 제외되었습니다."), 422)
+    if plan["kind"] == "handoff":
+        if mode == "delegate" or plan["target"] not in graph.children[path[0]]:
+            raise Problem(tr("Select a fixed path with the requested direct recipient.",
+                             "요청한 직접 수신자가 포함된 고정 실행 경로를 선택하세요."), 422)
+    return plan
+
+
 def access(design, agents):
     """Reserve effective group permissions, including inherited access and overrides."""
     result = {}
@@ -53,6 +81,7 @@ class Workflow:
                 or len(set(path)) != len(path)):
             raise Problem(tr("Select 1–32 distinct agents.", "1–32개 에이전트의 중복 없는 경로를 확인하세요."), 422)
         self.mode = mode
+        self.design = design
         self.path = path
         edges = {(e["source"], e["target"]) for e in design["connections"]}
         if mode == "sequential":
@@ -159,10 +188,12 @@ class Workflow:
         self.done[agent] = step
         self.advance()
 
-    def message(self, agent, initial):
+    def message(self, agent, initial, instruction=""):
         inputs = {p: self.done[p]["output"] for p in self.ready[agent]}
         text = (json.dumps(inputs, ensure_ascii=False) if len(inputs) > 1
                 else next(iter(inputs.values()), initial))
+        if instruction:
+            text += "\n\n" + instruction
         if self.mode == "delegate" and self.children[agent]:
             text += ('\n\nReturn only a JSON object {"output":"your result","next":["agent-id"]}. '
                      'Choose distinct direct recipients or [] to stop this branch.\nAllowed next: '
@@ -186,8 +217,28 @@ class Workflow:
             raise Problem(tr("Check delegation JSON and allowed recipient IDs.", "위임 응답의 JSON 형식과 허용된 대상 ID를 확인하세요.")) from None
         return dict(step, **reply)
 
-    def run(self, job, invoke, stopped, save, *, account=None):
+    def run(self, job, invoke, stopped, save, *, account=None, concurrent=MAX_CALLS):
         """Only this thread mutates the job. Drain completed siblings even after a failure."""
+        if type(concurrent) is not int or concurrent < 1:
+            raise Problem(tr("Invalid concurrency limit.", "동시 실행 한도를 확인하세요."), 422)
+        limit = min(concurrent, MAX_CALLS)
+        first = self.path[0]
+        route = None
+        instruction = ""
+        if "route" in job:
+            from . import skills
+            route = plan_route(self.design, self.path, self.mode, job["route"], selection=self.selection)
+            if first in self.done:
+                recorded = self.done[first].get("route")
+                history = skills.history(route)
+                if (route["kind"] == "skill" and isinstance(recorded, dict)
+                        and recorded.get("use") == "confirmed"):
+                    history["use"] = "confirmed"
+                if not _same_route(recorded, history):
+                    raise Problem(tr("Completed task route differs from the requested route.",
+                                     "완료된 작업 경로와 요청한 경로가 다릅니다."), 409)
+            elif route["kind"] == "skill":
+                instruction = skills.instruction(self.design, route)
         events = Queue()
         abort = Event()
         running = job["running_agents"]
@@ -210,17 +261,18 @@ class Workflow:
                 events.put((agent, "error", error))
                 abort.set()
 
-        with ThreadPoolExecutor(max_workers=MAX_CALLS) as pool:
+        with ThreadPoolExecutor(max_workers=limit) as pool:
             try:
                 while True:
                     for agent in self.ready:
-                        if cancel() or len(running) >= MAX_CALLS:
+                        if cancel() or len(running) >= limit:
                             break
                         if agent in running or any(conflicts(self.access[agent], self.access[b]) for b in running):
                             continue
                         running.append(agent)
                         save(agent + tr(" started", " 시작"))
-                        pool.submit(call, agent, self.message(agent, job["input"]))
+                        pool.submit(call, agent, self.message(agent, job["input"],
+                                                              instruction if agent == first else ""))
                     if not running:
                         break
                     agent, kind, value = events.get()
@@ -232,6 +284,12 @@ class Workflow:
                     running.remove(agent)
                     job["partial"].pop(agent, None)
                     if kind == "step":
+                        if "route" in value or "skill_evidence" in value or (route and agent == first):
+                            value = dict(value)
+                            value.pop("route", None)
+                            evidence = value.pop("skill_evidence", None)
+                            if route and agent == first:
+                                value["route"] = skills.history(route, evidence)
                         if self.selection:
                             value = dict(value)
                             if not self.done:

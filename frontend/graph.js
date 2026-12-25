@@ -95,6 +95,7 @@ export function removeNode(d,id) {
   delete d.agents[id];
   delete d.channels[id];
   for (const group of Object.values(d.groups)) {
+    if (group.entry_agent === id) delete group.entry_agent;
     for (const key of ['agents','membership_only']) {
       if (group[key]) group[key] = group[key].filter(a => a !== id);
     }
@@ -131,6 +132,117 @@ export function departmentProjection(d, folded = new Set(), positions = nodes(d)
   const endpoint = id => owner.has(id) && folded.has(owner.get(id))
     ? departments[owner.get(id)].header : positions[id];
   return {owner,departments,visible,endpoint};
+}
+
+// The first direct membership in tree order owns the card. Folding a second
+// membership never hides it. Only the outermost folded ancestor receives edges.
+export function canvasProjection(d, folded = new Set(), positions = nodes(d)) {
+  const p = departmentProjection(d,folded,positions);
+  const memberships = new Map(), owners = new Map(), endpoints = new Map();
+  // Reserve controls for every group, even when folded, so opening a team
+  // never shifts its neighbours. Place children first, then grow parents up.
+  const occupied = Object.values(positions).map(({x,y}) => ({x,y,w:width,h:height}));
+  function placeHeader(group, children) {
+    const {rect,header,references} = group;
+    const band = {...header,h:header.h + (references.length ? 34 : 0)};
+    const bottom = rect.y+rect.h/2;
+    let top = rect.y-rect.h/2;
+    for (const child of children) {
+      const r = p.departments[child.id].rect;
+      top = Math.min(top,r.y-r.h/2-band.h-6);
+    }
+    // Visit obstacles from bottom to top. After moving above one, the
+    // header cannot intersect any previously visited obstacle.
+    const obstacles = occupied.filter(r => Math.abs(r.x-band.x) < (r.w+band.w)/2+4)
+      .sort((a,b) => (b.y-b.h/2)-(a.y-a.h/2));
+    for (const r of obstacles) {
+      if (top < r.y+r.h/2+4 && top+band.h+4 > r.y-r.h/2)
+        top = r.y-r.h/2-4-band.h;
+    }
+    occupied.push({...band,y:top+band.h/2});
+    header.y = top+header.h/2;
+    // A reference-only team has a link instead of a local agent card.
+    rect.h = !group.owned.length && group.references.length && !children.length
+      ? band.h : bottom-top;
+    rect.y = top+rect.h/2;
+  }
+  function visit(node, ancestors) {
+    const path = [...ancestors,node.id];
+    for (const id of node.members) {
+      if (!memberships.has(id)) {
+        memberships.set(id,[]);
+        owners.set(id,path);
+      }
+      memberships.get(id).push(node.id);
+    }
+    const ids = [...new Set([...node.members,...node.children.flatMap(child => visit(child,path))])];
+    const parent = ancestors.at(-1);
+    if (parent !== undefined) {
+      const owned = ids.filter(id => owners.get(id).includes(node.id));
+      const references = ids.filter(id => !owners.get(id).includes(node.id));
+      const cards = owned.map(id => positions[id]).filter(Boolean);
+      const base = p.departments[ancestors[0]].rect;
+      const left = cards.length ? Math.min(...cards.map(c => c.x-width/2))-12 : base.x-base.w/2+8;
+      const right = cards.length ? Math.max(...cards.map(c => c.x+width/2))+12 : left+width+24;
+      const top = cards.length ? Math.min(...cards.map(c => c.y-height/2))-42 : base.y-base.h/2+46;
+      const bottom = cards.length ? Math.max(...cards.map(c => c.y+height/2))+12 : top+height+64;
+      const rect = {x:(left+right)/2,y:(top+bottom)/2,w:right-left,h:bottom-top};
+      const header = {x:left+Math.min((right-left)/2,width/2+10),y:top+21,w:Math.min(right-left,width+20),h:42};
+      p.departments[node.id] = {ids,owned,references,rect,header,parent};
+    }
+    const group = p.departments[node.id];
+    const members = new Set(ids);
+    group.internal = [];
+    d.connections.forEach(({source,target},i) => {
+      if (members.has(source) && members.has(target)) group.internal.push(i);
+    });
+    return ids;
+  }
+  function layout(node) {
+    // Reserve sibling card areas before positioning reference-only controls.
+    const children = node.children.slice().sort((a,b) =>
+      Number(!!p.departments[b.id].owned.length)-Number(!!p.departments[a.id].owned.length));
+    children.forEach(layout);
+    placeHeader(p.departments[node.id],children);
+  }
+  const {roots} = sidebarTree(d);
+  roots.forEach(root => visit(root,[]));
+  roots.forEach(layout);
+  for (const [id,path] of owners) {
+    const group = path.find(key => folded.has(key));
+    if (group !== undefined) {
+      delete p.visible[id];
+      endpoints.set(id,p.departments[group].header);
+    }
+  }
+  const endpoint = id => endpoints.get(id) ?? positions[id];
+  const links = [];
+  for (const [id,groups] of memberships) {
+    if (groups.length < 2 || !p.visible[id]) continue;
+    for (const group of groups) {
+      let parent = group;
+      while (parent !== undefined && !folded.has(parent)) parent = p.departments[parent].parent;
+      if (parent === undefined) links.push({group,id});
+    }
+  }
+  const routes = [], bySource = new Map();
+  d.connections.forEach(({source,target},i) => {
+    const a = endpoint(source), b = endpoint(target);
+    // Missing endpoints remain individually inspectable in the detailed list.
+    if (!a || !b) {
+      routes.push({a,b,internal:false,indices:[i]});
+      return;
+    }
+    if (!bySource.has(a)) bySource.set(a,new Map());
+    const targets = bySource.get(a);
+    if (!targets.has(b)) {
+      const bundle = {a,b,internal:a === b,indices:[]};
+      targets.set(b,bundle);
+      routes.push(bundle);
+    }
+    targets.get(b).indices.push(i);
+  });
+  return {...p,memberships,owners,links,endpoint,routes};
 }
 
 export function bounds(items) {

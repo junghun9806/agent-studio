@@ -77,7 +77,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/health" and self.command == "GET":
             return self.reply(200, {"status": "ok"})
         if path.startswith("/api/"):
-            return self.reply(*self.server.service.request(self.command, path, body))
+            return self.reply(*self.server.service.request(
+                self.command, path, body, owner=True, live=bool(access)))
         file = asset(path)
         if file and file.is_file() and self.command == "GET":
             return self.reply(200, file.read_bytes(), TYPES[file.suffix])

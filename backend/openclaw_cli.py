@@ -140,6 +140,34 @@ def turn_seconds(default):
     return timeout
 
 
+def skill_claims(meta):
+    """Read only the runtime envelope, never payloads, choices or tool output."""
+    if isinstance(meta, dict):
+        for source in (meta, meta.get("agentMeta")):
+            if isinstance(source, dict):
+                for key in ("skillEvidence", "skill_evidence"):
+                    if key in source:
+                        yield source[key]
+
+
+def turn_result(folder, agent, session, output, usage, claims):
+    result = {"agent": agent, "output": redact(output, folder), "usage": usage, "session_id": session}
+    # A stream may repeat one attestation. Ambiguous or malformed claims stay unknown.
+    evidence = None
+    for claim in claims:
+        if (not isinstance(claim, dict) or set(claim) != {"agent", "event", "skill", "version"}
+                or claim["event"] != "skill_used" or claim["agent"] != agent
+                or not isinstance(claim["skill"], str) or not isinstance(claim["version"], str)
+                or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", claim["skill"])
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", claim["version"])
+                or (evidence is not None and evidence != claim)):
+            return result
+        evidence = claim
+    if evidence and redact(json.dumps(evidence), folder) == json.dumps(evidence):
+        result["skill_evidence"] = evidence
+    return result
+
+
 def turn(folder, agent, message, session, cancel, timeout=None):
     if timeout is None:
         timeout = turn_seconds(300)
@@ -162,4 +190,4 @@ def turn(folder, agent, message, session, cancel, timeout=None):
     info = meta.get("agentMeta") or {}
     usage = {k: v for k, v in (info.get("usage") or {}).items()
              if k in ("input", "output", "total", "cacheRead", "cacheWrite") and type(v) in (int, float)}
-    return {"agent": agent, "output": redact(output, folder), "usage": usage, "session_id": session}
+    return turn_result(folder, agent, session, output, usage, skill_claims(meta))

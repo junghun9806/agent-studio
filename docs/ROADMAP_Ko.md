@@ -8,7 +8,7 @@
 - 어디서 업무를 받아 어디로 넘기는가?
 - 직전 실행에서 어떤 일이 있었는가?
 
-**다음 단계는 작업에 따른 개발팀 구성입니다.** 위험도 판정, 팀 구성 미리보기, 선택 실행을 먼저 진행합니다. 이후 등급 승격, 지적별 수정 기획과 성과 측정을 도입합니다. 결과를 바탕으로 모듈을 분리한 뒤 기존 기능 개발을 이어갑니다.
+**통합 상태**  체크한 항목은 개발 브랜치에 구현했습니다. 로컬 예제와 격리 브라우저로 검증하며 실제 OpenClaw 배포는 별도 확인이 필요합니다.
 
 기본 대기열에서는 `0.4 → 0.5 → 0.6 → 0.7 → 0.8 → 0.9 → 0.1 → 0.2 → 0.3` 순으로 미완료 항목을 선택한 뒤 기존 기능 과제로 돌아갑니다. 저장된 검토 기록이 과제 번호를 참조하므로 체크박스 위치는 유지합니다.
 
@@ -35,13 +35,13 @@
 
 ## 현재 기능
 
-커밋 `4703f09`의 소스 코드를 기준으로 정리했습니다. 아래 체크리스트는 향후 제안입니다. 이전 Windows 시제품의 기능은 이 저장소에서 별도로 검증해야 합니다.
+아래 표는 현재 구현의 진입점입니다. 각 완료 항목에서 구현 파일이나 회귀 테스트를 확인할 수 있습니다.
 
 | 영역 | 현재 기능 | 관련 자료 |
 |---|---|---|
 | 프로젝트 접근 | 웹 편집기, CLI, MCP에서 프로젝트와 실행 기록 공유 | [사용 안내](../README_Ko.md) |
 | 조직 | 상위 그룹, 직접 소속 구성원, 권한 상속, 소속만 유지하는 옵션 | [설계 관리](../frontend/manage.js) |
-| 지침과 스킬 | 배포 시 에이전트 지침을 `AGENTS.md`에 기록하고 해당 업무에 필요한 `SKILL.md`를 읽도록 안내합니다. | [배포 코드](../backend/deployment.py) 기준 커밋 `bb90fde` |
+| 지침과 스킬 | 배포 시 에이전트 지침을 `AGENTS.md`에 기록하고 해당 업무에 필요한 `SKILL.md`를 읽도록 안내합니다. | [배포 코드](../backend/deployment.py) |
 | 캔버스 | 에이전트와 채널을 노드로 표시하고 ID로 연결 | [그래프 모델](../frontend/graph.js), [화면 표시](../frontend/app.js) |
 | 실행 | 가상 실행과 OpenClaw 실행에서 업무 이동 확인 | [실행 제어](../backend/workflow.py), [OpenClaw 화면](../frontend/openclaw.js) |
 
@@ -65,10 +65,10 @@
 
 ### 첫 구현 범위
 
-- [ ] 업무 편집기에서 현재 에이전트를 기본 담당자로 설정합니다. 상시 지침, 사용 가능한 스킬 설명, 명시된 위임 경로와 배포 시 변경될 파일을 미리 보여줍니다.
-- [ ] 팀에서 스킬을 버전별로 참조해 공유하고 에이전트에 명시적으로 할당합니다. 선택 시에만 절차 본문을 불러옵니다. 미리보기에서 지침 충돌을 표시하고 스킬을 할당해도 기존 도구와 리소스 권한을 유지합니다.
-- [ ] 가상 실행에서 예정된 처리 방식과 이유를 보여줍니다. 실행 이력에서 스킬 사용 계획과 실제 사용을 구분하고 실행 환경이 근거를 제공하지 않으면 확인 불가로 표시합니다.
-- [ ] 동일한 입력으로 직접 차트 스킬을 사용한 경우와 차트 담당 에이전트에 위임한 경우를 비교합니다. 값, 단위, 출처를 확인하고 수집 가능한 경과 시간, 모델 호출 수, 토큰 사용량을 기록합니다. 독립 검토는 별도로 테스트합니다.
+- [x] 업무 편집기에서 현재 에이전트를 기본 담당자로 설정합니다. 상시 지침, 사용 가능한 스킬 설명, 명시된 위임 경로와 배포 시 변경될 파일을 미리 보여줍니다. — [frontend/routing.js](../frontend/routing.js) · [frontend/routing.test.mjs](../frontend/routing.test.mjs)
+- [x] 팀에서 스킬을 버전별로 참조해 공유하고 에이전트에 명시적으로 할당합니다. 선택 시에만 절차 본문을 불러옵니다. 미리보기에서 지침 충돌을 표시하고 스킬을 할당해도 기존 도구와 리소스 권한을 유지합니다. — [backend/skills.py](../backend/skills.py) · [backend/test_skills.py](../backend/test_skills.py)
+- [x] 가상 실행에서 예정된 처리 방식과 이유를 보여줍니다. 실행 이력에서 스킬 사용 계획과 실제 사용을 구분하고 실행 환경이 근거를 제공하지 않으면 확인 불가로 표시합니다. — [backend/simulation.py](../backend/simulation.py) · [backend/test_skill_evidence.py](../backend/test_skill_evidence.py)
+- [x] 동일한 입력으로 직접 차트 스킬을 사용한 경우와 차트 담당 에이전트에 위임한 경우를 비교합니다. 값, 단위, 출처를 확인하고 수집 가능한 경과 시간, 모델 호출 수, 토큰 사용량을 기록합니다. 독립 검토는 별도로 테스트합니다. — [backend/chart.py](../backend/chart.py) · [backend/test_chart.py](../backend/test_chart.py)
 
 **완료 기준** — 결과 분석가가 에이전트를 추가 등록하지 않고 차트를 만들 수 있고, 명시적으로 요청한 독립 검토는 검토자에게 전달됩니다. 사용자는 두 경로를 확인하고 품질과 비용을 비교한 뒤 기본값을 바꿀 수 있습니다.
 
@@ -76,11 +76,11 @@
 
 권한을 받은 에이전트가 업무 변화에 따라 팀원을 추가하거나 제거할 수 있습니다. 프로젝트 소유자는 이 기능을 켜고 팀 구성을 관리할 에이전트, 변경 가능한 역할, 다음 실행까지 변경을 유지할지를 지정합니다. 허용된 범위에서는 매번 승인을 요청하지 않고 에이전트의 판단을 자동으로 반영합니다.
 
-- [ ] **역할 선택** — 작업 단계가 바뀔 때 직접 수행, 할당된 스킬 사용, 기존 팀원 위임을 비교합니다. 독립적인 판단이나 병렬 처리가 필요하고 기존 팀으로 충족할 수 없으면 이유를 기록하고 허용된 역할 템플릿으로 임시 에이전트를 등록합니다. 같은 역할을 수행할 수 있는 에이전트가 이미 활동 중인지 먼저 확인합니다.
-- [ ] **생성 한도 관리** — 하위 에이전트 전체에 동시 활동 수, 누적 등록 수, 위임 깊이, 토큰과 실행 시간 한도를 공통으로 적용합니다. 에이전트가 스스로 권한을 확대하거나 한도를 바꾸거나 팀 관리 권한을 부여할 수 없게 합니다. 요청이 차단되면 이유를 표시하고 기존 경로를 제시하거나 일시 중지합니다.
-- [ ] **안전한 제거** — 역할이 끝나거나 중복되면 신규 배정을 중지하고 남은 작업을 완료하거나 인계한 뒤 결과를 보존합니다. 활동 중인 팀에서 해당 에이전트를 제거하고 해당 작업 전용으로 등록한 OpenClaw 에이전트를 등록 해제합니다. 공유 등록 정보, 소유자가 지정한 위임 경로와 필수 독립 검토를 유지합니다. 필수 경로가 끊기는 경우 제거를 차단합니다.
-- [ ] **정식 팀원 관리** — 임시 에이전트는 실행 종료 시 만료됩니다. 영구 변경을 허용한 경우 소유자가 정한 반복 수요, 품질, 비용, 비활동 기간 기준에 따라 여러 실행에 걸쳐 대상 에이전트를 자동으로 정식 팀원으로 승격하거나 팀에서 제외합니다. 팀 설계에 버전을 부여하고 복원할 수 있도록 이력을 보존합니다.
-- [ ] **변경 확인과 복원** — 가상 실행에서 결정을 미리 보여줍니다. 캔버스, 실행 이력, API와 MCP에서 판단 주체, 사유, 대상 ID, 변경 전후 구성, 예산 영향과 실제 반영 상태를 확인할 수 있게 합니다. 소유자가 자동화를 일시 중지하고 이전 버전을 복원할 수 있게 합니다. OpenClaw 작업 결과가 불확실하면 재시도 전에 실제 상태를 대조합니다.
+- [x] **역할 선택** — 작업 단계가 바뀔 때 직접 수행, 할당된 스킬 사용, 기존 팀원 위임을 비교합니다. 독립적인 판단이나 병렬 처리가 필요하고 기존 팀으로 충족할 수 없으면 이유를 기록하고 허용된 역할 템플릿으로 임시 에이전트를 등록합니다. 같은 역할을 수행할 수 있는 에이전트가 이미 활동 중인지 먼저 확인합니다. — [backend/dynamic.py](../backend/dynamic.py) · [backend/test_dynamic.py](../backend/test_dynamic.py)
+- [x] **생성 한도 관리** — 하위 에이전트 전체에 동시 활동 수, 누적 등록 수, 위임 깊이, 토큰과 실행 시간 한도를 공통으로 적용합니다. 에이전트가 스스로 권한을 확대하거나 한도를 바꾸거나 팀 관리 권한을 부여할 수 없게 합니다. 요청이 차단되면 이유를 표시하고 기존 경로를 제시하거나 일시 중지합니다. — [backend/budgets.py](../backend/budgets.py) · [backend/test_budgets.py](../backend/test_budgets.py)
+- [x] **안전한 제거** — 역할이 끝나거나 중복되면 신규 배정을 중지하고 남은 작업을 완료하거나 인계한 뒤 결과를 보존합니다. 활동 중인 팀에서 해당 에이전트를 제거하고 해당 작업 전용으로 등록한 OpenClaw 에이전트를 등록 해제합니다. 공유 등록 정보, 소유자가 지정한 위임 경로와 필수 독립 검토를 유지합니다. 필수 경로가 끊기는 경우 제거를 차단합니다. — [backend/registry.py](../backend/registry.py) · [backend/test_registry.py](../backend/test_registry.py)
+- [x] **정식 팀원 관리** — 임시 에이전트는 실행 종료 시 만료됩니다. 영구 변경을 허용한 경우 소유자가 정한 반복 수요, 품질, 비용, 비활동 기간 기준에 따라 여러 실행에 걸쳐 대상 에이전트를 자동으로 정식 팀원으로 승격하거나 팀에서 제외합니다. 팀 설계에 버전을 부여하고 복원할 수 있도록 이력을 보존합니다. — [backend/membership.py](../backend/membership.py) · [integration/test_team_journey.py](../integration/test_team_journey.py)
+- [x] **변경 확인과 복원** — 가상 실행에서 결정을 미리 보여줍니다. 캔버스, 실행 이력, API와 MCP에서 판단 주체, 사유, 대상 ID, 변경 전후 구성, 예산 영향과 실제 반영 상태를 확인할 수 있게 합니다. 소유자가 자동화를 일시 중지하고 이전 버전을 복원할 수 있게 합니다. OpenClaw 작업 결과가 불확실하면 재시도 전에 실제 상태를 대조합니다. — [frontend/automation.js](../frontend/automation.js) · [backend/adaptive_api.py](../backend/adaptive_api.py) · [integration/test_adaptive_mcp.py](../integration/test_adaptive_mcp.py)
 
 **완료 기준** — 개발자가 반복 검사는 스킬로 수행하고 독립 평가가 필요하면 임시 검토자를 자동 등록한 뒤 보고서 저장 후 제거합니다. 영구 변경을 허용한 반복 실행에서는 자동 승격과 팀 제외를 검증합니다. 동시 요청, 예산 소진, 보호 대상 역할, 등록 도중 중단과 복원을 테스트하고 에이전트 중복이나 작업 유실이 없는지 확인합니다.
 
@@ -122,25 +122,25 @@
 - [x] 최상위 부서를 접고 펼칠 수 있게 표시합니다. 팀을 펼칠 때 주변 노드 위치를 유지합니다. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 - [x] 클릭으로 선택하고, 펼치기 버튼으로 열고, 팀 제목을 두 번 눌러 집중합니다. 키보드 조작도 지원합니다. — [frontend/app.js](../frontend/app.js) · [frontend/index.html](../frontend/index.html) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
 - [x] 선택한 팀을 캔버스에 맞추고 현재 경로를 표시합니다. 복귀할 때 이전 확대율, 위치, 선택을 복원합니다. — [frontend/app.js](../frontend/app.js) · [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs) · [frontend/index.html](../frontend/index.html) · [frontend/ko.js](../frontend/ko.js) · [frontend/style.css](../frontend/style.css) · [integration/navigation.test.mjs](../integration/navigation.test.mjs)
-- [ ] 화면상 출발점, 도착점과 방향이 같은 연결을 묶고 실제 양 끝점을 확인할 수 있게 합니다. 그룹 내부 연결도 보존합니다.
-- [ ] 여러 상위 그룹을 동시에 볼 때 중복 소속을 표시하는 방식을 정의합니다. 노드를 복제하기 전에 하나의 노드에 각 소속을 연결하는 방식을 시험합니다.
+- [x] 화면상 출발점, 도착점과 방향이 같은 연결을 묶고 실제 양 끝점을 확인할 수 있게 합니다. 그룹 내부 연결도 보존합니다. — [frontend/canvasRoutes.js](../frontend/canvasRoutes.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs)
+- [x] 여러 상위 그룹을 동시에 볼 때 중복 소속을 표시하는 방식을 정의합니다. 노드를 복제하기 전에 하나의 노드에 각 소속을 연결하는 방식을 시험합니다. — [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs)
 
 **완료 기준** — 전체 화면과 집중 화면에서 같은 작업을 추적할 수 있습니다. 상세 경로에는 원래 연결이 각각 한 번만 나타나며 그룹을 접어도 경로 데이터가 유지됩니다.
 
 ## 3. 안전한 조직 편집
 
-- [ ] 에이전트 이동과 상위 팀 변경 전에 소속과 상속 권한의 변화를 미리 보여줍니다.
-- [ ] 자신이 속한 하위 그룹으로 이동하는 작업을 막고 어떤 관계가 원인인지 알립니다.
-- [ ] 소속 해제, 설계에서 에이전트 삭제, OpenClaw 등록 해제를 구분합니다. 확인 전에 영향을 받는 경로와 리소스를 표시합니다.
-- [ ] 로컬 편집은 실행 취소를 지원하고, 외부 작업은 별도 검토하고 기록합니다.
+- [x] 에이전트 이동과 상위 팀 변경 전에 소속과 상속 권한의 변화를 미리 보여줍니다. — [backend/organization.py](../backend/organization.py) · [backend/test_organization.py](../backend/test_organization.py)
+- [x] 자신이 속한 하위 그룹으로 이동하는 작업을 막고 어떤 관계가 원인인지 알립니다. — [frontend/organization.js](../frontend/organization.js) · [frontend/organization.test.mjs](../frontend/organization.test.mjs)
+- [x] 소속 해제, 설계에서 에이전트 삭제, OpenClaw 등록 해제를 구분합니다. 확인 전에 영향을 받는 경로와 리소스를 표시합니다. — [frontend/manage.js](../frontend/manage.js) · [integration/adaptive.test.mjs](../integration/adaptive.test.mjs)
+- [x] 로컬 편집은 실행 취소를 지원하고, 외부 작업은 별도 검토하고 기록합니다. — [frontend/app.js](../frontend/app.js) · [integration/editor.mjs](../integration/editor.mjs)
 
 **완료 기준** — 팀을 이동해도 기존 ID와 명시한 연결을 유지합니다. 권한 변경을 보여주고 Gateway에 접속하지 않고도 로컬 변경을 취소할 수 있습니다.
 
 ## 4. 팀 간 업무 추적
 
-- [ ] 팀별 수신 담당자, 허용 입력과 예상 출력을 선택적으로 설정하고 실제 수신 에이전트 ID를 미리 확인합니다.
-- [ ] 조직도에서 실행 상태를 표시합니다. 팀을 열면 개별 위임과 실패, 재시도 내역을 확인할 수 있습니다.
-- [ ] 실제 실행 전에 가상 실행의 이벤트 순서를 펼친 그래프와 대조합니다.
+- [x] 팀별 수신 담당자, 허용 입력과 예상 출력을 선택적으로 설정하고 실제 수신 에이전트 ID를 미리 확인합니다. — [backend/handoffs.py](../backend/handoffs.py) · [backend/test_handoffs.py](../backend/test_handoffs.py)
+- [x] 조직도에서 실행 상태를 표시합니다. 팀을 열면 개별 위임과 실패, 재시도 내역을 확인할 수 있습니다. — [frontend/handoffs.js](../frontend/handoffs.js) · [frontend/handoffs.test.mjs](../frontend/handoffs.test.mjs)
+- [x] 실제 실행 전에 가상 실행의 이벤트 순서를 펼친 그래프와 대조합니다. — [backend/simulation.py](../backend/simulation.py) · [backend/test_simulation.py](../backend/test_simulation.py)
 
 **완료 기준** — 전체 화면에서 실패한 전달 지점을 찾고 재실행 없이 원래 요청과 결과를 확인할 수 있습니다.
 

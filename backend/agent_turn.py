@@ -294,10 +294,18 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
     totals, actions = {}, []
     recovering = False
     errors = {}
+    evidence = None
+    route = job.get("route")
     for number in count(1):
         if cancel():
             raise Problem(tr("Run stopped.", "실행 중지"),409)
         step = request(current)
+        if route and route.get("kind") == "skill" and route.get("agent") == agent:
+            from .skills import history
+            # A trusted event may arrive on an interim call. Never derive
+            # confirmation from a working or final answer.
+            if history(route, step.get("skill_evidence"))["use"] == "confirmed":
+                evidence = step["skill_evidence"]
         usage = step.get("usage",{})
         for k,v in usage.items():
             if type(v) is int:
@@ -355,6 +363,8 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                 if tests:
                     final_edits = answer["edits"] if agent=="developer" else draft
                     step["draft_tests"] = [dict(report,matches_final=edits==final_edits) for edits,report in tests]
+                if evidence:
+                    step["skill_evidence"] = evidence
                 return dict(step, output=json.dumps(answer,ensure_ascii=False), usage=totals,
                             status="final", calls=number, actions=actions)
             require(status=="working", "Specify working, blocked or final.")
