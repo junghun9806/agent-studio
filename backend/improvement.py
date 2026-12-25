@@ -68,7 +68,7 @@ def policy():
 # proposed paths. Never derive this input from model output, a goal or a claim.
 _RISK_PATH = re.compile(
     r"(?:backend|scripts)/[A-Za-z0-9_-]+\.py|"
-    r"(?:frontend|agent-designer)/[A-Za-z0-9_-]+\.(?:js|css|html)|"
+    r"(?:frontend|agent-designer)/[A-Za-z0-9_-]+(?:\.test)?\.(?:js|mjs|css|html)|"
     r"(?:agent_tools|studio)\.py"
 )
 _HIGH_RISK_KINDS = frozenset({

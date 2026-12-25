@@ -275,6 +275,34 @@ class Runtime:
             ids = db.execute("SELECT id FROM openclaw_jobs WHERE status IN ('running','stopping')").fetchall()
         return [job for i, in ids if (job := self.job(i))["status"] in ("running", "stopping")]
 
+    def roadmap_draft_selection(self, design, path, mode, text, loop):
+        """Select only from local operator scope pinned to the verified task."""
+        if os.getenv("STUDIO_ADAPTIVE_ROADMAP") != "1" or mode != "parallel" or not loop:
+            return None
+        from . import roadmap
+        if design != roadmap.team() or path != roadmap.improvement.PATH or not loop.get("final_answer"):
+            return None
+        try:
+            packet = json.loads(text)
+            if not isinstance(packet, dict) or packet.get("protocol") != "final-v1":
+                return None
+            spec = roadmap.plan(ROOT, packet["task"], packet["base"])
+            if spec is None or spec["packet"] != packet or packet["base"] != roadmap.git(
+                    ROOT, "rev-parse", "refs/heads/main").strip():
+                return None
+            # Missing, stale or incomplete operator records retain all roles.
+            records = read(self.root / "adaptive-team.json")
+            entry = records.get(packet["task"])
+            paths = sorted(spec["sources"])
+            if (not isinstance(entry, dict) or set(entry) != {"base", "paths", "scope"}
+                    or entry["base"] != packet["base"] or entry["paths"] != paths):
+                return None
+            preview = roadmap.improvement.team_preview(entry["scope"], paths)
+            return dict(version=1, level=preview["level"], roles=preview["roles"],
+                        base=packet["base"], task=packet["task"], paths=paths, scope=entry["scope"])
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+            return None
+
     def start(self, data, *, resume=False, campaign=None):
         design = self.project(data)
         dep = read(self.active)
@@ -293,11 +321,15 @@ class Runtime:
             if data["status"] not in ("failed", "stopped") or not isinstance(data.get("steps"), list):
                 raise Problem(tr("Only failed or stopped jobs can resume.", "실패하거나 중지된 작업만 재개할 수 있습니다."), 409)
             steps = data["steps"].copy()
-        plan = workflow.Workflow(design, path, mode, steps)
-        extra = {}
+        selection = (data.get("_roadmap_draft") if resume else
+                     self.roadmap_draft_selection(design, path, mode, text, data.get("loop")))
+        plan = workflow.Workflow(design, path, mode, steps, selection=selection)
+        extra = {"_roadmap_draft": selection} if selection else {}
         if "loop" in data:
             cfg = quality.policy(data["loop"],plan)
-            extra = dict(loop=cfg,round=1,rounds=[],reviews=[],tokens_used=0,elapsed=0)
+            if selection and cfg["reviewers"] != ["reviewer", "qc"]:
+                raise Problem("Adaptive roadmap requires independent Reviewer and QC checks.", 422)
+            extra.update(loop=cfg,round=1,rounds=[],reviews=[],tokens_used=0,elapsed=0)
             if campaign:
                 extra.update(campaign)
             if resume:
@@ -642,7 +674,8 @@ class Runtime:
                             or packet["base"] != roadmap.git(ROOT,"rev-parse","refs/heads/main").strip()):
                         raise Problem(tr("Roadmap input changed.", "로드맵 입력이 변경되었습니다."))
             while True:
-                plan = workflow.Workflow(design, job["path"], job["mode"], job["steps"])
+                plan = workflow.Workflow(design, job["path"], job["mode"], job["steps"],
+                                         selection=job.get("_roadmap_draft"))
                 if not looping:
                     plan.run(job, invoke, stop.exists, save)
                     break
@@ -674,13 +707,29 @@ class Runtime:
                             board_db=self.db if os.getenv("STUDIO_TEAM_BOARD") == "1" else None)
                     if stop.exists():
                         break
+                if plan.selection and result["reason"] == "passed" and result.get("votes") != {
+                        "reviewer": "pass", "qc": "pass"}:
+                    result.update(decision="needs_author", reason="missing_independent_reviews")
                 job["reviews"].append(result)
                 if result["decision"]!="revise":
                     job["outcome"] = result["decision"]
                     job["stop_reason"] = result["reason"]
                     job["logs"].append(now()+" "+result["reason"])
                     break
-                quality.advance(job,plan,result)
+                if plan.omitted & set(result["targets"]):
+                    # No previous output exists for an omitted revision target.
+                    # Escalate the next round instead of manufacturing one.
+                    existing = [a for a in result["targets"] if a in plan.done]
+                    job["feedback"] = dict(targets=existing, issues=result["issues"],
+                                           feedback=result["feedback"],
+                                           previous={a:plan.done[a]["output"] for a in existing})
+                    job["rounds"].append(job["steps"])
+                    job["steps"] = []
+                    job["skipped"] = []
+                    job.pop("_roadmap_draft", None)
+                    job["round"] += 1
+                else:
+                    quality.advance(job,plan,result)
                 save((f'{job["round"]}차 검토 시작 · 수정 담당 ' if korean() else f'Starting review round {job["round"]} · revision targets ') + ", ".join(result["targets"]))
             job["status"] = "succeeded"
         except Exception as error:

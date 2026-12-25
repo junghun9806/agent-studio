@@ -149,6 +149,144 @@ class RoadmapTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             archive(self.root,dict(job,resumed_from="x"),lambda _:job)
 
+    def test_opt_in_scripted_selection_and_publication_replay(self):
+        from .runtime import Runtime, write
+        from scripts import automatic
+        from threading import local
+        (self.root/"backend").mkdir()
+        (self.root/"backend/agent_turn.py").write_text("# final protocol\n")
+        self.git("add", "backend")
+        self.git("commit", "-qm", "enable final answers")
+        spec = roadmap.plan(self.root)
+        packet = spec["packet"]
+        cfg = roadmap.task_config(self.cfg, packet)
+        rt = Runtime(self.database)
+        write(rt.active, dict(project_id=cfg["project_id"], version=cfg["version"], generation="mock"))
+        paths = sorted(spec["sources"])
+        seen, maintainer_messages = [], []
+        worker = local()
+        failure = None
+        current_round = 1
+        def suite(root, job, spec, edits):
+            nonlocal current_round
+            current_round = job["round"]
+            return dict(passed=not (failure == worker.agent and job["round"] == 1),
+                        tree="candidate-tree" if job["round"] == 1 else "repaired-tree",
+                        optional_checks_skipped=False)
+        def turn(folder, agent, message, *args):
+            worker.agent = agent
+            seen.append(agent)
+            payload = json.loads(message)
+            if agent == "developer":
+                if "observation" not in payload:
+                    revising = '"previous":' in payload.get("task", "")
+                    changes = [dict(index=i, edit=dict(edit, after=edit["after"].replace("1", "2"))
+                               if revising else edit) for i, edit in enumerate(self.edits)]
+                    answer = dict(status="working", action="stage", changes=changes)
+                elif "count" in payload["observation"]:
+                    answer = dict(status="working", action="test")
+                else:
+                    answer = dict(status="final", answer=dict(use_draft=True,
+                                  rationale="Scripted candidate", test_plan="Isolated suite"))
+            elif agent in ("reviewer", "qc") and "observation" not in payload:
+                answer = dict(status="working", action="test")
+            else:
+                body = {"planner": {"steps": ["plan"]}, "architect": {"design": "design"},
+                        "qa": {"acceptance_tests": ["check"]}}
+                if agent == "maintainer":
+                    maintainer_messages.append(message)
+                    if failure and current_round == 1:
+                        body[agent] = dict(decision="revise", critical_errors=1,
+                            scores=dict(correctness=70, coverage=70), issues=["failed-isolated-test"],
+                            targets=["developer"], feedback="Repair the isolated failure.")
+                    else:
+                        body[agent] = dict(decision="author_review", critical_errors=0,
+                            scores=dict(correctness=99, coverage=98), issues=[], targets=[], feedback="")
+                if agent in ("reviewer", "qc"):
+                    verdict = "revise" if failure == agent and current_round == 1 else "pass"
+                    body[agent] = dict(verdict=verdict)
+                    if verdict == "revise":
+                        body[agent]["repair"] = dict(target="developer", issue="failed-isolated-test",
+                                                     feedback="Repair the isolated failure.")
+                answer = dict(status="final", answer=body[agent])
+            return dict(agent=agent, output=json.dumps(answer), usage={"total":5})
+        scopes = [
+            {"components": [{"kind": "local_style", "verified_paths": paths}]},
+            {"components": [{"kind": "ordinary_feature", "paths": paths}]},
+            {"components": [{"kind": "team_policy"}]},
+        ]
+        with patch("backend.runtime.ROOT", self.root), patch.object(rt, "healthy", return_value=True), \
+                patch.object(rt, "launch"), patch("backend.runtime.alive", return_value=True), \
+                patch("backend.runtime.Runtime.worker_exited", return_value=False), \
+                patch("backend.runtime.turn", side_effect=turn), \
+                patch("backend.agent_turn.check_draft", side_effect=suite), \
+                patch.dict("os.environ", {"STUDIO_ADAPTIVE_ROADMAP":"1"}):
+            for level, scope in enumerate(scopes, 1):
+                with self.subTest(level=level):
+                    failure = None
+                    write(rt.root/"adaptive-team.json", {packet["task"]:dict(
+                        base=packet["base"], paths=paths, scope=scope)})
+                    seen.clear()
+                    request = dict(cfg, mode="parallel", input=json.dumps(packet, ensure_ascii=False))
+                    with self.assertRaises(Problem):
+                        rt.start(dict(request, loop=dict(cfg["loop"], reviewers=["reviewer"])))
+                    original = rt.start(request)
+                    self.assertEqual(original["path"], cfg["path"])
+                    self.assertEqual(original["_roadmap_draft"]["level"], level)
+                    rt.work(original["id"])
+                    result = rt.job(original["id"])
+                    self.assertEqual(result.get("stop_reason"), "passed", result.get("error"))
+                    draft = set(original["_roadmap_draft"]["roles"])
+                    required = draft | {"reviewer", "qc", "maintainer"}
+                    self.assertEqual({s["agent"] for s in result["steps"]}, required)
+                    self.assertEqual(set(result["skipped"]), set(cfg["path"]) - required)
+                    self.assertEqual(set(seen), required)
+                    self.assertTrue(all(next(s for s in result["steps"] if s["agent"]==a)
+                                        ["draft_tests"][0]["passed"] for a in ("developer","reviewer","qc")))
+                    automatic.check_review(result)
+                    for change in (lambda j: j["steps"].pop(),
+                                   lambda j: next(s for s in j["steps"] if s["agent"]=="developer").pop("draft_tests"),
+                                   lambda j: next(s for s in j["steps"] if s["agent"]=="developer").update(
+                                       output=json.dumps({"edits":[] })),
+                                   lambda j: next(s for s in j["steps"] if s["agent"]=="reviewer")
+                                       ["draft_tests"][0].update(tree="different-tree"),
+                                   lambda j: next(s for s in j["steps"] if s["agent"]=="qc")
+                                       ["draft_tests"][0].update(passed=False),
+                                   lambda j: next(s for s in j["steps"] if s["agent"]=="qc")
+                                       .update(output=json.dumps({"verdict":"revise"}))):
+                        altered = json.loads(json.dumps(result))
+                        change(altered)
+                        with self.assertRaises((ValueError, Problem)):
+                            automatic.check_review(altered)
+            for failure in ("reviewer", "qc"):
+                with self.subTest(failed_role=failure):
+                    write(rt.root/"adaptive-team.json", {packet["task"]:dict(
+                        base=packet["base"], paths=paths, scope=scopes[0])})
+                    seen.clear()
+                    maintainer_messages.clear()
+                    repaired = rt.start(dict(cfg, mode="parallel", input=json.dumps(packet, ensure_ascii=False)))
+                    rt.work(repaired["id"])
+                    outcome = rt.job(repaired["id"])
+                    self.assertEqual(outcome["round"], 2)
+                    self.assertEqual(len(outcome["rounds"]), 1)
+                    self.assertEqual(len(maintainer_messages), 2)
+                    failed = next(s for s in outcome["rounds"][0] if s["agent"] == failure)
+                    self.assertEqual(json.loads(failed["output"])["verdict"], "revise")
+                    self.assertFalse(failed["draft_tests"][-1]["passed"])
+                    self.assertTrue(failed["draft_tests"][-1]["matches_final"])
+                    self.assertEqual(failed["_candidate_tree"], "candidate-tree")
+                    self.assertEqual(outcome["reviews"][0]["votes"][failure], "revise")
+                    self.assertEqual(outcome["reviews"][0]["decision"], "revise")
+                    self.assertIn("revise", maintainer_messages[0])
+                    self.assertEqual(outcome.get("stop_reason"), "passed", outcome.get("error"))
+                    automatic.check_review(outcome)
+            failure = None
+            write(rt.root/"adaptive-team.json", {packet["task"]:dict(
+                base="0"*40, paths=paths, scope=scopes[0])})
+            default = rt.start(dict(cfg, mode="parallel", input=json.dumps(packet, ensure_ascii=False)))
+            self.assertNotIn("_roadmap_draft", default)
+            self.assertEqual(default["path"], cfg["path"])
+
     def test_worker_archives_final_draft_before_approval(self):
         from .runtime import Runtime, write
         (self.root/"backend").mkdir()
