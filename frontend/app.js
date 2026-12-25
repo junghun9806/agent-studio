@@ -1,4 +1,5 @@
 import { openLab } from './lab/index.js';
+import { openExecution, traceOption } from './execution/shell.js';
 import { setupNavigation } from './navigation.js';
 import { drawRoutes } from './canvasRoutes.js';
 import { removalPreview, membershipPreview } from './organization.js';
@@ -1200,6 +1201,7 @@ function runDialog(path=suggestedPath(d), input='', initialRoute, retryOf) {
     <button class="outline" id="add-step">${icon('plus')}${t("Add step")}</button>
     <div id="route-plan"></div>
     <label>${t("Sample input")}<textarea id="run-input" rows="3" placeholder="${t("Describe the task")}"></textarea></label>
+      ${traceOption('run-trace',false)}
     <button id="execute" class="primary">${icon('play')}${dirty || !project?t("Save and "):''}${t("Run")}</button>`);
   $('#run-input').value = input;
   const plan = mountPlan({box:$('#route-plan'),path,d,initialRoute,esc});
@@ -1222,6 +1224,7 @@ function runDialog(path=suggestedPath(d), input='', initialRoute, retryOf) {
     const input = $('#run-input').value;
     const routing = plan.payload();
     const submittedPath = [...path];
+    if ($('#run-trace').checked) routing.trace_claims = true;
     action(async () => {
       if (!project || dirty) await save();
       result(await request(projects+'/'+project.id+'/runs',{
@@ -1233,7 +1236,8 @@ function runDialog(path=suggestedPath(d), input='', initialRoute, retryOf) {
 $('#run').onclick = () => runDialog();
 function result(run) {
   dialog(t("Simulation result"),`<div id="result" data-status="${run.status}">
-    <b>${status[run.status]} · v${run.version}</b>
+    <div class="row"><b>${status[run.status]} · v${run.version}</b>
+      <button class="outline" id="run-execution">${t("Execution views")}</button></div>
     <p>${esc(run.path.join(' → '))}</p>
     ${run.error?`<p class="fail">${esc(run.error)}</p>`:''}
     <h3>${t("Sample input")}</h3><pre>${esc(run.input)}</pre>
@@ -1243,6 +1247,7 @@ function result(run) {
     <button id="rerun" class="outline">${t("Run again on current design")}</button>
     </div>`);
   showRun({run,d,esc,render,close,choose,request,action,result});
+  $('#run-execution').onclick = () => openExecution('simulation',run.id,request);
   $('#rerun').onclick = () => {
     const current = nodes(d);
     if (!run.path.every(id => run.design.groups[id]?.entry_agent
@@ -1254,8 +1259,12 @@ function result(run) {
 }
 $('#history').onclick = () => action(async () => {
   const runs = project ? (await request(projects+'/'+project.id+'/runs')).runs : [];
-  dialog(t("Simulation history"),runs.map(r=>`<button class="entry" data-run="${esc(r.id)}"><b>${status[r.status]}</b>
-    ${esc(r.path.join(' → '))}<small>v${r.version}</small></button>`).join('') || t("<p>No runs for this project.</p>"));
+  dialog(t("Simulation history"),runs.map((r,i)=>`<div class="row">
+    <button class="entry" id="history-run-${i}" data-run="${esc(r.id)}"><b>${status[r.status]}</b>
+      ${esc(r.path.join(' → '))}<small>v${r.version}</small></button>
+    <span><button class="outline" data-execution-run="${esc(r.id)}" aria-describedby="history-run-${i}">${t("Execution views")}</button></span>
+    </div>`).join('') || t("<p>No runs for this project.</p>"));
+  body.querySelectorAll('[data-execution-run]').forEach(el=>el.onclick=()=>openExecution('simulation',el.dataset.executionRun,request));
   if (project) {
     body.insertAdjacentHTML('beforeend',`<button class="outline" id="automation-history">${language === 'ko' ? '자동화 기록' : 'Automation history'}</button>`);
     $('#automation-history').onclick = () => $('#automation').click();

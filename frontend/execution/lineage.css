@@ -1,0 +1,65 @@
+.ex-lineage {
+  container-type: inline-size;
+  max-width: 960px;
+  margin: auto;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.ex-lineage p { margin: 5px 0 10px; }
+.ex-lineage-tools, .ex-lineage-info > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ex-lineage button {
+  padding: 5px 9px;
+  white-space: normal;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ex-lineage button[aria-pressed=true], .ex-lineage button[aria-current=step] {
+  color: #194cbf;
+  background: var(--wash);
+}
+.ex-lineage-tools { margin-block: 12px; }
+.ex-lineage-tools button { border: 1px solid var(--line); }
+.ex-lineage-tools b { font-variant-numeric: tabular-nums; }
+.ex-lineage ol {
+  padding: 0;
+  margin: 10px 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 12px;
+  overflow: clip;
+}
+.ex-lineage li {
+  padding: 12px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(4rem, auto) minmax(0,1fr) minmax(0,auto);
+  gap: 4px 12px;
+  font-size: 13px;
+}
+.ex-lineage li + li { border-top: 1px solid var(--line); }
+.ex-lineage [data-lineage-seq] { font-variant-numeric: tabular-nums; color: var(--blue); }
+.ex-lineage-info > span { color: var(--hint); font-size: 12px; }
+.ex-lineage-info button { padding: 3px 6px; background: #f5f7fb; color: var(--ink); }
+.ex-lineage-info button:hover { background: var(--wash); color: var(--blue); }
+.ex-lineage-info strong { color: #6640ad; }
+.ex-lineage-note { font-size: 12px; color: var(--hint); }
+.ex-lineage [data-lineage-ref] { background: #e5f6f1; color: #086547; }
+.ex-lineage [data-lineage-ref]:hover { background: #c9f1e4; }
+.ex-lineage :is([data-lineage-state=missing],[data-lineage-state=ambiguous]) .ex-lineage-note {
+  color: #955100;
+  font-weight: 600;
+}
+.ex-lineage-compact li { padding-block: 6px; }
+.ex-lineage-compact .ex-lineage-info { display:flex; gap: 6px; flex-wrap:wrap; align-items:center; }
+@container (max-width: 530px) {
+  .ex-lineage li { grid-template-columns: auto minmax(0,1fr); gap: 3px 8px; padding: 9px; }
+  .ex-lineage-note { grid-column: 2; }
+  .ex-lineage-note:empty { display:none; }
+}

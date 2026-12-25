@@ -561,8 +561,8 @@ dialog #error { position: static; transform: none; max-width: 100%; margin: 0 20
 #oc label, #oc .oc-options { margin-top: 10px; }
 #oc-catalog { max-height: 340px; overflow-y: auto; }
 #oc-model-list { max-height: 155px; overflow: auto; }
-#oc .oc-check { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
-#oc .oc-check input { width: auto; margin: 0; accent-color: var(--blue); }
+.oc-check { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.oc-check input { width: auto; margin: 0; accent-color: var(--blue); }
 #oc-branches, #oc-progress:not(:empty) { border-radius: 8px; background: #f4f7fb; padding: 10px; }
 #oc-branches label:first-child { margin-top: 0; }
 #oc-branches small { margin-left: auto; }

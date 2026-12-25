@@ -802,6 +802,33 @@ class StudioBrowserTests(unittest.TestCase):
         self.page.reload()
         expect(self.page.locator("[data-edge]")).to_have_count(3)
 
+    def test_execution_views_from_simulation_and_history(self):
+        self.save_new()
+        p = self.page
+        p.locator("#run").click()
+        p.locator("#run-input").fill("private simulation input")
+        run = self.run_dialog("succeeded")
+        p.locator("#run-execution").click()
+        shell = p.locator("#ex-shell")
+        expect(shell).to_be_visible()
+        expect(shell).not_to_contain_text("private simulation input")
+        expect(shell.locator("#ex-panel svg").first).to_be_visible()
+        p.locator("#ex-prev").click()
+        cursor = p.locator("#ex-cursor").input_value()
+        for name in ("timeline", "lineage", "heatmap", "flow"):
+            p.locator(f'[data-ex-view="{name}"]').click()
+            expect(p.locator("#ex-cursor")).to_have_value(cursor)
+        p.keyboard.press("Escape")
+        expect(shell).not_to_be_visible()
+        p.locator("#close").click()
+        p.locator("#history").click()
+        p.set_viewport_size({"width": 375, "height": 740})
+        p.locator(f'[data-execution-run="{run["id"]}"]').click()
+        expect(shell).to_be_visible()
+        expect(shell.locator("#ex-close")).to_be_in_viewport()
+        p.locator("#ex-close").click()
+        expect(p.locator("[data-run]").first).to_be_visible()
+
     def test_virtual_runs_show_success_blocked_reason_and_history(self):
         self.save_new()
         self.page.locator("#run").click()

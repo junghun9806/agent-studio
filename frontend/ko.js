@@ -1,5 +1,6 @@
 // UI strings only. Never apply these substitutions to project content.
 export default {
+  "Execution views": "실행 보기",
   "Lab": "실험실",
   "Offline workflow experiments": "오프라인 워크플로 실험",
   "Posted. Refresh to see the latest activity.": "게시했습니다. 새로고침하여 최신 활동을 확인하세요.",

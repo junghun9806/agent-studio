@@ -5,6 +5,8 @@
 Design a team of AI agents on a canvas, test who can hand work to whom, and decide when a human should step in. The local web editor, CLI and MCP server share a project database. OpenClaw runs the agents when you enable live execution.
 
 [Try skill routing, team handoffs and temporary reviewers](docs/team-walkthrough.md)
+[Explore a run and replay its handoffs](docs/execution-views.md) · [Trace a claim to its sources](docs/claim-tracing.md)
+
 
 [User interaction checklist and issue resolutions](docs/user-qa.md) · [UX proposals](docs/ux-ideas/)
 

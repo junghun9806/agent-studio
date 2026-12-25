@@ -1,0 +1,71 @@
+.ex-claims { overflow-wrap: anywhere; }
+.ex-claim-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.ex-claim-row > :first-child:not(button) { flex: 1 1 180px; }
+.ex-claims :is(input, select, textarea, label) { margin: 0; }
+.ex-claims select { text-overflow: ellipsis; }
+.ex-claim-columns {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+}
+.ex-claim-current, .ex-claims fieldset {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+  margin: 0;
+  min-width: 0;
+}
+.ex-claim-current { background: #f7faff; }
+.ex-claim-current strong { display: block; white-space: pre-wrap; margin: 4px 0; }
+.ex-claims [aria-current=true] { background: var(--wash); color: var(--blue); }
+.ex-claims h3 { color: var(--ink); margin: 14px 0 6px; }
+.ex-claims [data-claim-tree] { color: var(--hint); font-size: 13px; }
+.ex-claims ul { margin: 0; list-style: none; padding: 0; }
+.ex-claims li { margin-top: 6px; }
+.ex-claims li ul { border-left: 2px solid var(--line); padding-left: 10px; margin-left: 6px; }
+.ex-claims [data-claim-node] {
+  display: block;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  text-align: left;
+  font-weight: 400;
+  color: var(--ink);
+}
+.ex-claims b { display: block; color: #076554; font-size: 12px; }
+.ex-claims [data-relation=derived] b { color: var(--blue); }
+.ex-claims [data-relation=contradicts] b, .ex-claims .ex-claim-gap { color: var(--danger); }
+.ex-claims fieldset > label { margin-top: 10px; }
+.ex-claim-refs { max-height: 170px; overflow: auto; }
+.ex-claim-refs label {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(120px,30%);
+  gap: 6px;
+  align-items: center;
+  padding: 4px;
+  font-weight: 400;
+}
+.ex-claims [role=alert]:empty { display: none; }
+@media (max-width: 640px) {
+  .ex-claim-columns, .ex-claim-refs label { grid-template-columns: minmax(0,1fr); }
+  .ex-claims li ul { padding-left: 5px; margin-left: 3px; }
+}
+#oc-results .ex-statement {
+  display: inline;
+  font: inherit;
+  white-space: inherit;
+  text-align: inherit;
+  background: var(--wash);
+  color: #1649a4;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  padding: 0;
+  border: none;
+}

@@ -27,7 +27,7 @@ def asset(path):
         return ROOT / "agent-designer" / "examples" / ("ko" if korean() else "") / Path(path).name
     if path == "/":
         path = "/index.html"
-    if re.fullmatch(r"/lab/[a-z0-9-]+\.(?:js|css)", path):
+    if re.fullmatch(r"/(?:lab|execution)/[a-z0-9-]+\.(?:js|css)", path):
         return ROOT / "frontend" / path[1:]
     if re.fullmatch(r"/[a-zA-Z0-9_-]+\.(?:js|css|html)", path):
         return ROOT / "frontend" / path[1:]

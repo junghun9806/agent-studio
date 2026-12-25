@@ -84,6 +84,16 @@ def agent(args):
         text = json.dumps({"output": text, "next": targets})
     if control().get("handoff_fixture"):
         text = message + {"search-planner":"-A", "evidence-reviewer":"-B", "review-writer":"-C"}[name]
+    if control().get("claims_fixture") and "STUDIO_CLAIMS:" in message:
+        previous = {"search-planner": None, "evidence-reviewer":"a1_s1", "review-writer":"a2_c1"}[name]
+        if not previous or previous in message:
+            row = {
+                "search-planner": dict(id="s1",kind="source",text="5 orders",locator="orders.csv v1"),
+                "evidence-reviewer": dict(id="c1",kind="calculation",text="5 x 2 = 10"),
+                "review-writer": dict(id="c2",kind="claim",text="10 units are needed")
+            }[name]
+            row["refs"] = [dict(id=previous,relation="derived")] if previous else []
+            text = row["text"] + "\nSTUDIO_CLAIMS: " + json.dumps([row])
     if control().get("echo_credentials_agent") == name:
         config = json.loads(Path(os.environ["OPENCLAW_CONFIG_PATH"]).read_text())
         token = config["gateway"]["auth"]["token"]

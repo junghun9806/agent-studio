@@ -9,6 +9,8 @@ import sqlite3
 from uuid import uuid4
 
 from . import designer, board, adaptive_api, membership
+from .execution import capture, claims, store
+from .execution.history import history
 from .openclaw_cli import RuntimeErrorResponse
 
 
@@ -65,6 +67,8 @@ class Service:
             if db.execute("PRAGMA user_version").fetchone()[0] > 1:
                 raise ValueError(tr("This database was created with a newer version.", "새 버전에서 만든 데이터베이스입니다."))
             db.executescript(_SCHEMA + board.SCHEMA + membership.SCHEMA + adaptive_api.SCHEMA)
+            store.init(db)
+            db.executescript(claims.SCHEMA)
 
     def _connect(self):
         db = sqlite3.connect(self.db_path)
@@ -94,7 +98,7 @@ class Service:
                 return self._dispatch(db, method, path, body)
         except membership.Missing as exc:
             return 404, {"error": str(exc)}
-        except membership.Conflict as exc:
+        except (membership.Conflict, claims.Conflict) as exc:
             return 409, {"error": str(exc)}
         except RuntimeErrorResponse as exc:
             return exc.status, {"error": str(exc)}
@@ -105,6 +109,27 @@ class Service:
             return 503, {"error": tr("Cannot access the database. Try again later.", "데이터베이스에 접근하지 못했습니다. 잠시 후 다시 시도하세요.")}
 
     def _dispatch(self, db, method, path, body):
+        match = re.fullmatch(r"/api/claims/(simulation|job)/([a-f0-9]{32})", path)
+        if match and method in ("GET", "POST"):
+            if method == "POST":
+                data = designer.parse(body)
+                db.execute("BEGIN IMMEDIATE")
+                result = claims.append(db, *match.groups(), data)
+            else:
+                db.execute("BEGIN")
+                result = claims.read(db, *match.groups())
+            if result is None:
+                return 404, {"error": tr("Execution not found.", "실행 기록을 찾을 수 없습니다.")}
+            return 200, result
+
+        match = re.fullmatch(r"/api/execution/(simulation|job)/([a-f0-9]{32})(?:/([0-9]{1,16}))?", path)
+        if match and method == "GET":
+            db.execute("BEGIN")
+            record = history(db, match[1], match[2], int(match[3] or 0))
+            if record is None:
+                return 404, {"error": tr("Execution not found.", "실행 기록을 찾을 수 없습니다.")}
+            return 200, record
+
         match = re.fullmatch(r"/api/projects/([a-f0-9]{32})/board/([1-9][0-9]{0,17})(?:/([0-9]{1,18}))?", path)
         if match and (method == "GET" or (method == "POST" and match[3] is None)):
             return board.handle(db, match[1], int(match[2]), int(match[3] or 0), method, body)
@@ -201,9 +226,12 @@ class Service:
         return 200, {"id": project_id, "version": version + 1, "design": design}
 
     def _create_run(self, db, project_id, row, data):
+        trace_claims = claims.requested(data)
         design = json.loads(row["design"])
         path, value = data.get("path"), data.get("input")
         status, steps, error, details = adaptive_api.simulate(db, project_id, design, data)
+        if trace_claims:
+            details["trace_claims"] = True
         run_id = uuid4().hex
         db.execute(
             """INSERT INTO runs(id, project_id, version, design, path, input, status, steps, error)
@@ -212,8 +240,12 @@ class Service:
              value, status, json.dumps(steps, ensure_ascii=False), error),
         )
         db.execute("INSERT INTO run_details VALUES (?, ?)", (run_id, json.dumps(details, ensure_ascii=False)))
-        return 200, {
+        run = {
             **details, "id": run_id, "project_id": project_id, "version": row["version"],
             "design": design, "path": path, "input": value, "status": status,
             "steps": steps, "error": error,
         }
+        team = membership.snapshot(db, project_id)
+        snapshot = {**design, "members": team["members"]}
+        capture.simulation(db, {**run, "design": snapshot, "team_version": team["version"]})
+        return 200, run

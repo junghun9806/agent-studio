@@ -18,6 +18,7 @@ import time
 from uuid import UUID, uuid4
 
 from . import designer, account, workflow, quality, workshop, escalation, repair, team_report
+from .execution import capture, claims, openclaw_claims
 from .teams.run import RunTeam, reconcile_registrations
 from .openclaw_cli import ROOT, RuntimeErrorResponse as Problem, binary, environment, execute, redact, terminate, turn, turn_seconds
 
@@ -261,12 +262,16 @@ class Runtime:
                 with closing(sqlite3.connect(self.db)) as db, db:
                     updated = db.execute("UPDATE openclaw_jobs SET status=?,record=? WHERE id=? AND record=?",
                         (job["status"],json.dumps(job,ensure_ascii=False),job_id,row[0])).rowcount
+                    if updated:
+                        capture.job(db, job)
                 if not updated:
                     return self.job(job_id)
         return job
 
-    def store(self, job, *, finish=None):
+    def store(self, job, *, finish=None, design=None):
         job["updated_at"] = now()
+        batches = [(step["agent"], step.pop("_claim_batch")) for step in job.get("steps", [])
+                   if "_claim_batch" in step]
         with closing(sqlite3.connect(self.db)) as db, db:
             if finish:
                 # A worker crash must never commit evidence without a terminal job.
@@ -274,6 +279,9 @@ class Runtime:
             db.execute("INSERT INTO openclaw_jobs VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET "
                        "status=excluded.status,record=excluded.record",
                        (job["id"], job["status"], json.dumps(job, ensure_ascii=False)))
+            capture.job(db, job, design)
+            for agent, items in batches:
+                openclaw_claims.persist(db, job["id"], agent, items)
 
     def current(self):
         return bool(self.active_jobs())
@@ -328,6 +336,10 @@ class Runtime:
             return {"states": states}
 
     def start(self, data, *, resume=False, campaign=None):
+        try:
+            trace_claims = claims.requested(data)
+        except ValueError as exc:
+            raise Problem(str(exc), 422) from None
         design = self.project(data)
         dep = read(self.active)
         if any(dep.get(k) != data[k] for k in ("project_id", "version")):
@@ -385,12 +397,14 @@ class Runtime:
                 steps = [s for s in seed["steps"] if s["agent"] not in refreshed]
                 workflow.Workflow(design,path,mode,steps)
                 extra["seed_job"] = seed["id"]
+        members = {}
         if "loop" not in data and (not resume or "team_version" in data):
             with closing(sqlite3.connect(self.db)) as db:
                 if membership.live_authorized(db, data["project_id"]):
                     state = membership.snapshot(db, data["project_id"])
                     policy = state["policy"]
                     if state["live_authorized"] and policy["enabled"] and not policy["paused"]:
+                        members = state["members"]
                         extra.update(team_version=state["version"], team_events=[], team_outputs=[])
                 if resume and "team_version" in data and db.execute(
                         "SELECT 1 FROM openclaw_jobs WHERE json_extract(record,'$.resumed_from')=?",
@@ -420,10 +434,19 @@ class Runtime:
                "mode": mode, "stream": stream, "running_agents": [], "partial": {}, "skipped": plan.skipped,
                "logs": [now()+tr(" execution requested", " 실행 요청")], "status": "running", "error": None}
         job.update(extra)
+        if trace_claims:
+            job["trace_claims"] = True
         if resume:
             job["resumed_from"] = data["id"]
             job["logs"].append((f"{now()} 완료된 {len(steps)}단계 재사용" if korean() else f"{now()} reused {len(steps)} completed steps"))
-        self.store(job)
+        if resume or "seed_job" in extra:
+            # Preserve the copied prefix across worker restarts without duplicating any content.
+            number = job.get("round", 1)
+            job["_execution_reused"] = dict(
+                round=number, attempt=capture.attempt(job, number), steps=len(steps),
+                changes=len(job.get("team_events", [])), reports=len(job.get("team_outputs", [])))
+        # Only the authorized overlay supplies members, never imported design extensions.
+        self.store(job, design={**design, "members": members})
         self.launch(job["id"])
         return job
 
@@ -469,7 +492,7 @@ class Runtime:
             with closing(sqlite3.connect(self.db)) as db:
                 ids = db.execute("SELECT id FROM openclaw_jobs ORDER BY rowid DESC LIMIT 100").fetchall()
             hidden = {"input", "steps", "logs", "partial", "rounds", "feedback", "reviews", "loop", "notes",
-                      "_team_run", "_draft_checkpoint", "escalations", "team_outputs", "team_events"}
+                      "_team_run", "_draft_checkpoint", "_execution_reused", "escalations", "team_outputs", "team_events"}
             return {"jobs": [{k:v for k,v in self.job(i).items() if k not in hidden}
                              for i, in ids]}
         report = re.fullmatch(r"/jobs/([a-f0-9]{32})/team-report", path)
@@ -526,7 +549,10 @@ class Runtime:
             if method == "GET" and path in ("/status", "/models", "/skills"):
                 return 200, self.dispatch(method, path, data)
             with self.lock():
-                return 200, self.dispatch(method, path, data)
+                result = self.dispatch(method, path, data)
+                if isinstance(result, dict) and "_execution_reused" in result:
+                    result = {k: v for k, v in result.items() if k != "_execution_reused"}
+                return 200, result
         except Problem as error:
             return error.status, {"error": str(error)}
         except OSError:
@@ -620,6 +646,8 @@ class Runtime:
         if looping:
             deadline = started + job["loop"]["max_seconds"] - elapsed
 
+        graph = None
+
         def save(line):
             with self.lock():
                 if stop.exists():
@@ -628,7 +656,7 @@ class Runtime:
                     job["elapsed"] = elapsed + time.monotonic() - started
                 if line:
                     job["logs"].append(now() + " " + line)
-                self.store(job)
+                self.store(job, design=graph)
 
         automation = None
         strict = looping and job["loop"].get("final_answer",False)
@@ -639,6 +667,7 @@ class Runtime:
                 raise Problem(tr("Gateway disconnected.", "Gateway 연결이 끊어졌습니다."))
             if cancel():
                 raise Problem(tr("Stop requested.", "중지 요청을 받았습니다."), 409)
+            step_started = time.monotonic()
             planning = spec is not None and agent == "planner"
             if planning and "files" in spec["packet"]:
                 message = roadmap.planner_brief(spec["packet"],job)
@@ -648,6 +677,12 @@ class Runtime:
                 message = repair.brief(job, agent, message)
                 message = escalation.brief(job, agent, message)
             session = str(uuid4())
+            trace = (job.get("trace_claims") and not looping and not automation
+                     and job["mode"] in ("sequential", "parallel"))
+            if trace:
+                message, known = openclaw_claims.prompt(self.db, job, plan.parents[agent], message)
+                publish_partial = publish
+                publish = lambda text: publish_partial(openclaw_claims.visible(text))
 
             if strict:
                 interval = turn_seconds(600)
@@ -701,7 +736,7 @@ class Runtime:
                             job["_team_run"]["roles"].append(agent)
                         job["logs"].append(now()+f" {agent} call {number}")
                         job["elapsed"] = elapsed + time.monotonic() - started
-                        self.store(job)
+                        self.store(job, design=graph)
 
                 def save_draft(state):
                     job["_draft_checkpoint"] = state
@@ -730,12 +765,17 @@ class Runtime:
             else:
                 step = request(message)
             step = plan.decode(agent, step)
+            if trace:
+                step = openclaw_claims.extract(step, job, known, folder)
+            step["duration_ms"] = round((time.monotonic() - step_started) * 1000)
             # JSON escapes in a routing reply can hide credentials until decoded.
             step["output"] = redact(step["output"], folder)
             return step
 
         try:
             design = self.project(job)
+            # Checkpoints need DAG edges only. Keep the creation snapshot immutable.
+            graph = {"connections": design.get("connections", [])}
             if "team_version" in job and not looping:
                 automation = RunTeam(self.db, design, job, folder, save, turn=turn)
             if strict:
@@ -835,14 +875,14 @@ class Runtime:
                 job["logs"].append(now() + " " + job["status"])
                 if automation and job["status"] == "succeeded":
                     try:
-                        self.store(job, finish=automation.finish)
+                        self.store(job, finish=automation.finish, design=graph)
                     except (ValueError, sqlite3.Error):
                         job.update(status="failed", error=tr("Team changed or could not be saved.",
                                                             "팀이 변경되었거나 저장할 수 없습니다."))
                         job["logs"][-1] = now() + " failed"
-                        self.store(job)
+                        self.store(job, design=graph)
                 else:
-                    self.store(job)
+                    self.store(job, design=graph)
                 (self.root / (key + ".worker")).unlink(missing_ok=True)
 
 
