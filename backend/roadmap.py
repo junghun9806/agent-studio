@@ -15,6 +15,9 @@ from .quality import read_output
 BROWSER_CHECKS = "tests/e2e/navigation_checks.py"
 NAV_TEST = "integration/navigation.test.mjs"
 # Test entry points stay outside the editable source list.
+# Policy authors need the publication contracts, never write access to the gates.
+TEAM_REFERENCES = ("scripts/automatic.py", "scripts/develop.py", "backend/roadmap.py",
+                   "backend/quality.py", "backend/agent_turn.py")
 TEST_REFERENCES = {
     NAV_TEST: ("integration/editor.mjs", "integration/editor-extra.mjs", "tests/e2e/test_browser.py"),
 }
@@ -203,6 +206,10 @@ def plan(root, task=None, base=None):
         for name in (*examples.paths("task-review"),"agent-designer/design.py","backend/examples.py"):
             if name in tracked:
                 references[name] = git(root,"show",base+":"+name)
+    if mapped and task in ("0.6", "0.7", "0.8"):
+        for name in TEAM_REFERENCES:
+            if name in tracked and name not in full:
+                references[name] = git(root, "show", base+":"+name)
     if mapped:
         for test, dependencies in TEST_REFERENCES.items():
             if test in packet["excerpts"]:

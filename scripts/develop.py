@@ -224,6 +224,8 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
         from backend.agent_turn import validate
         checkpoint = deepcopy(job)
         checkpoint.update(input=json.dumps(packet,ensure_ascii=False),loop=carry_limits(roadmap.task_config(cfg,packet)["loop"], job))
+        if "rounds_per_task" in saved:
+            checkpoint["loop"]["max_rounds"] = campaign.ceiling(saved)
         seconds = job["loop"]["max_seconds"] if minutes is None else minutes*60
         require(job["loop"]["max_seconds"] <= seconds <= 86400 and seconds > job["elapsed"]
                 and limit > job["tokens_used"] and not job.get("missing_usage"),
