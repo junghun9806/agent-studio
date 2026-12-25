@@ -30,22 +30,26 @@
     </div>
   </header>
   <main>
-    <nav aria-label="Design tools">
-      <button id="projects" data-icon="folder" title="Open or import projects">Projects</button>
-      <hr>
-      <button id="add-agent" data-icon="bot" title="Add agent">Agent</button>
-      <button id="add-channel" data-icon="channel" title="Add channel">Channel</button>
-      <button id="add-edge" data-icon="edge" title="Add link">Link</button>
-      <button id="manage" data-icon="panel" title="Edit groups, resources and skills">Manage</button>
-      <hr>
-      <button id="routes" data-icon="search">Routes</button>
-      <button id="automation" data-icon="lock">Automation</button>
-      <button id="compare" data-icon="compare" title="Compare with saved design">Compare</button>
-      <button id="history" data-icon="history" title="History">History</button>
-      <button id="board" data-icon="review" title="Team board">Board</button>
-      <button id="openclaw" data-icon="server" title="OpenClaw deployment and live runs">OpenClaw</button>
-      <button id="help" data-icon="help" aria-keyshortcuts="Shift+/" title="Guide and shortcuts">Help (?)</button>
-    </nav>
+    <div class="tool-rail">
+      <button type="button" data-nav-scroll="left" aria-controls="design-tools" aria-label="Scroll tools left">‹</button>
+      <nav id="design-tools" aria-label="Design tools">
+        <button id="projects" data-icon="folder" title="Open or import projects">Projects</button>
+        <hr>
+        <button id="add-agent" data-icon="bot" title="Add agent">Agent</button>
+        <button id="add-channel" data-icon="channel" title="Add channel">Channel</button>
+        <button id="add-edge" data-icon="edge" title="Add link">Link</button>
+        <button id="manage" data-icon="panel" title="Edit groups, resources and skills">Manage</button>
+        <hr>
+        <button id="routes" data-icon="search">Routes</button>
+        <button id="automation" data-icon="lock">Automation</button>
+        <button id="compare" data-icon="compare" title="Compare with saved design">Compare</button>
+        <button id="history" data-icon="history" title="History">History</button>
+        <button id="board" data-icon="review" title="Team board">Board</button>
+        <button id="openclaw" data-icon="server" title="OpenClaw deployment and live runs">OpenClaw</button>
+        <button id="help" data-icon="help" aria-keyshortcuts="Shift+/" title="Guide and shortcuts">Help (?)</button>
+      </nav>
+      <button type="button" data-nav-scroll="right" aria-controls="design-tools" aria-label="Scroll tools right">›</button>
+    </div>
     <section id="tree" aria-label="Project navigation"><details open><summary>Project navigation</summary><div id="tree-search-panel"><label for="tree-search" id="tree-search-label">Find agent</label><input id="tree-search" type="search" autocomplete="off" aria-labelledby="tree-search-label"><div id="tree-results" hidden></div></div><div id="tree-diagnostics" role="note" hidden></div><div id="tree-items"></div></details></section>
     <section id="canvas" aria-label="Design canvas">
       <div id="world">

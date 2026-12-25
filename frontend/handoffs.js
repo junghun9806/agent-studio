@@ -128,10 +128,28 @@ function retryLink(box,run,{action,request,result}) {
   box.append(link);
 }
 
+function liveTrace(job,design) {
+  return traceRun({...job,design,live:true,retry_of:job.resumed_from});
+}
+
+export function refreshLiveOverlay(job) {
+  const run = active?.run;
+  if (!run?.live || run.id !== job.id || run.project_id !== job.project_id ||
+      run.version !== job.version || run.status === job.status || !canShowLiveOverlay(job)) return;
+  active = {...active,...liveTrace(job,run.design)};
+  // Redrawing the handoff details also remounts the team's unapplied form.
+  const draft = [...document.querySelectorAll('#team-entry, #team-input, #handoff-team-output')]
+    .map(field => [field.id,field.value]);
+  active.render();
+  for (const [id,value] of draft) {
+    const field = document.getElementById(id);
+    if (field) field.value = value;
+  }
+}
+
 export function showLiveOverlay({job,d,close,render,reopen}) {
   if (!canShowLiveOverlay(job)) return;
-  const run = {...job, design:structuredClone(d), live:true, retry_of:job.resumed_from};
-  active = {...traceRun(run),render,reopen,result:() => reopen(job.id)};
+  active = {...liveTrace(job,structuredClone(d)),render,reopen,result:() => reopen(job.id)};
   close();
   render();
 }

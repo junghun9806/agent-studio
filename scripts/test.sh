@@ -12,10 +12,14 @@ if command -v node >/dev/null; then
   node --experimental-default-type=module frontend/organization.test.mjs
   export NODE_PATH="${NODE_PATH:-/usr/share/nodejs}"
   if node -e 'require("jsdom")' 2>/dev/null; then
-    node --experimental-default-type=module integration/editor.mjs
-    for file in frontend/adaptive-ko.test.mjs frontend/openclaw.test.mjs frontend/handoffs.test.mjs frontend/routing.test.mjs frontend/automation.test.mjs; do
-      node --experimental-default-type=module "$file"
+    failed=0
+    for file in integration/editor.mjs integration/qa-*.mjs frontend/*.test.mjs; do
+      case "$file" in
+        frontend/graph.test.mjs|frontend/organization.test.mjs) continue ;;
+      esac
+      node --experimental-default-type=module "$file" || failed=1
     done
+    [ "$failed" -eq 0 ] || exit 1
   else
     echo 'SKIP • DOM checks need jsdom'
   fi

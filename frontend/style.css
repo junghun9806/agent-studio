@@ -118,6 +118,8 @@ header {
 #download { margin-right: 6px; }
 
 /* Tool rail */
+.tool-rail { display: contents; }
+[data-nav-scroll] { display: none; }
 main { display: flex; min-height: 0; flex: 1; position: relative; }
 #tree { flex: 0 0 220px; min-width: 0; overflow: auto; border-right: 1px solid var(--line); background: white; }
 #tree summary { cursor: pointer; padding: 12px; font-weight: 600; }
@@ -492,16 +494,34 @@ dialog #error { position: static; transform: none; max-width: 100%; margin: 0 20
   #language { margin-right: auto; }
   #language, #save, #run { padding-inline: 9px; }
   main { flex-direction: column; }
-  nav {
+  #tree { flex-basis: min(180px, 35dvh); }
+  .tool-rail {
+    display: flex;
+    flex: none;
     order: 1;
-    border: 0;
     border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  [data-nav-scroll] {
+    display: flex;
+    flex: 0 0 36px;
+    margin-block: 4px;
+    font-size: 24px;
+    background: var(--wash);
+    color: var(--blue);
+  }
+  [data-nav-scroll][aria-disabled=true] { opacity: .4; cursor: default; }
+  .tool-rail button:focus-visible { outline-offset: -2px; }
+  nav {
+    border: 0;
     flex-flow: row nowrap;
-    flex-basis: auto;
-    padding: 3px 2px max(3px, env(safe-area-inset-bottom));
+    flex: 1;
+    padding: 3px 0;
     gap: 0;
   }
-  nav button { padding: 7px 0; font-size: 10.5px; min-width: 46px; flex: 1; gap: 4px; }
+  nav button { padding: 7px 0; font-size: 10.5px; min-width: max-content; flex: 0 0 25%; gap: 4px; }
+  @media (min-width: 450px) { nav button { flex-basis: calc(100% / 6); } }
+  @media (min-width: 580px) { nav button { flex-basis: 12.5%; } }
   nav .icon { width: 20px; height: 20px; }
   nav hr { display: none; }
   #help { margin: 0; }

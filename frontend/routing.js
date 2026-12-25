@@ -147,6 +147,26 @@ export function mountRouting(ctx) {
   });
 }
 
+function askDiscard(editor,question,discard) {
+  const prompt = editor.parentElement.querySelector('#task-discard');
+  const keep = prompt.querySelector('#task-keep');
+  if (!prompt.hidden) return keep.click();
+  const previous = editor.contains(document.activeElement) ? document.activeElement : editor.querySelector('#task-choice');
+  prompt.querySelector('#task-question').textContent = question;
+  editor.hidden = true;
+  prompt.hidden = false;
+  keep.onclick = ()=>{
+    prompt.hidden = true;
+    editor.hidden = false;
+    previous.focus();
+  };
+  prompt.querySelector('#task-drop').onclick = ()=>{
+    keep.click();
+    discard();
+  };
+  keep.focus();
+}
+
 export function bindRoutingClose(modal,button,close,isBusy) {
   function requestClose(event) {
     if (isBusy()) return event.preventDefault();
@@ -156,19 +176,7 @@ export function bindRoutingClose(modal,button,close,isBusy) {
       return;
     }
     event.preventDefault();
-    const prompt = modal.querySelector('#task-discard');
-    const keep = prompt.querySelector('#task-keep');
-    if (!prompt.hidden) return keep.click();
-    const previous = editor.contains(document.activeElement) ? document.activeElement : editor.querySelector('#task-choice');
-    editor.hidden = true;
-    prompt.hidden = false;
-    keep.onclick = ()=>{
-      prompt.hidden = true;
-      editor.hidden = false;
-      previous.focus();
-    };
-    prompt.querySelector('#task-drop').onclick = close;
-    keep.focus();
+    askDiscard(editor,tr('Discard unapplied routing edits?','적용하지 않은 작업 경로 수정을 버릴까요?'),close);
   }
   button.onclick = modal.oncancel = requestClose;
 }
@@ -198,7 +206,7 @@ function editTask({id,d,dialog,action,request,esc,apply,simulate}) {
       <button id="task-simulate" class="primary" disabled>${tr('Simulate','시뮬레이션')}</button></div>
     <div id="task-report" aria-live="polite"></div></section>
     <section id="task-discard" class="route-editor" hidden role="alertdialog" aria-labelledby="task-question">
-      <strong id="task-question">${tr('Discard unapplied routing edits?','적용하지 않은 작업 경로 수정을 버릴까요?')}</strong>
+      <strong id="task-question"></strong>
       <div class="route-actions">
         <button class="outline" id="task-keep">${tr('Keep editing','계속 편집')}</button>
         <button id="task-drop">${tr('Discard','버리기')}</button>
@@ -210,9 +218,20 @@ function editTask({id,d,dialog,action,request,esc,apply,simulate}) {
   const confirm = get('task-apply'), run = get('task-simulate'), report = get('task-report');
   let options, refs, dirty = false, revision = 0;
   const selected = ()=>options[select.value];
+  // Uncreated skill edits need protection but do not change the previewed design.
+  const fields = [get('task-key'),get('task-version'),get('task-content')];
+  const values = ()=>fields.map(field=>field.value);
+  let baseline = values();
+  const pending = ()=>fields.some((field,i)=>field.value!==baseline[i]);
+  const markDirty = ()=>root.toggleAttribute('data-dirty',dirty || pending());
+  for (const field of fields) field.oninput = markDirty;
+  function guardSkill(question,proceed) {
+    if (pending()) askDiscard(root,question,proceed);
+    else proceed();
+  }
   function invalidate() {
     revision++;
-    root.toggleAttribute('data-dirty',dirty);
+    markDirty();
     report.replaceChildren();
     confirm.disabled = run.disabled = true;
     get('remove-ref').hidden = selected().kind!=='skill' || !Object.hasOwn(draft.agents[id].skill_refs || {},selected().skill);
@@ -231,19 +250,23 @@ function editTask({id,d,dialog,action,request,esc,apply,simulate}) {
   refresh();
   function assign(key,v,content) {
     draft = assignReference(draft,id,key,v,content);
+    if (content!==undefined) baseline = values();
     dirty = true;
     refresh({kind:'skill',skill:key});
     get('task-library').open = false;
   }
   get('assign-ref').onclick = ()=>action(()=>assign(...refs[ref.value]));
   get('create-ref').onclick = ()=>action(()=>assign(get('task-key').value.trim(),get('task-version').value.trim(),get('task-content').value));
-  get('copy-ref').onclick = ()=>{
+  get('copy-ref').onclick = ()=>guardSkill(tr('Discard the unfinished skill and copy this version?',
+    '작성 중인 스킬을 버리고 이 버전을 복사할까요?'),()=>{
     const [key,v] = refs[ref.value];
     get('task-key').value = key;
     get('task-version').value = '';
     get('task-content').value = draft.skill_library[key][v];
+    baseline = values();
+    markDirty();
     get('task-version').focus();
-  };
+  });
   get('remove-ref').onclick = ()=>{
     delete draft.agents[id].skill_refs[selected().skill];
     dirty = true;
@@ -259,10 +282,12 @@ function editTask({id,d,dialog,action,request,esc,apply,simulate}) {
     run.disabled = false;
     run.textContent = dirty ? tr('Apply and simulate','적용 후 시뮬레이션') : tr('Simulate','시뮬레이션');
   });
-  confirm.onclick = ()=>apply(draft);
-  run.onclick = ()=>{
+  confirm.onclick = ()=>guardSkill(tr('Discard the unfinished skill and apply the previewed edits?',
+    '작성 중인 스킬을 버리고 미리 본 수정 사항을 적용할까요?'),()=>apply(draft));
+  run.onclick = ()=>guardSkill(tr('Discard the unfinished skill and simulate the previewed design?',
+    '작성 중인 스킬을 버리고 미리 본 설계로 시뮬레이션할까요?'),()=>{
     const route = choice(selected());
     if (dirty) apply(draft);
     simulate(route.kind==='handoff' ? [id,route.target] : [id],route);
-  };
+  });
 }

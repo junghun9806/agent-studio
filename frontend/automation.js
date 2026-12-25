@@ -139,11 +139,21 @@ export async function policyDialog({d,project,dirty,request,dialog,action,esc,me
       </form></div>`);
     const root = document.getElementById('team-policy');
     const form = root.querySelector('#team-settings');
+    const output = root.querySelector('#team-output');
     // Membership versions are independent of design versions. A stale update
     // must never open the editor's design overwrite dialog.
     const perform = fn => action(async()=>{
       try { await fn(); }
-      catch(error) { message(error.message,true); }
+      catch(error) {
+        if (error.status === 409) {
+          refresh.hidden = false;
+          if (output.hasChildNodes()) {
+            output.replaceChildren();
+            showSnapshot(project,[]);
+          }
+        }
+        message(error.message,true);
+      }
     });
     const put = policy => perform(async()=> show(await request(url,{version,policy},'PUT')));
     form.onsubmit = e => {
@@ -183,7 +193,7 @@ export async function policyDialog({d,project,dirty,request,dialog,action,esc,me
       pause.textContent = p.paused ? l('Resume','재개') : l('Pause','일시 중지');
       refresh.hidden = true;
       root.querySelector('#team-authorization').hidden = !p.enabled || p.paused || next.live_authorized;
-      root.querySelector('#team-output').replaceChildren();
+      output.replaceChildren();
       const revisions = [...next.history].sort((a,b)=>b.version-a.version);
       showSnapshot(project,revisions.find(r=>r.decisions?.length)?.decisions,title);
       root.querySelector('#team-members').innerHTML = `
@@ -211,6 +221,8 @@ export async function policyDialog({d,project,dirty,request,dialog,action,esc,me
             : await request(url,{version,policy:{...p,paused:!p.paused}},'PUT');
           if (next.project_version !== project.version) throw new Error(projectChanged);
           updatePolicy(next);
+          const alert = document.getElementById('error');
+          if (alert) alert.hidden = true;
         } catch (error) {
           status.textContent = p.paused ? l('Resume unconfirmed','재개 여부를 확인하지 못했습니다.')
             : l('Pause unconfirmed','일시 중지 여부를 확인하지 못했습니다.');
@@ -269,7 +281,7 @@ export async function policyDialog({d,project,dirty,request,dialog,action,esc,me
       e.preventDefault();
       perform(async()=>{
         const {decisions} = await request(url+'/simulate',{version,requests:sequence()});
-        root.querySelector('#team-output').innerHTML = teamHistory({project_id:project.id,version:project.version,decisions},esc);
+        output.innerHTML = teamHistory({project_id:project.id,version:project.version,decisions},esc);
       });
     };
   }

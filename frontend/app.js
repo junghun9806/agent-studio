@@ -1,3 +1,4 @@
+import { setupNavigation } from './navigation.js';
 import { drawRoutes } from './canvasRoutes.js';
 import { removalPreview, membershipPreview } from './organization.js';
 import { mountOverlay, showRun, decorateTeams, clearRun, addTeamSteps } from './handoffs.js';
@@ -15,6 +16,7 @@ setupLanguage(discard);
 const routesTitle = language === 'ko' ? '연결 경로' : 'Routes';
 $('#routes').textContent = routesTitle;
 $('#automation').textContent = language === 'ko' ? '자동화' : 'Automation';
+setupNavigation();
 const canvas = $('#canvas'), panel = $('aside'), modal = $('dialog'), body = $('#body');
 const esc = s => String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const projects = '/api/projects';
@@ -26,7 +28,7 @@ const label = id => item(id)?.name || id;
 const types = {agents:t("Agent"), channels:t("Channel"), groups:t("Group"), resources:t("Resource")};
 const mode = {read:t("Read only"),write:t("Read and write"),none:t("No access")};
 const status = {succeeded:t("Succeeded"),blocked:t("Blocked"),failed:t("Failed")};
-const fields = {name:t("Name"),role:t("Role"),input:t("Input"),output:t("Expected output"),model:t("Model"),account:t("Account"),recipient:t("Recipient"),x:'X',y:'Y'};
+const fields = {name:t("Name"),role:t("Role"),input:t("Input"),output:t("Expected output"),model:t("Model"),account:t("Account"),recipient:t("Recipient"),inherit_access:t("Inherit parent access"),x:'X',y:'Y'};
 let d, baseline, project, selection, view, drag, tab, pending, busy = false, dirty = false;
 let undo = [], redo = [], clipboard;
 let multi = new Set();
@@ -412,6 +414,7 @@ const displayed = (p = projection()) => ({...p.visible,...Object.fromEntries(Obj
   .map(([id,g]) => ['department:'+id,canvasCollapsedDepartments.has(id) ? g.header : g.rect]))});
 function drawNodes() {
   const p = projection(), entries = Object.entries(p.visible);
+  const focusedNode = document.activeElement?.closest?.('.node')?.closest('[data-node]')?.dataset.node;
   const focused = document.activeElement?.closest?.('[data-canvas-group], [data-canvas-disclosure], [data-canvas-focus]');
   const focusRole = focused && ['canvasGroup','canvasDisclosure','canvasFocus'].find(role => role in focused.dataset);
   const focusId = focusRole && focused.dataset[focusRole];
@@ -444,6 +447,7 @@ function drawNodes() {
     position(element,item(id));
     element.querySelector('.node').onclick = e => clickNode(e,id);
     element.querySelector('.right').onclick = () => edgeDialog(id);
+    if (id === focusedNode) element.querySelector('.node').focus({preventScroll:true});
   });
   document.querySelectorAll('[data-canvas-group]').forEach(button => {
     button.onclick = () => choose({kind:'group',id:button.dataset.canvasGroup});
@@ -693,7 +697,9 @@ canvas.onpointerup = e => {
     change(()=>ids.forEach(k=>Object.assign(item(k),positions[k])));
   }
 };
-canvas.onpointercancel = cancelGesture;
+canvas.onpointercancel = e => {
+  if (drag?.pointer === e.pointerId) cancelGesture();
+};
 canvas.onlostpointercapture = e => {
   if (drag?.pointer===e.pointerId && !canvas.hasPointerCapture(e.pointerId)) cancelGesture();
 };
@@ -1292,6 +1298,7 @@ function openEditMenu(x,y) {
   editMenu.querySelectorAll('button').forEach((button,i)=>{
     button.onclick=()=>{
       hideEditMenu();
+      $('#card-edit').focus({preventScroll:true});
       commands[i][4]();
     };
   });

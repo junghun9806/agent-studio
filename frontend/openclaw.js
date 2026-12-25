@@ -1,6 +1,6 @@
 import { teamHistory } from './automation.js';
 import { mountPlan, routingHistory } from './routing.js';
-import { canShowLiveOverlay, showLiveOverlay } from './handoffs.js';
+import { canShowLiveOverlay, refreshLiveOverlay, showLiveOverlay } from './handoffs.js';
 import { language, t } from './i18n.js';
 import { maxTokens, options as loopOptions, bindPolicy, reviewActions, reasonLabel } from './loop.js';
 import { icon } from './icons.js';
@@ -446,6 +446,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     content.dataset.status = job.status;
     const overlay = $('#oc-overlay');
     overlay.hidden = !(current(job) && Object.keys(d.groups).length && canShowLiveOverlay(job));
+    if (!overlay.hidden) refreshLiveOverlay(job);
     overlay.onclick = overlay.hidden ? null : () => showLiveOverlay({job,d,close,render,reopen});
     const planned = job.route && !job.steps.some(step => step.route)
       ? [{agent:job.route.agent,route:job.route}] : job.steps;

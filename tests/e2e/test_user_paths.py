@@ -78,3 +78,31 @@ class UserPaths(unittest.TestCase):
         p.locator('#history').click()
         p.locator('#automation-history').click()
         browser.expect(manager).to_be_checked()
+
+    def test_board_accepted_message_after_read_failure(self):
+        p = self.page
+        p.set_default_timeout(6000)
+        with p.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith('/projects')):
+            p.locator('#save').click()
+        p.locator('#board').click()
+        draft = p.locator('#board-draft')
+        draft.fill('Saved once · 메모')
+        posts = []
+        reads = []
+
+        def interrupt_first_read(route):
+            if route.request.method == 'POST':
+                posts.append(route.request.post_data_json['body'])
+            elif route.request.method == 'GET':
+                reads.append(route.request.url)
+                if len(reads) == 1:
+                    return route.fulfill(status=503, json={'error': 'Temporary read failure'})
+            route.continue_()
+
+        p.route('**/board/**', interrupt_first_read)
+        with p.expect_response(lambda r: r.status == 503):
+            p.locator('#board-form button').click()
+        browser.expect(draft).to_have_value('')
+        p.locator('#board-refresh').click()
+        browser.expect(p.locator('#team-board article p')).to_have_text(['Saved once · 메모'])
+        self.assertEqual(posts, ['Saved once · 메모'])

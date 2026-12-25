@@ -1,5 +1,8 @@
 // UI strings only. Never apply these substitutions to project content.
 export default {
+  "Posted. Refresh to see the latest activity.": "게시했습니다. 새로고침하여 최신 활동을 확인하세요.",
+  "Scroll tools left": "도구 모음을 왼쪽으로 스크롤",
+  "Scroll tools right": "도구 모음을 오른쪽으로 스크롤",
   "On Mac, use ⌘ instead of Ctrl.": "Mac에서는 Ctrl 대신 ⌘를 사용하세요.",
   "Keep editing": "계속 편집",
   "Return to simulation": "시뮬레이션으로 돌아가기",
