@@ -159,6 +159,81 @@ class StudioBrowserTests(unittest.TestCase):
         page.locator("#manage").click()
         expect(page.locator('[data-item="review-team"]')).to_contain_text("업무 검토팀")
 
+    def test_korean_mobile_save_failure_and_keyboard_retry(self):
+        page = self.page
+        page.goto("/?lang=ko")
+        expect(page.locator('[data-node="search-planner"]')).to_be_visible()
+        status = page.locator('#status[role="status"]')
+        save = page.locator("#save")
+        writes = []
+
+        def fail_first_write(route):
+            writes.append(route.request.method)
+            if len(writes) == 1:
+                route.fulfill(status=503, json={"error": "저장 실패"})
+            else:
+                route.continue_()
+
+        page.route("**/api/projects**", fail_first_write)
+
+        def check_header():
+            expect(save.locator("span")).to_be_visible()
+            expect(save.locator("span")).to_have_text("저장")
+            for element in (save, status):
+                expect(element).to_be_in_viewport(ratio=1)
+                self.assertTrue(element.evaluate("el => el.scrollWidth <= el.clientWidth"))
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+        for width, method in ((320, "POST"), (390, "PUT")):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 660})
+                name = f"한국어 프로젝트 이름이 아주 긴 실험 결과 검토 및 보고서 작성 팀 {width}"
+                page.locator("#project-name").fill(name)
+                expect(status).to_have_text("저장 안 됨")
+                check_header()
+                writes.clear()
+                save.press("Enter")
+                expect(page.locator("#error")).to_contain_text("저장 실패")
+                expect(page.locator("#project-name")).to_have_value(name)
+                expect(status).to_have_text("저장 안 됨")
+                self.assertEqual(writes, [method])
+
+                status.evaluate("""el => {
+                    window.savedUpdates = [];
+                    window.statusObserver = new MutationObserver(() => window.savedUpdates.push(el.textContent));
+                    window.statusObserver.observe(el, {childList: true, subtree: true, characterData: true});
+                }""")
+                with page.expect_response(lambda res: res.request.method == method) as response:
+                    save.press("Enter")
+                saved = response.value.json()
+                self.assertEqual(saved["design"]["name"], name)
+                label = f"저장됨 · v{saved['version']}"
+                expect(status).to_have_text(label)
+                check_header()
+                page.evaluate("window.statusObserver.disconnect()")
+                self.assertEqual(writes, [method, method])
+                self.assertEqual(page.evaluate("window.savedUpdates"), [label])
+
+    def test_korean_mobile_conflict_warning_and_export(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 660})
+        page.goto("/?lang=ko")
+        expect(page.locator('[data-node="search-planner"]')).to_be_visible()
+        project = self.save_new()
+        page.locator("#project-name").fill("내 초안")
+        page.route(f"**/api/projects/{project['id']}", lambda route: route.fulfill(
+            status=409, json={"error": "저장 버전 충돌"}), times=1)
+        self.save_draft(409)
+        keep = page.locator("#keep-editing")
+        expect(keep).to_be_focused()
+        expect(keep).to_have_text("계속 편집")
+        expect(page.locator("dialog")).to_have_attribute("aria-describedby", re.compile(r"\bconflict-warning\b"))
+        expect(page.locator("#conflict-warning")).to_be_visible()
+        expect(page.locator("#reload")).to_have_text("내 변경 사항을 버리고 최신 버전 열기")
+        copy = page.locator("#copy")
+        self.assertGreaterEqual(copy.bounding_box()["y"], keep.bounding_box()["y"] + keep.bounding_box()["height"])
+        self.assertEqual(self.export_design("#copy")["name"], "내 초안")
+
     def get_project(self, page):
         project_id = page.url.split("#", 1)[1]
         response = page.request.get(f"/api/projects/{project_id}")
@@ -463,6 +538,38 @@ class StudioBrowserTests(unittest.TestCase):
         expect(role).to_have_value('Native text')
         self.assertEqual(page.locator('.node').count(),3)
 
+    def test_save_shortcut_keeps_role_selection_and_respects_focus_change(self):
+        page = self.page
+        self.selected_agent("search-planner")
+        role = page.locator("#role")
+        page.locator("#in").click()
+        zoom = page.locator("#percent").text_content()
+        role.fill("Draft text")
+        role.evaluate("el => el.setSelectionRange(0, 5)")
+        writes = []
+
+        def save_request(route):
+            writes.append(route.request.method)
+            if route.request.method == "PUT":
+                page.locator("#project-name").focus()
+            route.continue_()
+
+        page.route("**/api/projects**", save_request)
+        with page.expect_response(lambda res: res.request.method == "POST") as response:
+            page.keyboard.press("Control+s")
+        project = response.value.json()
+        self.assertEqual(project["design"]["agents"]["search-planner"]["role"], "Draft text")
+        expect(page.locator("#status")).to_contain_text(f"Saved · v{project['version']}")
+        expect(role).to_be_focused()
+        self.assertEqual(role.evaluate("el => [el.selectionStart, el.selectionEnd]"), [0, 5])
+        page.keyboard.press("f")
+        expect(role).to_have_value("f text")
+        expect(page.locator("#percent")).to_have_text(zoom)
+        page.keyboard.press("Control+s")
+        expect(page.locator("#status")).to_contain_text(f"Saved · v{project['version'] + 1}")
+        expect(page.locator("#project-name")).to_be_focused()
+        self.assertEqual(writes, ["POST", "PUT"])
+
     def test_canvas_card_menu_and_clipboard_scope(self):
         page=self.page
         page.locator('[data-node="review-writer"] .node').click(button='right')
@@ -555,7 +662,7 @@ class StudioBrowserTests(unittest.TestCase):
         expect(self.page.locator("#y")).to_have_value(str(y))
 
     def test_two_tabs_keep_winning_revision_and_preserve_unsaved_conflict(self):
-        self.save_new()
+        original = self.save_new()
         other = self.context.new_page()
         other.goto(self.page.url)
         other.locator('[data-node="search-planner"] .node').click()
@@ -564,16 +671,47 @@ class StudioBrowserTests(unittest.TestCase):
         self.selected_agent("search-planner")
         self.page.locator("#role").fill("Committed first editor")
         winner = self.save_draft()
-        with other.expect_response(lambda res: res.request.method == "PUT") as response:
-            other.locator("#save").click()
-        self.assertEqual(response.value.status, 409)
-        expect(other.locator("#conflict")).to_be_visible()
-        expect(other.locator("#role")).to_have_value("Unsaved second editor")
-        self.assertEqual(self.get_project(other), winner)
+
+        def check_draft():
+            expect(other.locator("#role")).to_have_value("Unsaved second editor")
+            expect(other.locator("#status")).to_have_text("Unsaved")
+            self.assertEqual(self.get_project(other), winner)
+
+        for key in ("Enter", "Escape", None):
+            with other.expect_response(lambda res: res.request.method == "PUT") as response:
+                if key == "Enter":
+                    other.locator("#role").press("Control+s")
+                else:
+                    other.locator("#save").click()
+            self.assertEqual(response.value.status, 409)
+            expect(other.locator("#conflict")).to_be_visible()
+            keep = other.locator("#keep-editing.primary")
+            expect(keep).to_have_text("Keep editing")
+            expect(keep).to_be_focused()
+            check_draft()
+            if key:
+                other.keyboard.press(key)
+                expect(other.locator("dialog")).to_be_hidden()
+                check_draft()
+                other.locator("#undo").click()
+                expect(other.locator("#role")).to_have_value(original["design"]["agents"]["search-planner"]["role"])
+                other.locator("#redo").click()
+                check_draft()
+
         copy = self.export_design("#copy", other)
         self.assertEqual(copy["agents"]["search-planner"]["role"], "Unsaved second editor")
-        other.locator("#reload").click()
+        other.once("dialog", lambda dialog: dialog.dismiss())
+        with other.expect_event("dialog") as canceled:
+            other.locator("#reload").click()
+        self.assertEqual(canceled.value.type, "confirm")
+        expect(other.locator("#conflict")).to_be_visible()
+        check_draft()
+        other.once("dialog", lambda dialog: dialog.accept())
+        with other.expect_event("dialog") as confirmed:
+            other.locator("#reload").click()
+        self.assertEqual(confirmed.value.type, "confirm")
         expect(other.locator("#role")).to_have_value("Committed first editor")
+        self.assertEqual(self.get_project(other), winner)
 
     def test_download_and_import_keep_raw_examples_and_reject_duplicate_keys(self):
         for name in ("task-review", "experiment-analysis", "parallel-review"):

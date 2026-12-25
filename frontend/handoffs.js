@@ -4,7 +4,10 @@ const tr = (en, ko) => language === 'ko' ? ko : en;
 const title = tr('Team handoffs','팀 인계');
 const states = {
   blocked:t('Blocked'), failed:t('Failed'), succeeded:t('Succeeded'),
-  skipped:tr('Not attempted','시도하지 않음')
+  skipped:tr('Not attempted','시도하지 않음'), unknown:tr('No record','기록 없음'),
+  recorded:tr('Output recorded','출력 기록됨'), final:tr('Final','최종 응답'),
+  running:t('Running'), stopping:t('Stopping'), stopped:t('Stopped'),
+  partial:tr('Partial output','부분 출력'), working:tr('Working','작업 중')
 };
 
 // The overlay belongs to the selected historical snapshot. Never store it on
@@ -12,28 +15,76 @@ const states = {
 let active;
 export function clearRun() { active = null; }
 
-export function traceRun(run) {
-  const {groups, channels} = run.design;
+export function canShowLiveOverlay(job) {
+  return ['parallel','delegate','sequential'].includes(job.mode ?? 'sequential') &&
+    ['running','stopping','stopped','failed','succeeded','blocked'].includes(job.status) &&
+    Array.isArray(job.path) && job.path.length > 0;
+}
+
+// Live paths select agents. Only sequential jobs use path order as an edge.
+// Each archived round has its own steps, without the current scheduler state.
+function liveRows(run) {
+  const {path,design,mode='sequential'} = run;
+  const rounds = run.loop ? run.rounds ?? [] : [];
+  const parents = new Map(path.map(target => [target,new Set()]));
+  for (const {source,target} of design.connections) {
+    if (parents.has(source)) parents.get(target)?.add(source);
+  }
+  const rows = [];
+  for (const [index,steps] of [...rounds,run.steps ?? []].entries()) {
+    const current = index === rounds.length;
+    const round = run.loop ? (current ? run.round ?? index+1 : index+1) : undefined;
+    const records = new Map(steps.map(step => [step.agent,step]));
+    for (const [i,target] of path.entries()) {
+      const step = records.get(target);
+      const partial = current && Object.hasOwn(run.partial ?? {},target) ? run.partial[target] : undefined;
+      const status = Object.hasOwn(states,step?.status) ? step.status
+        : step?.output != null ? 'recorded'
+        : current && run.skipped?.includes(target) ? 'skipped'
+        : current && run.running_agents?.includes(target) ? 'running'
+        : partial != null ? 'partial' : 'unknown';
+      const sources = [...parents.get(target)].filter(source => {
+        const parent = records.get(source);
+        if (!parent || status === 'skipped') return false;
+        if (mode === 'sequential' && source !== path[i-1]) return false;
+        return mode !== 'delegate' || (Array.isArray(parent.next) && parent.next.includes(target));
+      });
+      const upstream = sources.filter(source => records.get(source).output != null)
+        .map(source => ({source,output:records.get(source).output}));
+      rows.push({number:rows.length+1,round,target,status,sources,upstream,
+        request:step?.input, result:step?.output, error:step?.error, partial,
+        jobInput:i===0 ? run.input : undefined});
+    }
+  }
+  return rows;
+}
+
+function simulationRows(run) {
+  const {channels} = run.design;
   const path = run.handoff_preview?.path ?? run.path;
   const first = Object.hasOwn(channels,path[0]) ? 1 : 0;
-  const preflight = !run.live && run.status === 'failed' && !run.steps.length;
-  const rows = path.slice(first).map((target,i) => {
+  const preflight = run.status === 'failed' && !run.steps.length;
+  return path.slice(first).map((target,i) => {
     const source = path[i+first-1], step = run.steps[i];
     const failed = !preflight && i === run.steps.length && ['blocked','failed'].includes(run.status);
     return {
       number:i+1, source, target,
       status:step ? (target === step.agent ? 'succeeded' : 'failed') : failed ? run.status : 'skipped',
       request:step?.input ?? (failed || step ? run.steps[i-1]?.output ?? run.input : undefined),
-      inferred:run.live && step?.input == null,
       result:step?.output ?? (failed ? run.error : undefined),
       actual:step?.agent
     };
   });
+}
+
+export function traceRun(run) {
+  const {groups} = run.design;
+  const rows = run.live ? liveRows(run) : simulationRows(run);
   const teams = new Map();
   for (const row of rows) {
     const seen = new Set();
     for (const [key,group] of Object.entries(groups)) {
-      if (!group.agents.includes(row.target) && !group.agents.includes(row.source)) continue;
+      if (!group.agents.includes(row.target) && !(row.sources ?? [row.source]).some(source => group.agents.includes(source))) continue;
       let id = key;
       while (Object.hasOwn(groups,id) && !seen.has(id)) {
         seen.add(id);
@@ -47,15 +98,23 @@ export function traceRun(run) {
 }
 
 function summary(rows) {
-  return ['failed','blocked','succeeded','skipped'].find(state => rows.some(row => row.status === state));
+  const latest = rows.at(-1).round;
+  return ['failed','blocked','stopping','running','working','partial','stopped','unknown','recorded','final','succeeded','skipped']
+    .find(state => rows.some(row => row.round === latest && row.status === state));
 }
 
 function detail(rows,esc) {
   return rows.map(row => `<details class="handoff-detail" data-state="${row.status}">
-    <summary>${row.number}. ${row.source ? esc(row.source)+' → ' : ''}${esc(row.target)} · ${states[row.status]}</summary>
+    <summary>${row.round != null ? tr('Round','회차')+' '+esc(row.round)+' · ' : row.number+'. '}
+      ${row.sources ? esc(row.target) : (row.source ? esc(row.source)+' → ' : '')+esc(row.target)} · ${states[row.status]}</summary>
+    ${(row.sources || []).map(source => `<div class="handoff-edge">${tr('Graph','그래프')} · ${esc(source)} → ${esc(row.target)}</div>`).join('')}
+    ${row.jobInput != null ? `<h4>${t('Live input')}</h4><pre>${esc(row.jobInput)}</pre>` : ''}
+    ${(row.upstream || []).map(({source,output}) => `<h4>${tr('Upstream output','이전 단계 출력')} · ${esc(source)}</h4><pre>${esc(output)}</pre>`).join('')}
     ${row.actual && row.actual !== row.target ? `<p>${tr('Recorded agent','기록된 에이전트')} · ${esc(row.actual)}</p>` : ''}
-    ${row.request != null ? `<h4>${row.inferred ? tr('Handoff data (full prompt unavailable)','인계 데이터 (전체 프롬프트 없음)') : t('Input')}</h4><pre>${esc(row.request)}</pre>` : ''}
+    ${row.request != null ? `<h4>${t('Input')}</h4><pre>${esc(row.request)}</pre>` : ''}
     ${row.result != null ? `<h4>${t('Output')}</h4><pre>${esc(row.result)}</pre>` : ''}
+    ${row.partial != null ? `<h4>${states.partial}</h4><pre>${esc(row.partial)}</pre>` : ''}
+    ${row.error != null ? `<h4>${tr('Error','오류')}</h4><pre>${esc(row.error)}</pre>` : ''}
   </details>`).join('');
 }
 
@@ -70,7 +129,7 @@ function retryLink(box,run,{action,request,result}) {
 }
 
 export function showLiveOverlay({job,d,close,render,reopen}) {
-  if ((job.mode || 'sequential') !== 'sequential' || job.loop || !['failed','succeeded'].includes(job.status)) return;
+  if (!canShowLiveOverlay(job)) return;
   const run = {...job, design:structuredClone(d), live:true, retry_of:job.resumed_from};
   active = {...traceRun(run),render,reopen,result:() => reopen(job.id)};
   close();

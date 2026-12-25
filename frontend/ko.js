@@ -1,5 +1,14 @@
 // UI strings only. Never apply these substitutions to project content.
 export default {
+  "On Mac, use ⌘ instead of Ctrl.": "Mac에서는 Ctrl 대신 ⌘를 사용하세요.",
+  "Keep editing": "계속 편집",
+  "Return to simulation": "시뮬레이션으로 돌아가기",
+  "Discard my edits and open latest version": "내 변경 사항을 버리고 최신 버전 열기",
+  "Discard my edits and open latest version?": "내 변경 사항을 버리고 최신 버전을 여시겠어요?",
+  "Compare skill assignments": "스킬 할당 비교",
+  "Local version": "내 버전",
+  "Saved version": "저장된 버전",
+  "No skill version changes.": "스킬 버전 변경 사항이 없습니다.",
   "Edit cards": "카드 편집",
   "Copy": "복사",
   "Cut": "잘라내기",
@@ -455,6 +464,7 @@ export default {
   "History": "실행 기록",
   "OpenClaw deployment and live runs": "OpenClaw 배포 및 실제 실행",
   "Guide and shortcuts": "사용 안내 및 단축키",
+  "Help (?)": "도움말 (?)",
   "Help": "도움말",
   "Design canvas": "설계 캔버스",
   "Add your first agent": "첫 에이전트를 추가하세요",

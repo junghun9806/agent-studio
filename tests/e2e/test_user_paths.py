@@ -1,7 +1,10 @@
 """End-to-end user paths through the local editor, without live model calls."""
 import unittest
 
-import test_browser as browser
+if __package__:
+    from . import test_browser as browser
+else:
+    import test_browser as browser
 
 
 @unittest.skipIf(browser.sync_playwright is None, "Python Playwright is not installed")

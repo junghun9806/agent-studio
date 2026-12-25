@@ -10,3 +10,7 @@
 .department [data-handoff=skipped] { box-shadow: inset 0 -3px var(--line); }
 #tree-items .handoff-status:is([data-state=blocked],[data-state=failed]),
 .handoff-detail:is([data-state=blocked],[data-state=failed]) { color: var(--danger); background: #fff2f3; border-color: var(--danger); }
+.handoff-edge { margin-top: 6px; font-size: 12px; }
+.department [data-handoff=unknown] { box-shadow: inset 0 -3px var(--line); }
+.handoff-detail[data-state=unknown] { border-left-style: dashed; }
+#tree-items .handoff-status[data-state=unknown] { color: inherit; }

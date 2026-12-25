@@ -84,32 +84,27 @@ export async function policyDialog({d,project,dirty,request,dialog,action,esc,me
   const check = (name,value,label,on) => `<label><input type="checkbox" name="${name}" value="${esc(value)}" ${on?'checked':''}>${esc(label)}</label>`;
   const options = list => list.map(id=>`<option value="${esc(id)}">${esc(id)}</option>`).join('');
   const group = html => `<div class="team-grid">${html}</div>`;
-  function show({version,project_version,live_authorized,policy:p,members,history}) {
-    if (project_version !== project.version)
-      return message(l('The project changed. Reopen it before editing team permissions.',
-        '프로젝트가 변경되었습니다. 팀 권한을 수정하려면 프로젝트를 다시 여세요.'),true);
+  const projectChanged = l('The project changed. Reopen it before editing team permissions.',
+    '프로젝트가 변경되었습니다. 팀 권한을 수정하려면 프로젝트를 다시 여세요.');
+  function show(initial) {
+    if (initial.project_version !== project.version) return message(projectChanged,true);
+    let {version,policy:p} = initial;
     const fields = (name,spec) => group(Object.entries(spec).map(([key,[label,min,max]]) =>
       `<label>${label}<input required type="number" name="${key}" min="${min}" max="${max}" value="${esc(p[name][key])}"></label>`).join(''));
     const numbers = spec => Object.fromEntries(Object.keys(spec).map(key=>[key,form.elements[key].valueAsNumber]));
     const selected = name => Array.from(form.querySelectorAll(`[name="${name}"]:checked`),el=>el.value);
     const roster = map => Object.entries(map).map(([id,role])=>esc(id)+' · '+esc(role)).join(', ') || '∅';
-    const revisions = [...history].sort((a,b)=>b.version-a.version);
-    const current = revisions.find(r=>r.decisions?.length);
-    showSnapshot(project,current?.decisions,title);
     dialog(title,`<div id="team-policy">
       ${dirty?`<p>${l('Controls use the saved design.','저장된 설계를 기준으로 관리합니다.')}</p>`:''}
-      <div class="row"><strong>v${esc(version)} · ${p.paused?l('Paused','일시 중지됨'):p.enabled?l('Enabled','사용 중'):l('Off','꺼짐')}</strong>
-      <button class="outline" id="team-pause">${p.paused?l('Resume','재개'):l('Pause','일시 중지')}</button>
+      <div class="row"><strong id="team-status" role="status" aria-atomic="true"></strong>
+      <button class="outline" id="team-pause"></button>
+      <button class="outline" id="team-refresh" hidden>${l('Refresh status','상태 새로고침')}</button>
       <button id="team-reconcile" class="outline">${l('Clean up interrupted OpenClaw registrations','중단된 OpenClaw 등록 정리')}</button></div>
-      ${p.enabled && !p.paused && !live_authorized ? `<p>${l('Simulation only. Save again from the private live URL to authorize live changes.',
-        '시뮬레이션 전용입니다. 실제 변경을 허용하려면 비공개 실행 URL에서 다시 저장하세요.')}</p>` : ''}
+      <p id="team-draft" role="status"></p>
+      <p id="team-authorization" hidden>${l('Simulation only. Save again from the private live URL to authorize live changes.',
+        '시뮬레이션 전용입니다. 실제 변경을 허용하려면 비공개 실행 URL에서 다시 저장하세요.')}</p>
       <p role="status" id="team-states"></p>
-      <p>${l('Persistent members','유지 중인 구성원')} · ${roster(members)}</p>
-      <details id="team-log"><summary>${l('Team history and restoration','팀 기록 및 복원')}</summary>
-        ${revisions.map(r=>`<article><strong>v${esc(r.version)} · ${esc(r.reason)}</strong>
-          <p>${roster(r.members)}</p>${(r.decisions||[]).map(event=>detail(event,esc)).join('')}
-          ${r.version<version?`<button class="outline" data-restore-team="${esc(r.version)}">${l('Restore membership','구성원 복원')} · v${esc(r.version)}</button>`:''}</article>`).join('')}
-      </details>
+      <div id="team-members"></div>
       <form id="team-settings">
         ${check('enabled','1',l('Enable automatic team changes','자동 팀 변경 허용'),p.enabled)}
         <h3>${l('Agents allowed to manage the team','팀 관리 권한을 부여할 에이전트')}</h3>
@@ -156,15 +151,83 @@ export async function policyDialog({d,project,dirty,request,dialog,action,esc,me
       put({...p,enabled:form.elements.enabled.checked,persistent:form.elements.persistent.checked,
         managers:selected('managers'),roles:selected('roles'),limits:numbers(limits),criteria:numbers(criteria)});
     };
-    root.querySelector('#team-pause').onclick = ()=>put({...p,paused:!p.paused});
+    const pause = root.querySelector('#team-pause');
+    const refresh = root.querySelector('#team-refresh');
+    const status = root.querySelector('#team-status');
+    const inputs = [...form.querySelectorAll('input')];
+    const changed = input => input.type === 'checkbox'
+      ? input.checked !== input.defaultChecked : input.value !== input.defaultValue;
+    function markDraft() {
+      root.querySelector('#team-draft').textContent = inputs.some(changed)
+        ? l('Unsaved policy changes','저장하지 않은 정책 변경 사항') : '';
+    }
+    form.oninput = markDraft;
+    // Keep the form and preview mounted. On refresh only untouched fields
+    // follow the server, so saving a draft won't revert unrelated edits.
+    function updatePolicy(next) {
+      version = next.version;
+      p = next.policy;
+      for (const input of inputs) {
+        const edited = changed(input);
+        const key = input.name;
+        if (input.type === 'checkbox') {
+          input.defaultChecked = Array.isArray(p[key]) ? p[key].includes(input.value) : p[key];
+          if (!edited) input.checked = input.defaultChecked;
+        } else {
+          input.defaultValue = p.limits[key] ?? p.criteria[key];
+          if (!edited) input.value = input.defaultValue;
+        }
+      }
+      markDraft();
+      status.textContent = `v${version} · ${p.paused?l('Paused','일시 중지됨'):p.enabled?l('Enabled','사용 중'):l('Off','꺼짐')}`;
+      pause.textContent = p.paused ? l('Resume','재개') : l('Pause','일시 중지');
+      refresh.hidden = true;
+      root.querySelector('#team-authorization').hidden = !p.enabled || p.paused || next.live_authorized;
+      root.querySelector('#team-output').replaceChildren();
+      const revisions = [...next.history].sort((a,b)=>b.version-a.version);
+      showSnapshot(project,revisions.find(r=>r.decisions?.length)?.decisions,title);
+      root.querySelector('#team-members').innerHTML = `
+      <p>${l('Persistent members','유지 중인 구성원')} · ${roster(next.members)}</p>
+      <details id="team-log"><summary>${l('Team history and restoration','팀 기록 및 복원')}</summary>
+        ${revisions.map(r=>`<article><strong>v${esc(r.version)} · ${esc(r.reason)}</strong>
+          <p>${roster(r.members)}</p>${(r.decisions||[]).map(event=>detail(event,esc)).join('')}
+          ${r.version<version?`<button class="outline" data-restore-team="${esc(r.version)}">${l('Restore membership','구성원 복원')} · v${esc(r.version)}</button>`:''}</article>`).join('')}
+      </details>`;
+      root.querySelectorAll('[data-restore-team]').forEach(button=>button.onclick=()=>{
+        const target = Number(button.dataset.restoreTeam);
+        if (confirm(l('Restore membership? Save the policy again to authorize live changes.','구성원을 복원하시겠습니까? 실제 변경을 허용하려면 정책을 다시 저장하세요.')))
+          perform(async()=> show(await request(url+'/restore',{version,target})));
+      });
+    }
+    updatePolicy(initial);
+    function changePause(readOnly) {
+      if (pause.disabled) return;
+      perform(async()=>{
+        pause.disabled = refresh.disabled = true;
+        status.textContent = readOnly ? l('Refreshing…','새로고침 중…')
+          : p.paused ? l('Resuming…','재개 중…') : l('Pausing…','일시 중지 중…');
+        try {
+          const next = readOnly ? await request(url)
+            : await request(url,{version,policy:{...p,paused:!p.paused}},'PUT');
+          if (next.project_version !== project.version) throw new Error(projectChanged);
+          updatePolicy(next);
+        } catch (error) {
+          status.textContent = p.paused ? l('Resume unconfirmed','재개 여부를 확인하지 못했습니다.')
+            : l('Pause unconfirmed','일시 중지 여부를 확인하지 못했습니다.');
+          refresh.hidden = false;
+          markDraft();
+          throw error;
+        } finally {
+          pause.disabled = refresh.disabled = false;
+          (refresh.hidden ? pause : refresh).focus();
+        }
+      });
+    }
+    pause.onclick = ()=>changePause(false);
+    refresh.onclick = ()=>changePause(true);
     root.querySelector('#team-reconcile').onclick = ()=>perform(async()=>{
       const {states} = await request(url+'/reconcile',{});
       root.querySelector('#team-states').textContent = Object.entries(states).map(([id,state])=>id+' · '+state).join(', ') || l('No tracked registrations','관리 중인 등록 없음');
-    });
-    root.querySelectorAll('[data-restore-team]').forEach(button=>button.onclick=()=>{
-      const target = Number(button.dataset.restoreTeam);
-      if (confirm(l('Restore membership? Save the policy again to authorize live changes.','구성원을 복원하시겠습니까? 실제 변경을 허용하려면 정책을 다시 저장하세요.')))
-        perform(async()=> show(await request(url+'/restore',{version,target})));
     });
     const preview = root.querySelector('#team-preview');
     const {actor,need,role,skill} = preview.elements;

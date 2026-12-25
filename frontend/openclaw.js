@@ -1,6 +1,6 @@
 import { teamHistory } from './automation.js';
 import { mountPlan, routingHistory } from './routing.js';
-import { showLiveOverlay } from './handoffs.js';
+import { canShowLiveOverlay, showLiveOverlay } from './handoffs.js';
 import { language, t } from './i18n.js';
 import { maxTokens, options as loopOptions, bindPolicy, reviewActions, reasonLabel } from './loop.js';
 import { icon } from './icons.js';
@@ -445,9 +445,8 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     const control = $('#oc-control');
     content.dataset.status = job.status;
     const overlay = $('#oc-overlay');
-    overlay.hidden = !(current(job) && !job.loop && (job.mode || 'sequential') === 'sequential' &&
-      ['succeeded','failed'].includes(job.status) && Object.keys(d.groups).length);
-    overlay.onclick = () => showLiveOverlay({job:{mode:'sequential',...job},d,close,render,reopen});
+    overlay.hidden = !(current(job) && Object.keys(d.groups).length && canShowLiveOverlay(job));
+    overlay.onclick = overlay.hidden ? null : () => showLiveOverlay({job,d,close,render,reopen});
     const planned = job.route && !job.steps.some(step => step.route)
       ? [{agent:job.route.agent,route:job.route}] : job.steps;
     $('#oc-plan-history').innerHTML = routingHistory({steps:planned},esc);

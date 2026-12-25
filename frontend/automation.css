@@ -21,3 +21,6 @@
 #team-policy input[type=checkbox] { width: auto; margin: 0 8px 0 0; accent-color: var(--blue); }
 #team-policy .row { flex-wrap: wrap; justify-content: flex-start; margin-top: 14px; }
 #team-policy h3 { border-top: 1px solid var(--line); padding-top: 14px; }
+#team-draft:empty { margin: 0; }
+#team-draft, #team-status { overflow-wrap: anywhere; }
+#team-draft { font-weight: 600; }

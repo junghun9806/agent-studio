@@ -191,6 +191,19 @@ nav hr { border: 0; border-top: 1px solid var(--line); width: 40px; margin: 5px 
 #tools, .toolbar { gap: 3px; padding: 5px; }
 .toolbar i { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
 #tools { top: 20px; left: 20px; }
+.toolbar button[title]:focus-visible::after {
+  content: attr(title);
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: white;
+  font-size: 12px;
+  pointer-events: none;
+}
+#zoom button[title]:focus-visible::after { top: auto; bottom: calc(100% + 6px); }
 #toggle { right: 20px; top: 20px; padding: 13px; }
 #counts {
   top: 34px;
@@ -394,6 +407,12 @@ dialog::backdrop { background: #14244145; }
 #body > :first-child,  #body form > :first-child { margin-top: 0; }
 #body > .row { flex-wrap: wrap; }
 #body > .row button { flex: 1; }
+#body .recovery-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#body .recovery-actions button { margin: 0; white-space: normal; }
+#body .recovery-actions button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 #body .entry {
   width: 100%;
   justify-content: flex-start;
@@ -465,15 +484,13 @@ dialog #error { position: static; transform: none; max-width: 100%; margin: 0 20
   }
 }
 @media (max-width: 640px) {
-  header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; padding: 10px 12px 6px; }
+  header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; padding: 6px 12px 10px; }
   .brand { border: 0; padding: 0; }
   .brand b { display: block; }
   .brand svg { width: 26px; height: 26px; }
-  .project { grid-column: 1; grid-row: 2; }
-  #status { grid-column: 2; grid-row: 2; justify-content: flex-end; }
-  .actions { grid-column: 2; grid-row: 1; }
-  #save span { display: none; }
-  #save, #run { padding-inline: 9px; }
+  .actions { grid-column: 1 / -1; margin: 0; }
+  #language { margin-right: auto; }
+  #language, #save, #run { padding-inline: 9px; }
   main { flex-direction: column; }
   nav {
     order: 1;
@@ -497,11 +514,12 @@ dialog #error { position: static; transform: none; max-width: 100%; margin: 0 20
   .dialog-head { padding: 10px 12px 10px 16px; }
 }
 @media (max-width: 450px) {
-  .brand { font-size: 14px; }
-  .brand b { white-space: normal; line-height: 1.15; }
-  .brand span { display: block; }
+  .brand b { display: none; }
   .actions { gap: 4px; }
-  #download { padding: 6px; margin: 0; }
+  .actions button { gap: 5px; }
+  #download { margin: 0; }
+  #save, #run { flex: 1; padding-inline: 6px; }
+  #body .recovery-actions { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-height: 500px) {
   #minimap { display: none; }

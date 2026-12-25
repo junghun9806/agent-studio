@@ -1,7 +1,7 @@
 import { drawRoutes } from './canvasRoutes.js';
 import { removalPreview, membershipPreview } from './organization.js';
 import { mountOverlay, showRun, decorateTeams, clearRun, addTeamSteps } from './handoffs.js';
-import { mountRouting, routingHistory, mountPlan } from './routing.js';
+import { bindRoutingClose, mountRouting, routingHistory, mountPlan } from './routing.js';
 import { policyDialog, teamHistory, teamCanvas } from './automation.js';
 import { teamBoard } from './board.js';
 import { t, language, setupLanguage } from './i18n.js';
@@ -60,7 +60,9 @@ function message(msg, error = false) {
   box.hidden = false;
   messageTimer = setTimeout(() => box.hidden = true, error ? 9000 : 3000);
 }
-function dialog(title, content) {
+function dialog(title, content, description) {
+  if (description) modal.setAttribute('aria-describedby',description);
+  else modal.removeAttribute('aria-describedby');
   $('#error').hidden = true;
   $('#title').textContent = title;
   body.innerHTML = content;
@@ -72,8 +74,7 @@ function close() {
   $('#error').hidden = true;
   modal.close();
 }
-$('#close').onclick = close;
-modal.oncancel = e => { if (busy) e.preventDefault(); };
+bindRoutingClose(modal,$('#close'),close,()=>busy);
 // Keep the launch secret out of HTTP URLs, project files, and project hashes.
 if (location.hash.startsWith('#access=')) {
   window.sessionStorage.setItem('studioAccess', location.hash.slice(8));
@@ -91,13 +92,13 @@ async function request(url, payload, method = 'POST') {
   if (!res.ok) throw Object.assign(new Error(data.error || res.statusText),{status:res.status});
   return data;
 }
-async function action(fn) {
+async function action(fn, recover) {
   if (busy) return;
   busy = true;
   document.body.classList.add('waiting');
   try { await fn(); }
   catch (e) {
-    if (e.status === 409) conflict(e.message);
+    if (e.status === 409) conflict(e.message,recover);
     else message(e.message,true);
   } finally {
     busy = false;
@@ -108,7 +109,8 @@ async function action(fn) {
 function updateStatus() {
   dirty = JSON.stringify(d) !== baseline;
   $('#status').className = dirty ? 'dirty' : '';
-  $('#status').innerHTML = dirty ? t("Unsaved") : project ? icon('check')+t("Saved · v")+project.version : t("New design");
+  const state = dirty ? t("Unsaved") : project ? t("Saved · v")+project.version : t("New design");
+  if ($('#status').textContent !== state) $('#status').innerHTML = (!dirty && project ? icon('check') : '') + state;
   $('#undo').disabled = !undo.length;
   $('#redo').disabled = !redo.length;
   $('#project-name').style.width = Math.max(70, Math.min(320, 22 + Array.from(d.name).reduce((n,c) => n+(c.charCodeAt(0)>127 ? 16 : 8.7),0)))+'px';
@@ -213,6 +215,8 @@ $('#import-file').onchange = e => {
   });
 };
 async function save() {
+  // Inputs update the design synchronously. Start a fresh undo group without blurring.
+  pending = null;
   const p = project ? await request(projects+'/'+project.id,{version:project.version,design:d},'PUT') :
     await request(projects,d);
   setProject(p);
@@ -220,6 +224,9 @@ async function save() {
   updateStatus();
   message(t("Project saved."));
 }
+$('#save').onmousedown = e => {
+  if (e.button === 0 && document.activeElement?.matches('aside textarea,aside input,#project-name')) e.preventDefault();
+};
 $('#save').onclick = () => action(save);
 function runtimeDialog(model,jobId) {
   openClaw({
@@ -241,12 +248,44 @@ function download() {
   setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 }
 $('#download').onclick = download;
-function conflict(detail) {
-  dialog(t("Saved version changed"),`<p id="conflict">${esc(detail)}</p><p>${t("Your edits are still here. Opening the latest version discards them.")}</p>
-    <div class="row"><button class="outline" id="copy">${t("Download JSON copy")}</button>
-    <button class="primary" id="reload">${t("Open latest version")}</button></div>`);
+function assignmentDiff(latest) {
+  const rows = [];
+  for (const id of new Set([...Object.keys(d.agents), ...Object.keys(latest.agents)])) {
+    const local = d.agents[id]?.skill_refs || {};
+    const saved = latest.agents[id]?.skill_refs || {};
+    for (const key of new Set([...Object.keys(local), ...Object.keys(saved)])) {
+      const left = Object.hasOwn(local,key) ? local[key] : null;
+      const right = Object.hasOwn(saved,key) ? saved[key] : null;
+      if (left !== right) rows.push(`<article><strong>${esc(id)} · ${esc(key)}</strong>
+        <div>${t("Local version")} · ${esc(left ?? t("Unassigned"))}</div>
+        <div>${t("Saved version")} · ${esc(right ?? t("Unassigned"))}</div></article>`);
+    }
+  }
+  return rows.join('') || t("No skill version changes.");
+}
+function conflict(detail, recover) {
+  dialog(t("Saved version changed"),`<p id="conflict">${esc(detail)}</p>
+    <p id="conflict-warning">${t("Your edits are still here. Opening the latest version discards them.")}</p>
+    <div class="row recovery-actions">
+      <button class="primary" id="keep-editing">${t("Keep editing")}</button>
+      ${recover ? `<button class="outline" id="return-simulation">${t("Return to simulation")}</button>` : ''}
+      <button class="outline" id="copy">${t("Download JSON copy")}</button>
+      ${project ? `<button class="outline" id="compare-skills">${t("Compare skill assignments")}</button>
+        <button class="outline" id="reload">${t("Discard my edits and open latest version")}</button>` : ''}
+    </div><div id="skill-diff" role="status"></div>`,'conflict conflict-warning');
+  $('#keep-editing').onclick = close;
+  if (recover) $('#return-simulation').onclick = recover;
   $('#copy').onclick = download;
-  $('#reload').onclick = () => openProject(project.id);
+  if (!project) return;
+  $('#reload').onclick = () => {
+    if (confirm(t("Discard my edits and open latest version?"))) openProject(project.id);
+    else $('#keep-editing').focus();
+  };
+  $('#compare-skills').onclick = () => action(async () => {
+    const latest = await request(projects+'/'+encodeURIComponent(project.id));
+    $('#error').hidden = true;
+    $('#skill-diff').innerHTML = assignmentDiff(latest.design);
+  });
 }
 window.addEventListener('beforeunload',e => {
   if (dirty) { e.preventDefault(); e.returnValue = ''; }
@@ -1165,14 +1204,17 @@ function runDialog(path=suggestedPath(d), input='', initialRoute, retryOf) {
     path.push(d.connections.find(e=>e.source===source && agent(d,e.target))?.target || Object.keys(d.agents)[0]);
     steps();
   };
-  $('#execute').onclick = () => action(async () => {
+  $('#execute').onclick = () => {
     const input = $('#run-input').value;
     const routing = plan.payload();
-    if (!project || dirty) await save();
-    result(await request(projects+'/'+project.id+'/runs',{
-      version:project.version,path,input,...routing,...(retryOf ? {retry_of:retryOf} : {})
-    }));
-  });
+    const submittedPath = [...path];
+    action(async () => {
+      if (!project || dirty) await save();
+      result(await request(projects+'/'+project.id+'/runs',{
+        version:project.version,path:submittedPath,input,...routing,...(retryOf ? {retry_of:retryOf} : {})
+      }));
+    }, () => runDialog(submittedPath,input,routing.route,retryOf));
+  };
 }
 $('#run').onclick = () => runDialog();
 function result(run) {
@@ -1208,7 +1250,7 @@ $('#history').onclick = () => action(async () => {
 });
 $('#help').onclick = () => dialog(t("Guide"),`<h3>${t("Canvas")}</h3><p>${t("Drag a node or edit its X and Y coordinates. Click its right port or drag it to another node to connect them. Select an arrow to edit its input and output.")}</p>
   <p>${t("Drag empty space to select cards. Shift-click to toggle a card. Use the hand to pan. Drop agents on a group name to add membership only.")}</p>
-  <h3>${t("Shortcuts")}</h3>
+  <h3>${t("Shortcuts")}</h3><p>${t("On Mac, use ⌘ instead of Ctrl.")}</p>
   <p>${t("Right-click a card or open Edit cards. Card copies stay in this project until reload.")}</p>
   <p>${t("Ctrl+C / X / V Copy, cut, paste · Ctrl+D Duplicate · Ctrl+A Select all · Ctrl+G Create group")}</p>
   <p>${t("F2 Rename · Arrows Move · Shift + arrows Move by 10 · Esc Cancel or deselect")}</p><p>${t("V Select · H Pan · F Fit · Delete Remove")}</p><p>${t("Ctrl + S Save · Ctrl + Z Undo · Ctrl + Shift + Z Redo")}</p>
@@ -1283,9 +1325,13 @@ editMenu.onfocusout=e=>{
 window.addEventListener('blur',hideEditMenu);
 document.onkeydown = e => {
   if (e.key==='Escape' && drag) return cancelGesture();
-  if (modal.open || busy || !d || e.isComposing || drag || e.defaultPrevented || e.altKey) return;
+  if (modal.open || !d || e.isComposing || drag || e.defaultPrevented || e.altKey) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = (/^Key[A-Z]$/.test(e.code) && !/^[a-z]$/i.test(e.key) ? e.code.slice(3) : e.key).toLowerCase();
+  if (busy) {
+    if (mod && key==='s' && !e.shiftKey) e.preventDefault();
+    return;
+  }
   if (!editMenu.hidden) {
     if (key==='escape') {
       hideEditMenu();
@@ -1304,8 +1350,8 @@ document.onkeydown = e => {
   }
   if (mod && key==='s' && !e.shiftKey) {
     e.preventDefault();
-    document.activeElement?.blur();
-    return $('#save').click();
+    if (!e.repeat) $('#save').click();
+    return;
   }
   if (e.target.matches?.('input,textarea,select') || e.target.isContentEditable) {
     if (e.key==='Enter' && e.target.matches('aside input,#project-name')) {
@@ -1313,6 +1359,10 @@ document.onkeydown = e => {
       e.target.blur();
     }
     return;
+  }
+  if (!mod && key==='?') {
+    e.preventDefault();
+    return $('#help').click();
   }
   if (key==='escape') return chooseMany([]);
   const ids = selectedIds();

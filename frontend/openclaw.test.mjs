@@ -45,7 +45,11 @@ function select(selector,value) {
   $(selector).dispatchEvent(new Event('change',{bubbles:true}));
 }
 globalThis.fetch = async (url,options={}) => {
-  if (url==='/examples/parallel-review.json') return Response.json(JSON.parse(readFileSync('agent-designer'+url)));
+  if (url==='/examples/parallel-review.json') {
+    const parallel = JSON.parse(readFileSync('agent-designer'+url));
+    parallel.groups.review = {name:'Review', agents:['methods','evidence']};
+    return Response.json(parallel);
+  }
   if (url.startsWith('/examples/')) return Response.json(example);
   if (url==='/api/projects') {
     if (!options.body) return Response.json({projects:[]});
@@ -248,10 +252,16 @@ assert.deepEqual(calls.at(-1),['run',{...revision,path:job.path,input:'topic',mo
 assert.equal($('#oc-partial img'),null);
 assert.match($('#oc-partial').textContent,/part <img>/);
 assert.match($('#oc-progress').textContent,/methods/);
+assert.ok(!$('#oc-overlay').hidden);
 Object.assign(job,{status:'failed',partial:{},running_agents:[],error:'test failure'});
 await poll();
 assert.equal($('#oc-resume').hidden,false);
 assert.equal($('#oc-partial').textContent,'');
+assert.ok(!$('#oc-overlay').hidden);
+await click('#oc-overlay');
+assert.ok(!modal.open);
+assert.match($('.handoff-bar').textContent,/Failed/);
+await click('.handoff-bar button');
 await click('#oc-resume');
 assert.deepEqual(calls.at(-1),['jobs/j1/resume',{}]);
 assert.equal($('#oc-resume').hidden,true);
@@ -259,12 +269,17 @@ await click('#oc-run');
 select('#oc-mode','parallel');
 await click('#oc-loop');
 assert.equal($('#oc-bounds').hidden,false);
+fill('#oc-input','topic');
 fill('#oc-thresholds','accuracy=95, clarity=85');
 const loop={max_rounds:5,max_seconds:7200,max_tokens:1000000,thresholds:{accuracy:95,clarity:85}};
+const reviewed = [...job.steps,{agent:'methods',output:'analysis'}];
+Object.assign(job,{error:null,rounds:[[...reviewed,{agent:'editor',output:'revise'}]],
+  steps:[...reviewed,{agent:'editor',output:'passed'}]});
 Object.assign(job,{roadmap_budget:{max_tasks:5,task_number:3},status:'succeeded',stop_reason:'passed',round:2,loop,tokens_used:45,reviews:[{round:1,reason:'retry'}],outcome:'author_review'});
 await click('#oc-execute');
 assert.deepEqual(calls.at(-1)[1].loop,loop);
 assert.match($('#oc-review').textContent,/Task 3\/5 · 2\/5 review round/);
+assert.ok(!$('#oc-overlay').hidden);
 delete job.roadmap_budget;
 assert.match($('#oc-review').textContent,/Awaiting user approval/);
 await click('#oc-approve');
@@ -297,6 +312,8 @@ await click('#oc-continue');
 assert.equal(calls.at(-1)[0],'jobs/j1/continue');
 assert.equal(calls.at(-1)[1].note,'cite sources');
 delete job.loop;
+delete job.rounds;
+delete job.round;
 await click('#oc-run');
 select('#oc-mode','delegate');
 Object.assign(job,{mode:'delegate',path:full,status:'succeeded',stream:false,error:null,
@@ -306,8 +323,13 @@ await click('#oc-execute');
 assert.deepEqual(calls.at(-1),['run',{...revision,path:full,input:'topic',mode:'delegate',stream:false}]);
 assert.match($('#oc-progress').textContent,/Skipped · evidence, editor/);
 assert.match($('#oc-results').textContent,/Delegated to · methods/);
+assert.ok(!$('#oc-overlay').hidden);
 await click('#oc-jobs');
 assert.match($('[data-job]').textContent,/Selective delegation/);
+job.version++;
+await click('[data-job]');
+assert.ok($('#oc-overlay').hidden);
+assert.equal($('#oc-overlay').onclick,null);
 await click('#close');
 window.close();
 console.log('OpenClaw DOM checks passed');

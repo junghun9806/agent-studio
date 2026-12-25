@@ -147,6 +147,32 @@ export function mountRouting(ctx) {
   });
 }
 
+export function bindRoutingClose(modal,button,close,isBusy) {
+  function requestClose(event) {
+    if (isBusy()) return event.preventDefault();
+    const editor = modal.querySelector('#task-editor[data-dirty]');
+    if (!editor) {
+      if (event.type==='click') close();
+      return;
+    }
+    event.preventDefault();
+    const prompt = modal.querySelector('#task-discard');
+    const keep = prompt.querySelector('#task-keep');
+    if (!prompt.hidden) return keep.click();
+    const previous = editor.contains(document.activeElement) ? document.activeElement : editor.querySelector('#task-choice');
+    editor.hidden = true;
+    prompt.hidden = false;
+    keep.onclick = ()=>{
+      prompt.hidden = true;
+      editor.hidden = false;
+      previous.focus();
+    };
+    prompt.querySelector('#task-drop').onclick = close;
+    keep.focus();
+  }
+  button.onclick = modal.oncancel = requestClose;
+}
+
 function editTask({id,d,dialog,action,request,esc,apply,simulate}) {
   let draft = structuredClone(d);
   dialog(tr('Task routing','작업 경로')+' · '+id,`<section class="route-editor" id="task-editor">
@@ -170,7 +196,14 @@ function editTask({id,d,dialog,action,request,esc,apply,simulate}) {
     <div class="route-actions"><button class="outline" id="task-preview">${tr('Preview','미리보기')}</button>
       <button id="task-apply" class="primary" disabled>${tr('Apply edits','수정 적용')}</button>
       <button id="task-simulate" class="primary" disabled>${tr('Simulate','시뮬레이션')}</button></div>
-    <div id="task-report" aria-live="polite"></div></section>`);
+    <div id="task-report" aria-live="polite"></div></section>
+    <section id="task-discard" class="route-editor" hidden role="alertdialog" aria-labelledby="task-question">
+      <strong id="task-question">${tr('Discard unapplied routing edits?','적용하지 않은 작업 경로 수정을 버릴까요?')}</strong>
+      <div class="route-actions">
+        <button class="outline" id="task-keep">${tr('Keep editing','계속 편집')}</button>
+        <button id="task-drop">${tr('Discard','버리기')}</button>
+      </div>
+    </section>`);
   const root = document.querySelector('#task-editor');
   const get = key=>root.querySelector('#'+key);
   const select = get('task-choice'), rule = get('task-rule'), ref = get('task-ref');
@@ -179,6 +212,7 @@ function editTask({id,d,dialog,action,request,esc,apply,simulate}) {
   const selected = ()=>options[select.value];
   function invalidate() {
     revision++;
+    root.toggleAttribute('data-dirty',dirty);
     report.replaceChildren();
     confirm.disabled = run.disabled = true;
     get('remove-ref').hidden = selected().kind!=='skill' || !Object.hasOwn(draft.agents[id].skill_refs || {},selected().skill);

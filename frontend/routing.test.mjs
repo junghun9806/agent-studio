@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { assignReference, mountPlan, mountRouting, routingHistory, chartComparison } from './routing.js';
+import { bindRoutingClose, assignReference, mountPlan, mountRouting, routingHistory, chartComparison } from './routing.js';
 
 const { JSDOM } = createRequire(import.meta.url)('jsdom');
 const { window } = new JSDOM('<aside></aside><main></main>');
@@ -100,4 +100,70 @@ test('history needs evidence and charts show zero costs without embedding active
   assert.equal($('main script'),null);
   assert.match($('main').textContent,/Model calls 0/);
   assert.match($('main').textContent,/Source · Fail/);
+});
+
+for (const trigger of ['Escape','Close']) {
+  test(trigger+' protects assignments and preserves the draft until explicit discard',async()=>{
+    const before = structuredClone(d);
+    const main = $('main');
+    main.innerHTML = '<dialog open><button id="close">Close</button><div id="body"></div></dialog>';
+    const modal = $('dialog');
+    let applied, preview;
+    bindRoutingClose(modal,$('#close'),()=>modal.removeAttribute('open'),()=>false);
+    const dismiss = ()=>{
+      if (trigger==='Close') $('#close').click();
+      else {
+        const event = new window.Event('cancel',{cancelable:true});
+        if (modal.dispatchEvent(event)) modal.removeAttribute('open');
+      }
+    };
+    $('aside').replaceChildren();
+    mountRouting({kind:'agent',id:'analyst',box:$('aside'),d,esc,
+      dialog(title,html){ $('#body').innerHTML = html; },
+      action:fn=>fn(),apply:next=>{ applied=next; },
+      request:async(url,body)=>{
+        preview = structuredClone(body);
+        return {...body.route,reason:'Selected',rules:[],available:[],handoffs:[],files:[],conflicts:[]};
+      }});
+    $('#edit-route').click();
+    $('#assign-ref').click();
+    dismiss();
+    assert.ok(modal.open);
+    assert.equal(document.activeElement,$('#task-keep'));
+    $('#task-keep').click();
+    assert.equal($('#task-editor').hidden,false);
+    assert.match($('#task-choice').selectedOptions[0].textContent,/chart @ 1/);
+    $('#task-apply').click();
+    assert.equal(applied,undefined);
+    await $('#task-preview').onclick();
+    assert.deepEqual(preview.route,{kind:'skill',skill:'chart'});
+    assert.deepEqual(preview.design.agents.analyst.skill_refs,{chart:'1'});
+    assert.equal($('#task-apply').disabled,false);
+    $('#task-rule').value = 'Review first';
+    $('#task-rule').dispatchEvent(new window.Event('input'));
+    assert.ok($('#task-apply').disabled && $('#task-simulate').disabled);
+    dismiss();
+    assert.equal($('#task-discard').hidden,false);
+    $('#task-drop').click();
+    assert.equal(modal.open,false);
+    assert.equal(applied,undefined);
+    assert.deepEqual(d,before);
+  });
+}
+
+test('ordinary and clean dialogs retain native Escape and respect busy state',()=>{
+  $('main').innerHTML = '<dialog open><button id="close">Close</button><section id="task-editor"></section></dialog>';
+  const modal = $('dialog');
+  let busy = true;
+  bindRoutingClose(modal,$('#close'),()=>modal.removeAttribute('open'),()=>busy);
+  const escape = ()=>modal.dispatchEvent(new window.Event('cancel',{cancelable:true}));
+  assert.equal(escape(),false);
+  $('#close').click();
+  assert.ok(modal.open);
+  busy = false;
+  assert.equal(escape(),true);
+  $('#task-editor').remove();
+  assert.equal(escape(),true);
+  $('#close').click();
+  assert.equal(modal.open,false);
 });

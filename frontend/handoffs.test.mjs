@@ -79,7 +79,7 @@ test('entry edits use a copy and team paths preserve contracts while previewing 
   assert.match(document.querySelector('#path p').textContent,/result-analyst/);
 });
 
-test('sequential live records use the prior output and reopen the recorded job without running it', async () => {
+test('sequential jobs keep missing records distinct from failures and reopen without running', async () => {
   setup('<div id="tree-items"></div><aside></aside>');
   const {showLiveOverlay} = await import('./handoffs.js');
   const opened = [];
@@ -89,7 +89,11 @@ test('sequential live records use the prior output and reopen the recorded job w
   showLiveOverlay({job,d:design,render,reopen:id=>opened.push(id),close(){}});
   const box = document.querySelector('aside');
   mountOverlay({box,id:'analysis',d:design,esc});
-  assert.equal(box.querySelector('details[data-state=failed] pre').textContent,'upstream');
+  assert.equal(box.querySelector('details[data-state=failed]'),null);
+  assert.equal(box.querySelector('details[data-state=unknown] pre').textContent,'upstream');
+  assert.match(box.textContent,/Upstream output/);
+  assert.doesNotMatch(box.textContent,/worker unavailable/);
+  assert.match(document.querySelector('.handoff-bar').textContent,/Failed/);
   box.querySelector('button').click();
   document.querySelector('.handoff-bar button').click();
   assert.deepEqual(opened,['first','second']);
@@ -98,4 +102,56 @@ test('sequential live records use the prior output and reopen the recorded job w
 test('a repeated node rejected before simulation does not blame the first agent', () => {
   const trace = traceRun({...run,status:'failed',steps:[],path:[path[0],path[0]],handoff_preview:null});
   assert.deepEqual(trace.rows.map(row=>row.status),['skipped','skipped']);
+});
+
+const fork = {
+  live:true,mode:'parallel',status:'failed',path:['a','b','c','d'],input:'task',
+  design:{
+    agents:{a:{},b:{},c:{},d:{}},
+    groups:{team:{agents:['a','b','c','d']}},
+    connections:[['a','b'],['a','c'],['b','d'],['c','d']].map(([source,target])=>({source,target}))
+  },
+  steps:[{agent:'a',output:'start'},{agent:'c',output:'right'},{agent:'b',output:'left'},
+    {agent:'d',input:'actual prompt',status:'failed',error:'recorded failure'}]
+};
+
+test('parallel join uses both graph parents and exact step evidence despite completion order',()=>{
+  const {rows,teams} = traceRun(fork);
+  assert.deepEqual(rows.map(row=>row.sources),[[],['a'],['a'],['b','c']]);
+  assert.deepEqual(rows[3].upstream,[{source:'b',output:'left'},{source:'c',output:'right'}]);
+  assert.equal(rows[3].request,'actual prompt');
+  assert.equal(rows[3].status,'failed');
+  assert.equal(rows[3].error,'recorded failure');
+  assert.equal(rows[1].request,undefined);
+  assert.equal(rows[0].jobInput,'task');
+  assert.deepEqual(teams.get('team'),rows);
+});
+
+test('delegation only uses recorded recipients on design edges',()=>{
+  const {rows} = traceRun({...fork,mode:'delegate',skipped:['b'],steps:[
+    {agent:'a',next:['c','d'],output:'start'},{agent:'c',next:[],output:'right'}
+  ]});
+  assert.deepEqual(rows.map(row=>row.sources),[[],[],['a'],[]]);
+  assert.deepEqual(rows.map(row=>row.status),['recorded','skipped','recorded','unknown']);
+});
+
+test('rounds isolate scheduler and output evidence and display latest status safely',async()=>{
+  setup('<div id="tree-items"><button data-nav-group="team"></button></div><aside></aside>');
+  const {showLiveOverlay} = await import('./handoffs.js');
+  const job = {...fork,loop:{},round:2,rounds:[fork.steps],status:'running',running_agents:['b'],
+    partial:{b:'<img>'},steps:[{agent:'a',status:'final',output:'new'}]};
+  const {rows} = traceRun(job);
+  assert.deepEqual(rows.map(row=>row.status),['recorded','recorded','recorded','failed','final','running','unknown','unknown']);
+  assert.equal(rows[1].partial,undefined);
+  assert.deepEqual(rows[5].upstream,[{source:'a',output:'new'}]);
+  assert.deepEqual(rows[7].upstream,[]);
+  showLiveOverlay({job,d:fork.design,render:()=>decorateTeams({}),close(){}});
+  const box = document.querySelector('aside');
+  mountOverlay({box,d:fork.design,id:'team',esc});
+  assert.equal(document.querySelector('.handoff-status').dataset.state,'running');
+  assert.match(box.textContent,/Round 1/);
+  assert.match(box.textContent,/Round 2/);
+  assert.match(box.textContent,/recorded failure/);
+  assert.match(box.textContent,/<img>/);
+  assert.equal(box.querySelector('img'),null);
 });
