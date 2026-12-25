@@ -153,6 +153,16 @@ export function camera(items,w,h) {
   return {z, x:w/2 - (b.x + b.w/2)*z, y:h/2 - (b.y + b.h/2)*z};
 }
 
+// Fit a projected boundary inside an explicit unobstructed canvas rectangle.
+export function focusCamera(items, rect) {
+  const b = bounds(items);
+  const w = rect.right - rect.left, h = rect.bottom - rect.top;
+  if (w <= 0 || h <= 0) return null;
+  const z = Math.min(1.34, w / b.w, h / b.h);
+  return {z, x:(rect.left + rect.right)/2 - (b.x + b.w/2)*z,
+    y:(rect.top + rect.bottom)/2 - (b.y + b.h/2)*z};
+}
+
 export function zoomAt(view,x,y,z) {
   return {x:x-(x-view.x)*z/view.z, y:y-(y-view.y)*z/view.z, z};
 }

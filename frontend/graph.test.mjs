@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { copyCards, pasteCards, bounds, camera, departmentProjection, edgePath, nodes, removeNode, reveal, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
+import { copyCards, pasteCards, bounds, camera, focusCamera, departmentProjection, edgePath, nodes, removeNode, reveal, route, groupDiagnostics, searchOccurrences, sidebarTree, suggestedPath, zoomAt } from './graph.js';
 
 test('cycle fallback root folding keeps members, endpoints and saved routing intact', () => {
   const d = structuredClone(nested);
@@ -90,6 +90,30 @@ test('viewport uses node centers, leaves source data intact and keeps the zoom a
   assert.ok(Math.abs((200-view.x)/view.z - (200-zoom.x)/zoom.z) < 1e-8);
   assert.ok(Math.abs((115-view.y)/view.z - (115-zoom.y)/zoom.z) < 1e-8);
   assert.deepEqual(taskflow,snapshot);
+});
+
+test('focused projected bounds fit a usable rectangle without changing shared or cyclic designs', () => {
+  const malformed = structuredClone(nested);
+  malformed.groups.research.parent = 'analysis';
+  for (const d of [nested,malformed]) {
+    const original = structuredClone(d), p = departmentProjection(d);
+    for (const id of ['empty','research','structure']) {
+      const group = p.departments[id];
+      for (const items of [{group:group.rect,...Object.fromEntries(group.references.map(ref => [ref,d.agents[ref]]))},
+        {group:group.header}]) for (const rect of [
+          {left:110,top:180,right:900,bottom:650},
+          {left:8,top:115,right:210,bottom:240}]) {
+        const view = focusCamera(items,rect), b = bounds(items);
+        assert.ok(view && Number.isFinite(view.z) && view.z > 0);
+        assert.ok(view.x+b.x*view.z >= rect.left-1e-8);
+        assert.ok(view.y+b.y*view.z >= rect.top-1e-8);
+        assert.ok(view.x+(b.x+b.w)*view.z <= rect.right+1e-8);
+        assert.ok(view.y+(b.y+b.h)*view.z <= rect.bottom+1e-8);
+      }
+    }
+    assert.deepEqual(d,original);
+  }
+  assert.equal(focusCamera({group:{x:0,y:0,w:200,h:100}}, {left:10,right:10,top:0,bottom:100}),null);
 });
 
 test('reveal translates only as needed, preserves zoom and source geometry', () => {
