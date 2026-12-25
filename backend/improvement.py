@@ -64,6 +64,89 @@ def policy():
                 pause_when=dict(field="critical_errors", op="gte", value=2))
 
 
+# Advisory only: a caller must independently verify the complete task scope and
+# proposed paths. Never derive this input from model output, a goal or a claim.
+_RISK_PATH = re.compile(
+    r"(?:backend|scripts)/[A-Za-z0-9_-]+\.py|"
+    r"(?:frontend|agent-designer)/[A-Za-z0-9_-]+\.(?:js|css|html)|"
+    r"(?:agent_tools|studio)\.py"
+)
+_HIGH_RISK_KINDS = frozenset({
+    "permissions", "credentials", "storage", "execution", "routing",
+    "release", "team_policy",
+})
+_HIGH_RISK_PATH_WORDS = frozenset({
+    "auth", "authentication", "authorization", "permission", "permissions", "access", "acl",
+    "credential", "credentials", "secret", "secrets", "token", "tokens",
+    "storage", "database", "db", "sqlite", "migration", "persistence",
+    "execution", "executor", "exec", "runner", "shell", "process",
+    "routing", "route", "router", "workflow", "scheduler",
+    "release", "deploy", "deployment", "publish", "publication",
+    "policy", "improvement", "quality", "security",
+})
+
+
+def classify_risk(trusted_scope, proposed_paths):
+    """Return 1/2/3 using independently verified scope and proposed repository paths.
+
+    Caller-controlled trusted_scope has nonempty components: local_wording or
+    local_style with verified_paths, ordinary_feature (optionally with paths), or
+    one of the sensitive kinds. Local path sets may be disjoint; collectively
+    they must cover all proposed paths unless an ordinary feature covers the
+    remainder. A feature without explicit paths covers the complete path set.
+    The caller must verify the nature and path binding of each component; a
+    model's title, claimed level or verification flag cannot establish trust.
+    Legacy or unverified inputs default to 3. No paths are accessed here.
+    """
+    if (not isinstance(proposed_paths, (list, tuple)) or not proposed_paths
+            or not all(isinstance(p, str) and _RISK_PATH.fullmatch(p)
+                       for p in proposed_paths)):
+        return 3
+    paths = set(proposed_paths)
+    if (not isinstance(trusted_scope, dict)
+            or set(trusted_scope) != {"components"}
+            or not isinstance(trusted_scope["components"], (list, tuple))
+            or not trusted_scope["components"]):
+        return 3
+    level, covered = 1, set()
+    for component in trusted_scope["components"]:
+        if not isinstance(component, dict) or not isinstance(component.get("kind"), str):
+            return 3
+        kind = component["kind"]
+        if kind in ("local_wording", "local_style", "ordinary_feature"):
+            key = "verified_paths" if kind != "ordinary_feature" else "paths"
+            required = {"kind", key} if key in component or kind != "ordinary_feature" else {"kind"}
+            if set(component) != required:
+                return 3
+            if key in component:
+                subset = component[key]
+                if (not isinstance(subset, (list, tuple)) or not subset
+                        or not all(isinstance(p, str) and _RISK_PATH.fullmatch(p)
+                                   for p in subset)
+                        or not set(subset) <= paths):
+                    return 3
+                covered.update(subset)
+            else:
+                covered.update(paths)
+            if kind == "ordinary_feature":
+                level = max(level, 2)
+        elif kind in _HIGH_RISK_KINDS:
+            if set(component) != {"kind"}:
+                return 3
+            level = 3
+        else:
+            return 3
+    if level < 3 and covered != paths:
+        return 3
+    for path in paths:
+        stem = path.rsplit("/", 1)[-1].split(".", 1)[0]
+        if path in ("agent_tools.py", "studio.py") or any(
+                word.casefold() in _HIGH_RISK_PATH_WORDS
+                for word in re.split(r"[-_]", stem)):
+            return 3
+    return level
+
+
 def request(file, source, goal, previous=None, base=None):
     path = PurePosixPath(file)
     if not re.fullmatch(r"(?:backend|frontend|agent-designer|scripts)/[a-zA-Z0-9_-]+\.(?:py|js|css|html)|(?:agent_tools|studio)\.py", file):

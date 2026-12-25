@@ -77,6 +77,91 @@ class ImprovementTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             team.candidate(packet, dict(job, stop_reason="token_limit"))
 
+    def test_risk_classifier_scope_and_paths(self):
+        local = {"components": [{"kind": "local_wording",
+                                 "verified_paths": ["frontend/label.html"]}]}
+        feature = {"components": [{"kind": "ordinary_feature"}]}
+        self.assertEqual(team.classify_risk(local, ["frontend/label.html"]), 1)
+        self.assertEqual(team.classify_risk({"components": [
+            {"kind": "local_style", "verified_paths": ["frontend/theme.css"]}]},
+            ["frontend/theme.css"]), 1)
+        self.assertEqual(team.classify_risk(feature, ["backend/sample.py"]), 2)
+        disjoint = {"components": local["components"] + [
+            {"kind": "local_style", "verified_paths": ["frontend/theme.css"]}]}
+        self.assertEqual(team.classify_risk(disjoint,
+                         ["frontend/label.html", "frontend/theme.css"]), 1)
+        mixed = {"components": local["components"] + [
+            {"kind": "ordinary_feature", "paths": ["backend/sample.py"]}]}
+        self.assertEqual(team.classify_risk(mixed,
+                         ["frontend/label.html", "backend/sample.py"]), 2)
+        self.assertEqual(team.classify_risk({"components": local["components"] +
+                             feature["components"]}, ["frontend/label.html"]), 2)
+        for kind in ("permissions", "credentials", "storage", "execution",
+                     "routing", "release", "team_policy"):
+            for components in ([{"kind": kind}, {"kind": "ordinary_feature"}],
+                               [{"kind": "ordinary_feature"}, {"kind": kind}],
+                               local["components"] + [{"kind": kind}],
+                               [{"kind": kind}] + local["components"]):
+                with self.subTest(kind=kind, components=components):
+                    self.assertEqual(team.classify_risk({"components": components},
+                                                         ["frontend/label.html"]), 3)
+        for path in ("backend/improvement.py", "backend/permissions.py",
+                     "backend/Auth.py", "frontend/Permissions.js",
+                     "backend/credentials.py", "backend/storage.py",
+                     "backend/execution.py", "backend/routing.py",
+                     "backend/release.py", "backend/workflow.py", "studio.py"):
+            with self.subTest(path=path):
+                self.assertEqual(team.classify_risk(feature, ["frontend/label.html", path]), 3)
+                self.assertEqual(team.classify_risk({"components": [{"kind": "local_style",
+                    "verified_paths": [path]}]}, [path]), 3)
+
+    def test_risk_classifier_rejects_unverified_or_misleading_input(self):
+        path = ["frontend/label.html"]
+        for scope in (None, {}, {"components": []}, {"components": "local_style"},
+                      {"components": [{"kind": "unknown"}]},
+                      {"components": [{"kind": "local_wording"}]},
+                      {"components": [{"kind": "local_wording", "verified": True,
+                                       "verified_paths": path}]},
+                      {"components": [{"kind": "ordinary_feature", "claimed_level": 1}]},
+                      {"components": [{"kind": "ordinary_feature"}, {"kind": "unknown"}]}):
+            with self.subTest(scope=scope):
+                self.assertEqual(team.classify_risk(scope, path), 3)
+        local = {"components": [{"kind": "local_wording", "verified_paths": path}]}
+        for proposed in ([], ["frontend/other.html"],
+                         ["frontend/label.html", "backend/new.py"],
+                         ["frontend/label.html", "backend/improvement.py"],
+                         ["frontend/../label.html"], ["/frontend/label.html"],
+                         ["frontend\\label.html"], ["frontend//label.html"],
+                         ["unknown/label.html"], [None]):
+            with self.subTest(proposed=proposed):
+                self.assertEqual(team.classify_risk(local, proposed), 3)
+        self.assertEqual(team.classify_risk({"components": [{"kind": "ordinary_feature",
+                         "paths": path}]}, path + ["backend/sample.py"]), 3)
+        self.assertEqual(team.classify_risk({"components": [{"kind": "local_style",
+                         "verified_paths": ["backend/sample.py"]}]}, path), 3)
+        self.assertEqual(team.classify_risk(None, path), 3)  # legacy packet
+        packet = team.request("backend/sample.py", "x\n", "Only a tiny wording edit")
+        packet.update(claimed_level=1, verified=True)
+        self.assertEqual(team.classify_risk(None, [packet["file"]]), 3)
+        self.assertEqual(team.classify_risk({"components": [{"kind": "storage"}]},
+                                            ["frontend/label.html"]), 3)
+
+    def test_risk_classifier_determinism_and_existing_gates(self):
+        paths = ["frontend/label.html", "frontend/theme.css"]
+        scope = {"components": [{"kind": "local_style", "verified_paths": paths[:]}]}
+        original = json.dumps((scope, paths))
+        self.assertEqual(team.classify_risk(scope, paths), 1)
+        self.assertEqual(team.classify_risk(scope, paths[::-1] + paths[:1]), 1)
+        self.assertEqual(team.classify_risk(scope, paths), 1)
+        self.assertEqual(json.dumps((scope, paths)), original)
+        self.assertEqual(team.classify_risk({"components": scope["components"] +
+                          [{"kind": "ordinary_feature"}]}, paths), 2)
+        self.assertEqual(team.classify_risk({"components": scope["components"] +
+                          [{"kind": "ordinary_feature"}, {"kind": "release"}]}, paths), 3)
+        self.assertEqual(team.policy()["reviewers"], ["reviewer", "qc"])
+        self.assertEqual(team.PATH, ["planner", "architect", "qa", "developer",
+                                     "reviewer", "qc", "maintainer"])
+
     def test_restrict_inputs(self):
         for name in ["../notes", "data/secrets.py", "backend/../app.py", "/tmp/a.js", ".env"]:
             with self.assertRaises(ValueError):
