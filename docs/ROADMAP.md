@@ -20,6 +20,17 @@ Agent Studio should let a project owner design a multi-agent organization, follo
 
 Follow-up planning should use the dependency report to identify module owners, separate tests by responsibility and define non-overlapping edit scopes before parallel development. Register new paths in the task scopes and test discovery before moving files. Keep the existing canvas tasks open until they pass their own review.
 
+**Adaptive development teams**
+
+- [ ] Implement a deterministic risk classifier in backend/improvement.py. Use trusted task scope and proposed paths, never a model's claimed level. Allow Level 1 only for verified local wording or styling changes and Level 2 for ordinary features. Require Level 3 for unknown scope, permissions, credentials, storage, execution, routing or release changes. Test mixed scopes and misleading labels.
+- [ ] Build a read-only team preview from the classifier. Show level, reasons, participating roles and separate publication checks. Test Developer plus automated tests at Level 1, Planner → Developer → Reviewer at Level 2 and the existing seven-role workflow at Level 3. Do not change live execution or deployment.
+- [ ] Implement the previewed role selection for roadmap drafting behind an opt-in switch. Preserve the full deployed team and use all seven roles by default. Exercise all levels with scripted workers. Require real final answers and isolated tests. Before publication retain independent Reviewer, QC and Maintainer checks on the exact candidate. Never synthesize missing votes or completed steps.
+- [ ] Let Developer request design, test or planning help with a reason. Have the controller escalate on failed checks or increased risk and re-evaluate proposed edits before accepting them. Preserve the draft, session and cumulative budgets. Test interrupted escalation, duplicate requests and denied privilege changes. Keep final review independent.
+- [ ] On revision, ask Planner for a targeted repair plan covering each unresolved ID, reproduction, minimal edit scope and observable acceptance test. Carry forward the prior candidate and resolved checks. Require concrete new evidence before broadening scope. Test a partial fix and a regression, then independently review the revised candidate.
+- [ ] Report initial and highest level, escalation reasons, actual roles, tokens, elapsed time, retries and review results from recorded events. Distinguish missing data from zero. Compare similar tasks by outcome and cost before recommending policy changes. Test resumed jobs without double counting. Keep recommendations advisory.
+
+**Done when** each item passes isolated regression tests and independent review. These changes to team policy themselves require Level 3. Draft team size never relaxes publication checks, role permissions, cancellation, budget or rollback rules. Preserve compatibility with existing jobs. Pilot with scripted runs before opt-in live use.
+
 ## Current capabilities
 
 This baseline comes from source inspection at commit `4703f09`. The checklists below describe proposed work. Features from the earlier Windows prototype need separate verification in this repository.

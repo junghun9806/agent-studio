@@ -443,6 +443,28 @@ class RoadmapTests(unittest.TestCase):
         self.assertEqual(set(roadmap.plan(self.root,"0.3")["sources"]),
                          {"frontend/app.js","frontend/graph.js","frontend/graph.test.mjs",roadmap.NAV_TEST})
 
+    def test_adaptive_team_queue_preserves_review_requirements(self):
+        for name in roadmap.DOCS:
+            path = self.root/name
+            path.write_text("## 0. Modules\n" + "- [x] Earlier\n"*3 +
+                            "".join(f"- [ ] Team {i}\n" for i in range(4,10)) + path.read_text())
+        for scope in roadmap.TEAM_SCOPES.values():
+            for name in scope.split():
+                path = self.root/name
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text("# fixture\n")
+        self.git("add",".")
+        self.git("commit","-qm","queue team changes")
+        self.assertEqual(roadmap.plan(self.root)["queue"][:6], [f"0.{i}" for i in range(4,10)])
+        for task, scope in roadmap.TEAM_SCOPES.items():
+            spec = roadmap.plan(self.root,task)
+            self.assertEqual(set(spec["sources"]),set(scope.split()))
+            self.assertIn("adaptive_team",spec["packet"]["procedure"])
+            self.assertNotIn("scripts/automatic.py",spec["sources"])
+            cfg = roadmap.task_config(self.cfg,spec["packet"])
+            self.assertEqual(cfg["loop"]["reviewers"],["reviewer","qc"])
+            self.assertEqual(cfg["path"],self.cfg["path"])
+
     def test_source_map_and_planner_brief(self):
         from .agent_turn import read_sources
         for name in ("backend/source_map.py","backend/agent_turn.py",roadmap.NAV_TEST,roadmap.BROWSER_CHECKS,"integration/editor.mjs"):
