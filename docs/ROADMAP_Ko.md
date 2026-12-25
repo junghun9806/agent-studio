@@ -14,9 +14,9 @@
 
 ## 0. 아키텍처와 모듈 경계
 
-- [ ] backend/source_map.py에 백엔드 파이썬 경로와 소스 문자열의 매핑을 받아 항상 같은 결과를 내는 읽기 전용 의존 관계 보고 기능을 추가합니다. AST로 내부 절대·상대 임포트를 분석해 직접 의존 관계와 순환을 표시하고 별칭, 누락 모듈, 순환을 테스트합니다. 분석 대상 코드를 임포트하거나 실행하지 않습니다. describe()와 기존 과제 입력은 유지합니다.
-- [ ] Runtime.work의 게시판 연결과 최근 기록 조회를 backend/board.py의 함수 하나로 분리합니다. 활성화 설정, 역할과 프로젝트 버전 격리, 민감 정보 가림, 기존 워커 동작을 유지합니다. 활성화·비활성화·제외 역할을 테스트합니다.
-- [ ] frontend/app.js의 캔버스 노출 영역과 확대 배율 제한 계산을 frontend/graph.js의 순수 함수로 분리합니다. DOM과 이벤트 처리는 편집기에 유지합니다. 좌표와 저장된 프로젝트를 변경하지 않고 좁은 화면, 세로로 긴 화면, 확대 한도와 기존 탐색 동작을 테스트합니다.
+- [x] backend/source_map.py에 백엔드 파이썬 경로와 소스 문자열의 매핑을 받아 항상 같은 결과를 내는 읽기 전용 의존 관계 보고 기능을 추가합니다. AST로 내부 절대·상대 임포트를 분석해 직접 의존 관계와 순환을 표시하고 별칭, 누락 모듈, 순환을 테스트합니다. 분석 대상 코드를 임포트하거나 실행하지 않습니다. describe()와 기존 과제 입력은 유지합니다. — [backend/source_map.py](../backend/source_map.py) · [backend/test_source_map.py](../backend/test_source_map.py)
+- [x] Runtime.work의 게시판 연결과 최근 기록 조회를 backend/board.py의 함수 하나로 분리합니다. 활성화 설정, 역할과 프로젝트 버전 격리, 민감 정보 가림, 기존 워커 동작을 유지합니다. 활성화·비활성화·제외 역할을 테스트합니다. — [backend/board.py](../backend/board.py) · [backend/test_board.py](../backend/test_board.py)
+- [x] frontend/app.js의 캔버스 노출 영역과 확대 배율 제한 계산을 frontend/graph.js의 순수 함수로 분리합니다. DOM과 이벤트 처리는 편집기에 유지합니다. 좌표와 저장된 프로젝트를 변경하지 않고 좁은 화면, 세로로 긴 화면, 확대 한도와 기존 탐색 동작을 테스트합니다. — [frontend/graph.js](../frontend/graph.js) · [frontend/graph.test.mjs](../frontend/graph.test.mjs)
 
 **완료 조건** 각 단계를 별도 회귀 테스트와 독립 검토, 격리 테스트로 검증합니다. 공개 API, 과제 번호, 권한과 수정안 이력을 유지하고 단계별로 되돌릴 수 있게 합니다.
 
@@ -27,9 +27,9 @@
 - [x] backend/improvement.py에 일관된 위험도 판정 규칙을 구현합니다. 시스템이 확인한 과제 범위와 수정 대상 경로를 사용하며 모델의 자체 등급은 신뢰하지 않습니다. 국소적인 문구·스타일 변경으로 확인된 경우에만 Level 1, 일반 기능에는 Level 2를 허용합니다. 범위 불명, 권한·인증·저장소·실행·라우팅·배포 변경에는 Level 3을 적용합니다. 혼합 범위와 오해를 부르는 과제명을 테스트합니다. — [backend/improvement.py](../backend/improvement.py) · [backend/test_improvement.py](../backend/test_improvement.py)
 - [x] 판정 결과에 따른 팀 구성 미리보기를 만듭니다. 등급과 근거, 참여 역할, 별도의 게시 조건을 표시합니다. Level 1은 개발자와 자동 테스트, Level 2는 기획자 → 개발자 → 검토자, Level 3은 기존 7개 역할로 검증합니다. 실제 실행과 배포는 유지합니다. — [backend/improvement.py](../backend/improvement.py) · [backend/test_improvement.py](../backend/test_improvement.py)
 - [x] 명시적으로 켰을 때 로드맵 수정안 작성에 미리 본 역할 구성을 적용합니다. 배포된 팀은 유지하고 기본값은 7개 역할로 둡니다. 모든 등급을 모의 워커로 테스트하며 실제 최종 응답과 격리 테스트를 요구합니다. 게시 전에는 동일한 수정안에 대한 독립 검토자·QC·최종 평가자의 검증을 유지합니다. 누락된 표결이나 완료 기록을 임의로 생성하지 않습니다. — [backend/improvement.py](../backend/improvement.py) · [backend/runtime.py](../backend/runtime.py) · [backend/test_roadmap.py](../backend/test_roadmap.py) · [backend/test_workflow.py](../backend/test_workflow.py) · [backend/workflow.py](../backend/workflow.py)
-- [ ] 개발자가 사유와 함께 설계·테스트·기획 지원을 요청할 수 있게 합니다. 검사 실패나 위험 증가 시 제어기가 등급을 높이고 변경안을 받아들이기 전 위험을 재평가합니다. 수정안, 세션과 누적 예산을 유지합니다. 승격 중 중단, 중복 요청과 권한 변경 거부를 검증합니다. 최종 검토는 독립적으로 유지합니다.
-- [ ] 수정 요청 시 기획자가 미해결 항목별 ID, 재현 조건, 최소 수정 범위와 관찰 가능한 통과 기준을 담은 계획을 작성하게 합니다. 직전 수정안과 해결된 검사를 유지합니다. 범위를 넓히려면 새 근거가 필요합니다. 부분 해결과 회귀 사례를 테스트하고 수정안을 독립적으로 재검토합니다.
-- [ ] 기록된 이벤트로 최초·최고 등급, 승격 사유, 실제 참여 역할, 토큰, 시간, 재시도와 평가 결과를 보고합니다. 누락과 0을 구분합니다. 유사 과제의 성과와 비용을 비교한 뒤 정책 변경을 제안합니다. 재개한 작업에서 중복 집계가 없는지 검증하고 제안은 자동 적용하지 않습니다.
+- [x] 개발자가 사유와 함께 설계·테스트·기획 지원을 요청할 수 있게 합니다. 검사 실패나 위험 증가 시 제어기가 등급을 높이고 변경안을 받아들이기 전 위험을 재평가합니다. 수정안, 세션과 누적 예산을 유지합니다. 승격 중 중단, 중복 요청과 권한 변경 거부를 검증합니다. 최종 검토는 독립적으로 유지합니다. — [backend/escalation.py](../backend/escalation.py) · [backend/test_escalation.py](../backend/test_escalation.py)
+- [x] 수정 요청 시 기획자가 미해결 항목별 ID, 재현 조건, 최소 수정 범위와 관찰 가능한 통과 기준을 담은 계획을 작성하게 합니다. 직전 수정안과 해결된 검사를 유지합니다. 범위를 넓히려면 새 근거가 필요합니다. 부분 해결과 회귀 사례를 테스트하고 수정안을 독립적으로 재검토합니다. — [backend/repair.py](../backend/repair.py) · [backend/test_repair.py](../backend/test_repair.py)
+- [x] 기록된 이벤트로 최초·최고 등급, 승격 사유, 실제 참여 역할, 토큰, 시간, 재시도와 평가 결과를 보고합니다. 누락과 0을 구분합니다. 유사 과제의 성과와 비용을 비교한 뒤 정책 변경을 제안합니다. 재개한 작업에서 중복 집계가 없는지 검증하고 제안은 자동 적용하지 않습니다. — [backend/team_report.py](../backend/team_report.py) · [backend/test_team_report.py](../backend/test_team_report.py)
 
 **완료 조건** 각 과제는 격리 회귀 테스트와 독립 검토를 통과해야 합니다. 팀 정책을 바꾸는 이 과제들은 Level 3으로 진행합니다. 수정안 작성 인원이 줄어도 게시 조건, 역할 권한, 중지, 예산과 복구 규칙은 유지합니다. 기존 작업과의 호환성을 보존하고 모의 실행 후 명시적으로 활성화합니다.
 
@@ -161,5 +161,5 @@
 
 ### 지속적 개선
 
-- [ ] 2단계 검증 목록에 cycle_owner와 zoom_drag를 추가하고 기존 검사를 유지하면서 회귀 검사 예시에도 두 항목을 추가합니다.
-- [ ] 3단계 검증 목록에 undo_membership과 clipboard_isolation을 추가하고 기존 검사를 유지하면서 회귀 검사 예시에도 두 항목을 추가합니다.
+- [x] 2단계 검증 목록에 cycle_owner와 zoom_drag를 추가하고 기존 검사를 유지하면서 회귀 검사 예시에도 두 항목을 추가합니다. — [backend/team_checks.json](../backend/team_checks.json) · [backend/test_team_checks.json](../backend/test_team_checks.json)
+- [x] 3단계 검증 목록에 undo_membership과 clipboard_isolation을 추가하고 기존 검사를 유지하면서 회귀 검사 예시에도 두 항목을 추가합니다. — [backend/team_checks.json](../backend/team_checks.json) · [backend/test_team_checks.json](../backend/test_team_checks.json)
