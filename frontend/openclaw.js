@@ -420,7 +420,9 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
         $('#oc-results').replaceChildren();
         review.dataset.round = String(job.round);
       }
-      const summary = [job.round+'/'+job.loop.max_rounds+t(" review round"),job.tokens_used+t(" tokens"),
+      const budget = job.roadmap_budget;
+      const task = budget?.max_tasks ? t("Task ")+budget.task_number+'/'+budget.max_tasks : '';
+      const summary = [task,job.round+'/'+job.loop.max_rounds+t(" review round"),job.tokens_used+t(" tokens"),
         job.outcome==='author_review'?t("Awaiting user approval"):job.outcome==='needs_author'?t("Awaiting review"):'',reasonLabel(job.stop_reason)].filter(Boolean);
       review.innerHTML = '<p>'+esc(summary.join(' · '))+'</p>'+(job.reviews||[]).map((r,i)=>
         `<details><summary>${esc(r.round)}${t(" ·")} ${esc(reasonLabel(r.reason))}</summary><pre>${esc(JSON.stringify(r,null,2))}</pre></details>`).join('');

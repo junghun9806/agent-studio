@@ -16,6 +16,7 @@ from backend.workflow import Workflow
 from backend.git_cycle import require, sandbox
 from backend.i18n import tr
 from backend.improvement import ASTRA
+from scripts import campaign
 from scripts.improve import DATA, ROOT, Service, call, setup
 
 
@@ -62,6 +63,7 @@ def wait(db, job):
     last = None
     while True:
         summary = {k:job.get(k) for k in ("id","status","round","running_agents","tokens_used","stop_reason","error")}
+        summary.update(campaign.progress(job))
         if job.get("loop", {}).get("final_answer") and job.get("logs"):
             summary["latest_event"] = job["logs"][-1]
         if summary != last:
@@ -178,7 +180,7 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
                 and job["reviews"][-1].get("round")==job["round"]
                 and budget and budget["max_tokens"]==job["loop"]["max_tokens"]
                 and type(tokens) is int and max(budget["max_tokens"],job["tokens_used"])<tokens<=quality.MAX_TOKENS
-                and budget["offset"]+job["round"]<=budget["max_rounds"],
+                and job["round"]<=campaign.ceiling(budget),
                 "Check the interrupted campaign and new token limit.", "중단된 자동 작업과 새 토큰 한도를 확인하세요.")
         job = dict(job,status="stopped",stop_reason=None,reviews=job["reviews"][:-1],
                    roadmap_budget=dict(budget,max_tokens=tokens),loop=dict(job["loop"],max_tokens=tokens))
@@ -191,7 +193,7 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
     expected = dict(job["loop"], max_tokens=limit)
     saved = job.get("roadmap_budget", {})
     if saved and not resume and job.get("stop_reason") == "round_limit":
-        ceiling = min(saved["max_rounds"]-saved["offset"], (job["round"]//5+1)*5)
+        ceiling = min(campaign.ceiling(saved), (job["round"]//5+1)*5)
         rounds = ceiling if rounds is None else rounds
         require(rounds <= ceiling, "Stop at the next five-round checkpoint.", "다음 5차 간격 점검 한도를 확인하세요.")
     extra_round = rounds is not None
@@ -315,11 +317,50 @@ def repair_checkpoint(root, cfg, job, *, resume=False, minutes=None, db=None, ro
     return spec, checkpoint
 
 
+def set_task_limits(db, cfg, key, tasks, per_task):
+    rt = Runtime(db.db_path)
+    with (DATA/"automatic.lock").open("a") as lock, rt.lock():
+        fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        job = rt.job(key)
+        require(not rt.current() and all(job[k]==cfg[k] for k in ("project_id","version","path")),
+                "Check active jobs and project.", "실행 중인 작업과 프로젝트를 확인하세요.")
+        budget = campaign.migrate(rt, job, tasks, per_task)
+        rt.store(dict(job,roadmap_budget=budget))
+    return dict(**budget, current_round=job["round"], paid=False)
+
+
+def start_campaign(db, cfg, spec, budget):
+    from scripts.automatic import check_remote, run
+    packet = spec["packet"]
+    config = roadmap.task_config(cfg,packet)
+    config["loop"].update(max_rounds=budget["rounds_per_task"],max_seconds=budget["max_seconds"],
+                          max_tokens=budget["max_tokens"])
+    rt = Runtime(db.db_path)
+    with (DATA/"automatic.lock").open("a") as driver, (DATA/"roadmap.lock").open("a") as lock:
+        for handle in (driver,lock):
+            fcntl.flock(handle,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        require(not latest(db.db_path,packet) and not rt.current(),
+                "Check existing jobs before starting.", "기존 작업을 먼저 확인하세요.")
+        check_remote(ROOT,packet["base"])
+        preflight(packet)
+        provision(db,cfg)
+        with rt.lock():
+            require(not rt.current() and not latest(db.db_path,packet)
+                    and roadmap.git(ROOT,"symbolic-ref","HEAD").strip()=="refs/heads/main"
+                    and roadmap.git(ROOT,"rev-parse","HEAD").strip()==packet["base"]
+                    and not roadmap.git(ROOT,"status","--porcelain"),
+                    "Checkout or job changed.", "작업 또는 기준 커밋이 바뀌었습니다.")
+            job = rt.start(dict(config,mode="parallel",stream=False,input=json.dumps(packet,ensure_ascii=False)),
+                           campaign=dict(roadmap_budget=budget))
+    return run(db,cfg,job["id"],True)
+
+
 def set_budget(db, cfg, key, minutes, tokens, rounds):
     """Reserve limits for a round-limited job without launching a worker."""
     rt = Runtime(db.db_path)
     job = rt.job(key)
     require(type(rounds) is int and 1 <= rounds <= 50, "Set 1–50 rounds.", "1~50차까지 설정할 수 있습니다.")
+    require("max_tasks" not in job.get("roadmap_budget",{}), "Use --tasks.", "--tasks를 사용하세요.")
     budget = dict(max_seconds=minutes*60,max_tokens=tokens,max_rounds=rounds,
                   offset=job.get("roadmap_budget",{}).get("offset",0))
     _, child = repair_checkpoint(ROOT,cfg,dict(job,roadmap_budget=budget),db=db)
@@ -369,6 +410,11 @@ def main():
     parser = argparse.ArgumentParser(description=tr("Preview one roadmap item. Only --run calls models.",
                                                    "로드맵 한 항목을 미리 봅니다. --run에서만 모델을 호출합니다."))
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--campaign", action="store_true", help=tr(
+        "Preview a task-limited campaign. --run enables model calls and automatic PRs and merges.",
+        "과제별 한도 미리보기. --run은 모델 호출과 PR 생성 및 병합을 자동으로 진행합니다."))
+    parser.add_argument("--tasks",type=int,help=tr("Maximum tasks", "최대 과제 수"))
+    parser.add_argument("--rounds-per-task",type=int,help=tr("Rounds including initial implementation", "최초 구현 포함 과제별 회차"))
     mode.add_argument("--auto", metavar="JOB", help=tr("Run bounded roadmap reviews and GitHub merges with --run", "--run으로 한도 내 로드맵 검토와 GitHub 병합 자동 진행"))
     parser.add_argument("--next-base",metavar="SHA",help=tr("Pin updated main after sync for an unchanged next task", "동기화 후 다음 과제가 그대로일 때 갱신된 main 커밋 지정"))
     parser.add_argument("--recheck-note",help=tr("Optional non-sensitive diagnostic hint for the named recheck", "지정한 재검사에만 추가할 공개 가능한 진단 메모"))
@@ -401,10 +447,31 @@ def main():
     parser.add_argument("--input", action="store_true", help=tr("Show the exact local packet", "로컬 입력 전체 표시"))
     parser.add_argument("--confirm", metavar="SHA")
     args = parser.parse_args()
-    if ((args.task or args.input or args.retry or args.check) and not args.roadmap
+    task_limits = args.tasks is not None or args.rounds_per_task is not None
+    if args.campaign:
+        if any((args.task,args.input,args.retry,args.check,args.confirm,args.recheck,args.recheck_note,
+                args.next_base,args.resume_failed,args.compare,args.restore is not None,
+                args.test_round is not None,args.rounds is not None)):
+            parser.error(tr("Invalid campaign options.", "자동 진행 옵션을 확인하세요."))
+        budget = campaign.limits(5 if args.tasks is None else args.tasks,
+                                 5 if args.rounds_per_task is None else args.rounds_per_task,
+                                 60*(90 if args.minutes is None else args.minutes),
+                                 5_000_000 if args.tokens is None else args.tokens)
+        spec = roadmap.plan(ROOT)
+        if not spec:
+            return display(dict(remaining=0))
+        display(dict(task=spec["packet"]["task"],budget=budget,publish_and_merge=args.run))
+        if not args.run:
+            return
+        os.environ["STUDIO_OPENCLAW_ENABLED"] = "1"
+        db = Service(DATA/"studio.sqlite3")
+        return start_campaign(db,configure(db),spec,budget)
+    if (task_limits and (not args.set_budget or None in (args.tasks,args.rounds_per_task)
+                         or any(x is not None for x in (args.rounds,args.minutes,args.tokens)))
+            or (args.task or args.input or args.retry or args.check) and not args.roadmap
             or args.run and not (args.auto or args.extend or args.roadmap or args.repair or args.resume)
             or (args.compare or args.restore is not None or args.test_round is not None) and not args.history
-            or args.set_budget and None in (args.minutes,args.tokens,args.rounds)
+            or args.set_budget and not task_limits and None in (args.minutes,args.tokens,args.rounds)
             or args.tokens is not None and not (args.set_budget or args.auto)
             or args.tokens is not None and (args.recheck or args.resume_failed)
             or (args.resume_failed or args.next_base or args.recheck) and not args.auto
@@ -452,6 +519,8 @@ def main():
     if args.auto:
         from scripts.automatic import run
         return run(db,cfg,args.auto,args.run,resume_failed=args.resume_failed,next_base=args.next_base,rounds=args.rounds,recheck=args.recheck,recheck_note=args.recheck_note,tokens=args.tokens)
+    if args.set_budget and task_limits:
+        return display(set_task_limits(db,cfg,args.set_budget,args.tasks,args.rounds_per_task))
     if args.set_budget:
         return display(set_budget(db,cfg,args.set_budget,args.minutes,args.tokens,args.rounds))
     if args.deploy:

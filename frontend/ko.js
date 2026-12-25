@@ -418,6 +418,7 @@ export default {
   " · Continued": "에서 이어서 실행",
   "Job log": "작업 로그",
   "· Completed": "· 완료",
+  "Task ": "과제 ",
   " review round": "차 검토",
   " tokens": " 토큰",
   "Awaiting user approval": "사용자 승인 대기",
