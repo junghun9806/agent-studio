@@ -54,6 +54,13 @@ class StudioIntegration(unittest.TestCase):
             return json.loads(content)
         return content.decode()
 
+    def test_workflow_lab_assets(self):
+        for file in (ROOT / 'frontend/lab').iterdir():
+            if file.suffix in ('.js', '.css'):
+                self.assertEqual(self.http('GET', '/lab/' + file.name), file.read_text())
+        for path in ('/lab/index.test.mjs', '/lab/../app.js', '/lab/sub/index.js', '/backend/teams/run.py'):
+            self.http('GET', path, status=404)
+
     @contextmanager
     def mcp(self, *flags):
         with subprocess.Popen([sys.executable, '-B', str(ROOT / 'studio.py'), 'mcp', '--db',

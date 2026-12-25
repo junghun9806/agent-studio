@@ -1,3 +1,4 @@
+import { openLab } from './lab/index.js';
 import { setupNavigation } from './navigation.js';
 import { drawRoutes } from './canvasRoutes.js';
 import { removalPreview, membershipPreview } from './organization.js';
@@ -233,7 +234,14 @@ $('#save').onclick = () => action(save);
 function runtimeDialog(model,jobId) {
   openClaw({
     d, project, dirty, model, request, dialog, esc, discard, load, choices,
-    close, render, jobId, reopen:id=>runtimeDialog(undefined,id),
+    close, jobId, reopen:id=>runtimeDialog(undefined,id),
+    render() {
+      // Refresh only organization surfaces. Reopening an agent's access tab
+      // would request a new design analysis and replace its controls.
+      drawNodes();
+      renderNavigation();
+      if (isGroupSelection()) inspect();
+    },
     assignModel(id, value, selected) {
       if (d.agents[id].model !== value) change(() => { d.agents[id].model = value; });
       runtimeDialog(selected);
@@ -1430,5 +1438,6 @@ function manage(members) {
     apply:applyDesign
   });
 }
+$('#lab').onclick = () => openLab(dialog,language === 'ko');
 $('#board').onclick = () => action(()=>teamBoard({project,d,dirty,request,dialog,esc,action,message}));
 $('#automation').onclick = () => action(() => policyDialog({d,project,dirty,request,dialog,action,esc,message,close,result}));

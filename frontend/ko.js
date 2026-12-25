@@ -1,5 +1,7 @@
 // UI strings only. Never apply these substitutions to project content.
 export default {
+  "Lab": "실험실",
+  "Offline workflow experiments": "오프라인 워크플로 실험",
   "Posted. Refresh to see the latest activity.": "게시했습니다. 새로고침하여 최신 활동을 확인하세요.",
   "Scroll tools left": "도구 모음을 왼쪽으로 스크롤",
   "Scroll tools right": "도구 모음을 오른쪽으로 스크롤",

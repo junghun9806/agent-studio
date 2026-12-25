@@ -192,6 +192,7 @@ assert.ok(!$('#oc-overlay').hidden);
 await click('#oc-overlay');
 assert.ok(!modal.open);
 assert.match($('.handoff-bar').textContent,/Failed/);
+assert.match($('.bottlenecks').textContent,/Unknown duration/);
 await click('.handoff-bar button');
 assert.equal($('#oc-content').dataset.status,'failed');
 await click('#oc-run');

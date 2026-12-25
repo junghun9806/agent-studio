@@ -106,3 +106,34 @@ class UserPaths(unittest.TestCase):
         p.locator('#board-refresh').click()
         browser.expect(p.locator('#team-board article p')).to_have_text(['Saved once · 메모'])
         self.assertEqual(posts, ['Saved once · 메모'])
+
+    def test_lab_exercises_are_local_and_leave_design_unchanged(self):
+        p = self.page
+        p.set_default_timeout(6000)
+        writes = []
+        errors = []
+        p.on('request', lambda r: writes.append(r.url) if r.method != 'GET' else None)
+        p.on('pageerror', lambda error: errors.append(str(error)))
+        for lang, width in [('en', 1440), ('ko', 390)]:
+            with self.subTest(language=lang):
+                p.set_viewport_size({"width": width, "height": 800})
+                p.goto('/?lang=' + lang)
+                p.locator('[data-node="search-planner"]').wait_for()
+                original = p.locator('#world').inner_html()
+                p.locator('#lab').click()
+                selector = p.locator('#workflow-lab > label select')
+                browser.expect(selector.locator('option')).to_have_count(7)
+                panel = p.locator('#lab-panel')
+                panel.locator('input').first.check()
+                panel.locator('form select').select_option('delegate')
+                panel.locator('form button').click()
+                browser.expect(panel.locator('.lab-result')).to_contain_text('Correct' if lang=='en' else '정답')
+                for i in range(1, 7):
+                    selector.select_option(index=i)
+                    browser.expect(panel.locator('input,button,select').first).to_be_visible()
+                selector.select_option(index=0)
+                browser.expect(panel.locator('input').first).to_be_checked()
+                p.keyboard.press('Escape')
+                self.assertEqual(p.locator('#world').inner_html(), original)
+        self.assertEqual(writes, [])
+        self.assertEqual(errors, [])

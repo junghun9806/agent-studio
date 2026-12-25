@@ -155,3 +155,29 @@ test('rounds isolate scheduler and output evidence and display latest status saf
   assert.match(box.textContent,/<img>/);
   assert.equal(box.querySelector('img'),null);
 });
+
+test('organization snapshot refreshes running evidence and rejects a late read after Stop', async () => {
+  setup('<div id="tree-items"></div>');
+  const {showLiveOverlay,refreshLiveOverlay} = await import('./handoffs.js');
+  const job = {id:'job',project_id:'project',version:1,status:'running',path,steps:[],
+    running_agents:[path[0]],logs:['2026-01-01T00:00:01Z '+path[0]+' started'],updated_at:'2026-01-01T00:00:01Z'};
+  const next = {...job,updated_at:'2026-01-01T00:00:04Z'};
+  let read = async () => next;
+  const nav = document.querySelector('#tree-items');
+  const render = () => { nav.replaceChildren(); decorateTeams({d:design}); };
+  showLiveOverlay({job,d:design,esc,render,close(){},readJob:()=>read()});
+  const refresh = () => nav.querySelector('.refresh-job').onclick();
+  assert.match(nav.textContent,/0 s/);
+  await refresh();
+  assert.match(nav.textContent,/3 s/);
+  assert.match(nav.textContent,/Waiting/);
+  let finish;
+  read = () => new Promise(resolve=>{finish=resolve;});
+  const pending = refresh();
+  refreshLiveOverlay({...next,status:'stopped'});
+  finish({...next,updated_at:'2026-01-01T00:00:08Z'});
+  await pending;
+  assert.match(nav.textContent,/Stopped/);
+  assert.doesNotMatch(nav.textContent,/Active|Waiting|Refresh job/);
+  clearRun();
+});

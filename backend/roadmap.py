@@ -60,18 +60,19 @@ SCOPES = {
         "frontend/automation.js frontend/automation.css frontend/automation.test.mjs backend/dynamic.py backend/test_dynamic.py "
         "backend/budgets.py backend/test_budgets.py backend/membership.py backend/test_membership.py "
         "backend/registry.py backend/test_registry.py backend/simulation.py backend/test_simulation.py "
-        "backend/test_adaptive_runtime.py",
+        "backend/test_adaptive_runtime.py backend/teams/run.py",
 }
 # Keep the workshop pilots independent of live deployments and publication paths.
+LAB_FILES = "frontend/lab/index.js frontend/lab/index.css frontend/lab/index.test.mjs"
 PILOT_SCOPES = {
-    "5.1": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs",
-    "5.2": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs",
-    "5.3": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs",
-    "5.4": "frontend/manage.js frontend/organization.js frontend/organization.test.mjs frontend/app.js",
-    "5.5": "frontend/handoffs.js frontend/handoffs.css frontend/handoffs.test.mjs frontend/openclaw.js frontend/openclaw.test.mjs",
-    "5.6": "backend/simulation.py backend/test_simulation.py backend/test_workflow.py",
-    "5.7": "backend/round_history.py backend/test_quality.py backend/test_loop_profile.py",
-    "5.8": "backend/simulation.py backend/test_simulation.py backend/test_budgets.py",
+    "5.1": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs frontend/lab/missing-review.js frontend/lab/missing-review.test.mjs " + LAB_FILES,
+    "5.2": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs frontend/lab/fact-trace.js frontend/lab/fact-trace.test.mjs " + LAB_FILES,
+    "5.3": "backend/handoffs.py backend/test_handoffs.py frontend/handoffs.js frontend/handoffs.test.mjs frontend/lab/unit-impact.js frontend/lab/unit-impact.test.mjs " + LAB_FILES,
+    "5.4": "frontend/manage.js frontend/organization.js frontend/organization.test.mjs frontend/app.js frontend/lab/team-design.js frontend/lab/team-design.test.mjs " + LAB_FILES,
+    "5.5": "frontend/handoffs.js frontend/handoffs.css frontend/handoffs.test.mjs frontend/openclaw.js frontend/openclaw.test.mjs frontend/bottlenecks.js frontend/bottlenecks.test.mjs",
+    "5.6": "backend/simulation.py backend/test_simulation.py backend/test_workflow.py frontend/lab/completion-orders.js frontend/lab/completion-orders.test.mjs " + LAB_FILES,
+    "5.7": "backend/round_history.py backend/test_quality.py backend/test_loop_profile.py frontend/lab/review-history.js frontend/lab/review-history.test.mjs " + LAB_FILES,
+    "5.8": "backend/simulation.py backend/test_simulation.py backend/test_budgets.py frontend/lab/review-capacity.js frontend/lab/review-capacity.test.mjs " + LAB_FILES,
 }
 PROCEDURES = {
     "adaptive_team": "Use Level 3 for this policy change. Preserve independent review, publication checks and budgets. Test with scripted roles and no live model calls.",

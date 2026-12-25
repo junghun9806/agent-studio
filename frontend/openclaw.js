@@ -446,8 +446,9 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     content.dataset.status = job.status;
     const overlay = $('#oc-overlay');
     overlay.hidden = !(current(job) && Object.keys(d.groups).length && canShowLiveOverlay(job));
-    if (!overlay.hidden) refreshLiveOverlay(job);
-    overlay.onclick = overlay.hidden ? null : () => showLiveOverlay({job,d,close,render,reopen});
+    // Stop must also retire a matching historical overlay after local edits.
+    refreshLiveOverlay(job);
+    overlay.onclick = overlay.hidden ? null : () => showLiveOverlay({job,d,close,render,reopen,esc,readJob:()=>api(url)});
     const planned = job.route && !job.steps.some(step => step.route)
       ? [{agent:job.route.agent,route:job.route}] : job.steps;
     $('#oc-plan-history').innerHTML = routingHistory({steps:planned},esc);

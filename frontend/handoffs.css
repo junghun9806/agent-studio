@@ -14,3 +14,9 @@
 .department [data-handoff=unknown] { box-shadow: inset 0 -3px var(--line); }
 .handoff-detail[data-state=unknown] { border-left-style: dashed; }
 #tree-items .handoff-status[data-state=unknown] { color: inherit; }
+.handoff-bar .bottlenecks { padding: 8px; font-size: 12px; overflow-wrap: anywhere; }
+#tree-items .bottlenecks h3 { margin: 0 0 6px; }
+.bottlenecks strong { display: block; background: var(--wash); padding: 6px; border-radius: 6px; }
+.bottlenecks small { margin: 6px 0; }
+.bottlenecks [data-state=active] { color: var(--blue); }
+.bottlenecks [data-state=blocked] { color: var(--danger); }
