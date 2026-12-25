@@ -33,8 +33,19 @@ def valid_targets(targets, allowed):
             and all(target in allowed for target in targets) and len(set(targets)) == len(targets))
 
 
+def _edits_digest(step):
+    """Bind the canonical final developer edits, not just a test label."""
+    from hashlib import sha256
+    from .quality import read_output
+    edits = read_output(step)["edits"]
+    if not isinstance(edits, list) or not edits:
+        raise Problem("Missing final developer edits.", 409)
+    encoded = json.dumps(edits, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return sha256(encoded.encode()).hexdigest()
+
+
 class Workflow:
-    def __init__(self, design, path, mode, steps=()):
+    def __init__(self, design, path, mode, steps=(), *, selection=None):
         if mode not in ("sequential", "parallel", "delegate"):
             raise Problem(tr("Check the execution mode.", "실행 방식을 확인하세요."), 422)
         if (not isinstance(path, list) or not 1 <= len(path) <= 32
@@ -59,8 +70,27 @@ class Workflow:
         if [a for a in path if not self.parents[a]] != path[:1]:
             raise Problem(tr("Some nodes cannot be reached from the starting agent.", "시작 에이전트에서 도달할 수 없는 노드가 있습니다."), 422)
         self.access = access(design, path)
+        # The first genuine step carries the host decision for publication
+        # and repair replay; the deployed graph and job.path stay unchanged.
+        recorded = steps[0].get("_roadmap_draft") if steps and isinstance(steps[0], dict) else None
+        if selection is not None and steps and recorded != selection:
+            raise Problem("Roadmap selection changed during replay.", 409)
+        self.selection = selection if selection is not None else recorded
+        self.omitted = set()
+        if self.selection is not None:
+            from .improvement import PATH, team_preview
+            policy = self.selection
+            if (mode != "parallel" or path != PATH or not isinstance(policy, dict)
+                    or set(policy) != {"version", "level", "roles", "base", "task", "paths", "scope"}
+                    or policy["version"] != 1 or type(policy["level"]) is not int
+                    or not isinstance(policy["base"], str) or not isinstance(policy["task"], str)
+                    or not isinstance(policy["paths"], list) or not isinstance(policy["scope"], dict)
+                    or policy["roles"] != team_preview(policy["scope"], policy["paths"])["roles"]
+                    or policy["level"] != team_preview(policy["scope"], policy["paths"])["level"]):
+                raise Problem("Invalid roadmap drafting selection.", 409)
+            self.omitted = set(PATH) - set(policy["roles"]) - {"reviewer", "qc", "maintainer"}
         self.done = {}
-        self.skipped = []
+        self.skipped = [a for a in self.order if a in self.omitted]
         self.advance()
         for step in steps:
             self.record(step)
@@ -76,7 +106,8 @@ class Workflow:
                 continue
             active = [p for p in parents if p in self.done and
                       (self.mode != "delegate" or agent in self.done[p]["next"])]
-            if parents and not active:
+            if parents and not active and not (agent == "developer" and self.selection
+                                                  and set(parents) <= self.omitted):
                 self.skipped.append(agent)
             else:
                 self.ready[agent] = active
@@ -88,6 +119,43 @@ class Workflow:
                 or (self.mode == "delegate" and not valid_targets(step.get("next"), self.children[agent]))
                 or (self.mode != "delegate" and "next" in step)):
             raise Problem(tr("Check the order and delegation records of completed steps.", "완료된 단계의 실행 순서와 위임 기록을 확인하세요."), 409)
+        if self.selection:
+            if not self.done:
+                if step.get("_roadmap_draft") != self.selection:
+                    raise Problem("Missing roadmap selection on first step.", 409)
+            elif "_roadmap_draft" in step:
+                raise Problem("Roadmap selection may only occur on the first step.", 409)
+            if step.get("status") != "final":
+                raise Problem("Roadmap roles require confirmed final answers.", 409)
+            if agent == "developer":
+                try:
+                    digest = _edits_digest(step)
+                except (ValueError, KeyError, TypeError, RecursionError):
+                    raise Problem("Invalid final developer edits.", 409) from None
+                if step.get("_edits_sha256") != digest:
+                    raise Problem("Developer output changed after testing.", 409)
+            if agent in ("developer", "reviewer", "qc"):
+                reports = step.get("draft_tests", [])
+                if not isinstance(reports, list):
+                    raise Problem("Missing independent isolated test evidence.", 409)
+                vote = "pass"
+                if agent in ("reviewer", "qc"):
+                    try:
+                        from .quality import read_output
+                        vote = read_output(step)["verdict"]
+                    except (ValueError, KeyError, TypeError, RecursionError):
+                        raise Problem("Invalid final review verdict.", 409) from None
+                qualifying = [r for r in reports if isinstance(r, dict) and r.get("matches_final") is True
+                              and (r.get("passed") is True and r.get("optional_checks_skipped") is False
+                                   or vote == "revise" and r.get("passed") is False)
+                              and isinstance(r.get("tree"), str) and r["tree"]]
+                if not qualifying or step.get("_candidate_tree") != qualifying[-1]["tree"]:
+                    raise Problem("Isolated test evidence must match this role's candidate and verdict.", 409)
+            if agent in ("reviewer", "qc", "maintainer"):
+                developer = self.done["developer"]
+                if (step.get("_candidate_tree") != developer.get("_candidate_tree")
+                        or step.get("_edits_sha256") != developer.get("_edits_sha256")):
+                    raise Problem("Publication checks must match the tested final edits.", 409)
         self.done[agent] = step
         self.advance()
 
@@ -164,6 +232,36 @@ class Workflow:
                     running.remove(agent)
                     job["partial"].pop(agent, None)
                     if kind == "step":
+                        if self.selection:
+                            value = dict(value)
+                            if not self.done:
+                                value["_roadmap_draft"] = self.selection
+                            if agent == "developer":
+                                try:
+                                    value["_edits_sha256"] = _edits_digest(value)
+                                except (ValueError, KeyError, TypeError, RecursionError):
+                                    raise Problem("Invalid final developer edits.", 409) from None
+                            if agent in ("developer", "reviewer", "qc"):
+                                vote = "pass"
+                                if agent in ("reviewer", "qc"):
+                                    try:
+                                        from .quality import read_output
+                                        vote = read_output(value)["verdict"]
+                                    except (ValueError, KeyError, TypeError, RecursionError):
+                                        raise Problem("Invalid final review verdict.", 409) from None
+                                reports = value.get("draft_tests", [])
+                                if isinstance(reports, list):
+                                    qualifying = [r for r in reports if isinstance(r, dict)
+                                                  and r.get("matches_final") is True
+                                                  and (r.get("passed") is True and r.get("optional_checks_skipped") is False
+                                                       or vote == "revise" and r.get("passed") is False)
+                                                  and isinstance(r.get("tree"), str) and r["tree"]]
+                                    if qualifying:
+                                        value["_candidate_tree"] = qualifying[-1]["tree"]
+                            if agent in ("reviewer", "qc", "maintainer") and "developer" in self.done:
+                                value["_edits_sha256"] = self.done["developer"].get("_edits_sha256")
+                                if agent == "maintainer":
+                                    value["_candidate_tree"] = self.done["developer"].get("_candidate_tree")
                         self.record(value)
                         if account:
                             account(job,value)

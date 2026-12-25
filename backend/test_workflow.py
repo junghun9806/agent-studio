@@ -36,6 +36,74 @@ def job():
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_adaptive_replay_requires_independent_tests_and_final_edits(self):
+        from . import roadmap
+        path = roadmap.improvement.PATH
+        paths = ["frontend/graph.js", "frontend/graph.test.mjs"]
+        scopes = [
+            {"components": [{"kind": "local_style", "verified_paths": paths}]},
+            {"components": [{"kind": "ordinary_feature", "paths": paths}]},
+            {"components": [{"kind": "team_policy"}]},
+        ]
+        for level, scope in enumerate(scopes, 1):
+            with self.subTest(level=level):
+                preview = roadmap.improvement.team_preview(scope, paths)
+                self.assertEqual(preview["level"], level)
+                selection = dict(version=1, level=level, roles=preview["roles"],
+                                 task="1.1", base="a"*40, paths=paths, scope=scope)
+                plan = Workflow(roadmap.team(), path, "parallel", selection=selection)
+                state = job()
+                def invoke(agent, *_):
+                    result = dict(agent=agent, output=json.dumps({"verdict": "pass"}), status="final")
+                    if agent == "developer":
+                        result["output"] = json.dumps({"edits": [{"file": "frontend/graph.js",
+                                                                  "before": "x", "after": "y"}]})
+                    if agent in ("developer", "reviewer", "qc"):
+                        result["draft_tests"] = [dict(matches_final=True, passed=True,
+                                                      optional_checks_skipped=False, tree="tree-1")]
+                    return result
+                plan.run(state, invoke, lambda: False, lambda _: None)
+                required = set(preview["roles"]) | {"reviewer", "qc", "maintainer"}
+                self.assertEqual({s["agent"] for s in state["steps"]}, required)
+                self.assertEqual(set(state["skipped"]), set(path) - required)
+                self.assertEqual(state["steps"][0]["_roadmap_draft"], selection)
+                replay = Workflow(roadmap.team(), path, "parallel", state["steps"])
+                self.assertEqual(replay.done.keys(), plan.done.keys())
+                self.assertEqual(replay.skipped, plan.skipped)
+                self.assertEqual(replay.ready, {})
+                for mutation in (lambda s: s[0].pop("_roadmap_draft"),
+                                 lambda s: s[-1].update(status="working"),
+                                 lambda s: s[-1].update(_candidate_tree="stale"),
+                                 lambda s: next(x for x in s if x["agent"]=="developer").pop("draft_tests"),
+                                 lambda s: next(x for x in s if x["agent"]=="developer").update(
+                                     output=json.dumps({"edits":[{"file":"frontend/graph.js",
+                                                                   "before":"x","after":"z"}]})),
+                                 lambda s: next(x for x in s if x["agent"]=="reviewer").pop("draft_tests"),
+                                 lambda s: next(x for x in s if x["agent"]=="qc")["draft_tests"][0].update(
+                                     passed=False),
+                                 lambda s: next(x for x in s if x["agent"]=="qc")["draft_tests"][0].update(
+                                     tree="different-tree")):
+                    steps = json.loads(json.dumps(state["steps"]))
+                    mutation(steps)
+                    with self.assertRaises(Problem):
+                        Workflow(roadmap.team(), path, "parallel", steps, selection=selection)
+                for reviewer in ("reviewer", "qc"):
+                    steps = json.loads(json.dumps(state["steps"]))
+                    review = next(s for s in steps if s["agent"] == reviewer)
+                    review["output"] = json.dumps({"verdict": "revise", "repair": {
+                        "target": "developer", "issue": "failed-isolated-test", "feedback": "Fix failed suite."}})
+                    review["draft_tests"][0]["passed"] = False
+                    self.assertFalse(review["draft_tests"][0]["passed"])
+                    Workflow(roadmap.team(), path, "parallel", steps, selection=selection)
+                    review["output"] = json.dumps({"verdict": "pass"})
+                    with self.assertRaises(Problem):
+                        Workflow(roadmap.team(), path, "parallel", steps, selection=selection)
+                    review["output"] = json.dumps({"verdict": "revise"})
+                    review["draft_tests"][0]["tree"] = "different-tree"
+                    with self.assertRaises(Problem):
+                        Workflow(roadmap.team(), path, "parallel", steps, selection=selection)
+        self.assertEqual(Workflow(roadmap.team(), path, "parallel").skipped, [])
+
     def test_selected_graph_only(self):
         design = graph(DIAMOND + [("d", "a"), ("a", "other")])
         for path, mode in (("abcd", "parallel"), ("ad", "delegate"), ("aa", "sequential"),
