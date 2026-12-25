@@ -379,7 +379,8 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
   }
   function route(job) {
     const mode = job.mode || 'sequential';
-    return esc(modes[mode]+' · '+job.path.join(mode==='sequential'?' → ':', ')+(job.stream?t(" · Live"):''));
+    const label = job.round_label ? job.round_label+' · ' : '';
+    return esc(label+modes[mode]+' · '+job.path.join(mode==='sequential'?' → ':', ')+(job.stream?t(" · Live"):''));
   }
   function history({jobs}) {
     content.innerHTML = `<h3>${t("All projects · Last")} ${jobs.length}${t(" jobs")}</h3>` + (jobs.map(job =>

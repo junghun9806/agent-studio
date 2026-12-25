@@ -96,7 +96,7 @@ For new roadmap packets, Studio requests one JSON envelope per call. Other revie
 - `{"status":"final","answer":{"verdict":"revise"}}` is a completed reviewer response. The vote still requires a revision. Only the answer goes downstream.
 - `{"status":"blocked","reason":"Permission required"}` stops the workflow. An invalid response cannot become a completed step.
 
-Agents can request line ranges from approved committed sources. The developer can stage individual replacements in memory and return `{"status":"final","answer":{"use_draft":true}}` to submit the full draft. The developer, reviewer and QC can each request one isolated draft test. The developer may retest once after changing the staged edits. Studio runs these tools. Direct host commands and writes to main remain unavailable. Intermediate drafts are temporary. A timeout can lose work from the unfinished agent.
+Agents can request line ranges from approved committed sources. The developer can stage individual replacements in memory and return `{"status":"final","answer":{"use_draft":true}}` to submit the full draft. The developer can run up to five isolated tests per turn, including the first run. Each retry requires changed edits. Reviewer and QC each retain one run. Studio runs these tools. Direct host commands and writes to main remain unavailable. Intermediate drafts are temporary. A timeout can lose work from the unfinished agent.
 
 In final-answer workflows Studio logs a delay once after 600 seconds while the current call continues. Set `STUDIO_OPENCLAW_TURN_SECONDS` (1–3600) at worker startup to change that alert interval. Waiting sends no additional model request. A silent call can consume the remaining job time. Manual stop and the shared budget still apply.
 
@@ -191,4 +191,4 @@ Use `./run-development --team-review JOB` to inspect a local campaign without mo
 
 ## Developer recovery during a turn
 
-The worker logs a sanitized test diagnostic and candidate tree before returning the observation. For a failing test, the developer can replace a staged edit and retest once. If the candidate location is unclear, a blocked response with `need=diagnostics` requests a one-time mapping to staged edit indices. This path requires a passing retest of the changed final draft. Other blockers stop the turn. The existing job limits, independent reviews and publication checks still apply.
+The worker logs a sanitized test diagnostic and candidate tree before returning the observation. After a failure the developer can change the draft and retest while runs remain. Each test response reports `remaining_tests`. If the candidate location is unclear, a blocked response with `need=diagnostics` requests a one-time mapping to staged edit indices. This path requires a passing retest of the changed final draft. Other blockers stop the turn. The existing job limits, independent reviews and publication checks still apply.
