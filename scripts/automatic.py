@@ -98,7 +98,7 @@ def next_task(db,cfg,job,repo):
     if not spec:
         return None
     priority = team_learning.assessment(job,spec["queue"])["proposal"]
-    if priority:
+    if priority and spec["packet"]["task"] not in roadmap.FIRST_TASKS:
         spec = roadmap.plan(ROOT,priority,spec["packet"]["base"])
         display(dict(stage="team_improvement", task=priority, reason="repeated_objection"))
     packet = spec["packet"]

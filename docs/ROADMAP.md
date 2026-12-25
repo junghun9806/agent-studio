@@ -8,7 +8,9 @@ Agent Studio should let a project owner design a multi-agent organization, follo
 - Where does its work come from and where does it go?
 - What happened during the last run?
 
-**Next milestone — Map dependencies and separate responsibilities.** Resume the open canvas work after these incremental changes.
+**Next milestone — Adaptive development teams.** Start with risk classification, team preview and opt-in execution. Then introduce escalation, targeted repair planning and measurement. Use the results to guide module separation before returning to open product work.
+
+The default queue selects open items in the order `0.4 → 0.5 → 0.6 → 0.7 → 0.8 → 0.9 → 0.1 → 0.2 → 0.3`, then resumes the existing product queue. Checkbox positions remain stable because saved reviews reference these IDs.
 
 ## 0. Architecture and module boundaries
 

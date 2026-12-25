@@ -465,6 +465,35 @@ class RoadmapTests(unittest.TestCase):
             self.assertEqual(cfg["loop"]["reviewers"],["reviewer","qc"])
             self.assertEqual(cfg["path"],self.cfg["path"])
 
+    def test_team_priority_keeps_task_ids_and_skips_closed_items(self):
+        for name in roadmap.DOCS:
+            path = self.root/name
+            path.write_text("## 0. Modules\n" + "".join(
+                f"- [{'x' if i == 5 else ' '}] Module {i}\n" for i in range(1,10)) + path.read_text())
+        for scope in [*roadmap.ARCHITECTURE_SCOPES.values(), *roadmap.TEAM_SCOPES.values()]:
+            for name in scope.split():
+                path = self.root/name
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text("# fixture\n")
+        self.git("add",".")
+        self.git("commit","-qm","mixed priority")
+        spec = roadmap.plan(self.root)
+        self.assertEqual(spec["queue"][:9],["0.4","0.6","0.7","0.8","0.9","0.1","0.2","0.3","1.1"])
+        self.assertEqual(spec["packet"]["goal"],"Module 4")
+        from scripts import automatic
+        prior = dict(input='{"task":"2.3"}',reviews=[dict(round=1,reason="repeated_objection")],
+                     roadmap_budget=dict(offset=0,max_rounds=5),round=2)
+        spec["queue"].append("improve.1")
+        with patch.object(roadmap,"plan",return_value=spec) as plan, \
+                patch.object(automatic,"check_remote",side_effect=RuntimeError("offline")):
+            with self.assertRaisesRegex(RuntimeError,"offline"):
+                automatic.next_task(None,None,prior,"example")
+            plan.assert_called_once_with(automatic.ROOT)
+        self.assertEqual(roadmap.plan(self.root,"0.1")["packet"]["goal"],"Module 1")
+        self.assertEqual(roadmap.plan(self.root,"1.1")["packet"]["goal"],"Groups")
+        with self.assertRaises(ValueError):
+            roadmap.plan(self.root,"0.5")
+
     def test_source_map_and_planner_brief(self):
         from .agent_turn import read_sources
         for name in ("backend/source_map.py","backend/agent_turn.py",roadmap.NAV_TEST,roadmap.BROWSER_CHECKS,"integration/editor.mjs"):

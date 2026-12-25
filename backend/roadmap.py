@@ -33,6 +33,9 @@ TEAM_SCOPES = {
     "0.8": "backend/runtime.py backend/quality.py backend/coordination/clarification.py backend/test_quality.py backend/test_roadmap.py",
     "0.9": "backend/team_learning.py backend/test_team_learning.py",
 }
+# Prioritize team selection without renumbering tasks in saved jobs and drafts.
+FIRST_TASKS = ("0.4", "0.5", "0.6", "0.7", "0.8", "0.9")
+
 SCOPES = {
     "improve": " ".join(team_learning.FILES),
     "1": "frontend/graph.js frontend/graph.test.mjs frontend/app.js frontend/index.html frontend/manage.js frontend/ko.js frontend/style.css",
@@ -142,6 +145,7 @@ def plan(root, task=None, base=None):
     queue = {f"{section}.{i}": (section, line, ko[section][i-1])
              for section in sorted(en, key=lambda s: int(s) if s.isdigit() else 1000)
              for i, line in enumerate(en[section], 1) if line.startswith("- [ ] ")}
+    queue = {key: queue[key] for key in FIRST_TASKS if key in queue} | queue
     if task is None and not queue:
         return None
     task = task or next(iter(queue))
