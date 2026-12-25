@@ -132,6 +132,7 @@ def repair_sites(spec, edits, report):
 
 
 def conversation(agent, message, job, request, progress, cancel, folder, *, root=None, spec=None, request_time=None, board=None, board_context=None, diagnostic=None, library=None):
+    test_limit = 5 if agent == "developer" else 1
     instructions = CONTRACT
     if board:
         instructions += (
@@ -203,12 +204,14 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             instructions += (" In jsdom, tick() does not reload the document. Check the stored language "
                              "preference there and leave actual reload checks to Playwright.")
         if agent in ("developer","reviewer","qc"):
-            instructions += ' Run one isolated draft suite with {"status":"working","action":"test"}.'
+            instructions += ' Request an isolated draft suite with {"status":"working","action":"test"}.'
             instructions += (" Locations refer to the candidate, not the base. Treat infrastructure errors as "
                              "inconclusive. Never invent a failure cause. Address concrete failures before approval.")
             if agent=="developer":
-                instructions += " After staging a correction you can test one changed draft again."
-            if agent != "developer":
+                instructions += (f" Up to {test_limit} runs total this turn. Stage a changed draft before each "
+                                 "retest. Test the final candidate and report any outstanding failures.")
+            else:
+                instructions += " One run per turn."
                 step = next(s for s in job["steps"] if s["agent"] == "developer")
                 draft = quality.read_output(step)["edits"]
                 inherited = step
@@ -255,10 +258,10 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
             if status == "blocked":
                 reason = str(obj.get("reason") or "unspecified")[:400]
                 # A diagnostic-only request can be answered inside this turn once.
-                if (agent=="developer" and spec and not recovering and len(tests)==1
-                        and draft==tests[0][0] and tests[0][1].get("kind")=="test_failure"
-                        and obj.get("need")=="diagnostics" and tests[0][1].get("locations")):
-                    report = tests[0][1]
+                if (agent=="developer" and spec and not recovering and 0 < len(tests) < test_limit
+                        and draft==tests[-1][0] and tests[-1][1].get("kind")=="test_failure"
+                        and obj.get("need")=="diagnostics" and tests[-1][1].get("locations")):
+                    report = tests[-1][1]
                     sites = repair_sites(scope(),draft,report)
                     if sites:
                         recovering = True
@@ -277,7 +280,7 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                     else:
                         actions.append("proposal_rejected")
                 if recovering:
-                    require(len(tests)==2 and answer["edits"]==tests[-1][0] and tests[-1][1].get("passed"),
+                    require(answer["edits"]==tests[-1][0] and tests[-1][1].get("passed"),
                             "A diagnostic retry requires a changed, passing draft. Otherwise report blocked.")
                 if board and board_context is not None:
                     note = answer.pop("board_note",None)
@@ -339,18 +342,21 @@ def conversation(agent, message, job, request, progress, cancel, folder, *, root
                 draft = candidate
                 result = dict(staged=indexes if "changes" in obj else indexes[0],count=len(draft))
             elif spec and action == "test" and agent in ("developer","reviewer","qc"):
-                require(len(tests)<(2 if agent=="developer" else 1), "Draft test allowance exhausted.")
+                require(len(tests)<test_limit, "Draft test allowance exhausted.")
                 require(not tests or tests[-1][0]!=draft, "Draft unchanged. Reuse the previous test result.")
                 result = check_draft(root,job,scope(),draft)
                 tests.append((draft,result))
                 if agent=="developer" and result.get("kind")=="test_failure":
                     if diagnostic:
                         diagnostic(result)
-                    if len(tests)==1:
-                        result = dict(result,repair="Inspect the candidate frame, stage a fix and retest once. "
-                                      "If the frame cannot be located, request staged edit mapping with "
-                                      '{"status":"blocked","need":"diagnostics","reason":"location mapping"}. '
-                                      "For permission, safety or external blockers omit need.")
+                    if len(tests) < test_limit:
+                        repair = "Inspect the candidate frame, stage a fix and retest."
+                        if not recovering and result.get("locations"):
+                            repair += (' If the frame cannot be located, request staged edit mapping with '
+                                       '{"status":"blocked","need":"diagnostics","reason":"location mapping"}. '
+                                       'For permission, safety or external blockers omit need.')
+                        result = dict(result,repair=repair)
+                result = dict(result,remaining_tests=test_limit-len(tests))
             else:
                 raise ValueError("Action unavailable.")
             actions.append(action)

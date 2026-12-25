@@ -231,6 +231,33 @@ class TurnTests(unittest.TestCase):
         self.assertIn('"tree": "new"',self.calls[0]["protocol"])
         self.assertNotIn('"tree": "old"',self.calls[0]["protocol"])
 
+    def test_five_developer_tests_and_late_diagnostic(self):
+        test = dict(status="working",action="test")
+        failure = dict(kind="test_failure",passed=False,locations=["frontend/graph.js:1"])
+        messages = [test]
+        for value in range(3,7):
+            if value == 5:
+                messages.append(dict(status="blocked",need="diagnostics",reason="mapping"))
+            messages.extend([dict(status="working",action="stage",index=0,
+                                  edit=dict(self.edits[0],after=str(value))),test])
+        messages.extend([test,dict(status="final",answer=dict(use_draft=True))])
+        with patch("backend.agent_turn.check_draft",side_effect=[failure]*4+[dict(passed=True)]) as suite:
+            step = self.run_role(messages)
+        self.assertEqual(suite.call_count,5)
+        self.assertEqual(step["actions"].count("diagnose"),1)
+        self.assertEqual([r["matches_final"] for r in step["draft_tests"]],[False]*4+[True])
+        self.assertEqual(self.calls[-2]["observation"]["remaining_tests"],0)
+        self.assertIn("allowance exhausted",self.calls[-1]["observation"])
+
+    def test_independent_reviewers_keep_one_test_each(self):
+        test = dict(status="working",action="test")
+        for role in ("reviewer","qc"):
+            self.calls.clear()
+            with patch("backend.agent_turn.check_draft",return_value=dict(passed=True)) as suite:
+                self.run_role([test,test,dict(status="final",answer=dict(verdict="pass"))],role)
+            self.assertEqual(suite.call_count,1)
+            self.assertIn("allowance exhausted",self.calls[-1]["observation"])
+
     def test_atomic_stage_batch(self):
         changes = [dict(index=i,edit=dict(e,after="3")) for i,e in enumerate(self.edits)]
         batch = dict(status="working",action="stage",changes=changes)
