@@ -25,6 +25,14 @@ ARCHITECTURE_SCOPES = {
     "0.2": "backend/runtime.py backend/board.py backend/test_board.py",
     "0.3": "frontend/app.js frontend/graph.js frontend/graph.test.mjs",
 }
+TEAM_SCOPES = {
+    "0.4": "backend/improvement.py backend/test_improvement.py",
+    "0.5": "backend/improvement.py backend/workflow.py backend/test_improvement.py",
+    "0.6": "backend/improvement.py backend/workflow.py backend/runtime.py backend/test_roadmap.py backend/test_workflow.py",
+    "0.7": "backend/improvement.py backend/agent_turn.py backend/runtime.py backend/test_agent_turn.py backend/test_roadmap.py",
+    "0.8": "backend/runtime.py backend/quality.py backend/coordination/clarification.py backend/test_quality.py backend/test_roadmap.py",
+    "0.9": "backend/team_learning.py backend/test_team_learning.py",
+}
 SCOPES = {
     "improve": " ".join(team_learning.FILES),
     "1": "frontend/graph.js frontend/graph.test.mjs frontend/app.js frontend/index.html frontend/manage.js frontend/ko.js frontend/style.css",
@@ -35,6 +43,7 @@ SCOPES = {
     "agents": "backend/workflow.py backend/test_workflow.py backend/runtime.py backend/deployment.py backend/test_deployment.py",
 }
 PROCEDURES = {
+    "adaptive_team": "Use Level 3 for this policy change. Preserve independent review, publication checks and budgets. Test with scripted roles and no live model calls.",
     "architecture": "Trace dependencies first. Keep the change reversible, preserve behavior and test the boundary. Do not expand the edit scope.",
     "learning": "Append the stated IDs in order to the section list and matching section.1 regression case. Only these JSON files may change. The controller tests the resulting checks.",
     "canvas": "Trace membership by ID. Preserve the saved design and routes. Test empty, shared and cyclic groups. Escape user labels and use the current localization helpers.",
@@ -138,7 +147,7 @@ def plan(root, task=None, base=None):
     task = task or next(iter(queue))
     require(task in queue, "Select an open task.", "미완료 항목을 선택하세요.")
     section, line, translated = queue[task]
-    scope = ARCHITECTURE_SCOPES.get(task, SCOPES.get(section))
+    scope = TEAM_SCOPES.get(task) or ARCHITECTURE_SCOPES.get(task) or SCOPES.get(section)
     require(scope, "Define a file scope for this milestone.", "이 단계의 파일 범위를 지정하세요.")
     tracked = set(git(root, "ls-tree", "-r", "--name-only", base).splitlines())
     files = [name for name in scope.split() if name in tracked]
@@ -147,6 +156,8 @@ def plan(root, task=None, base=None):
     require(any(map(is_test, files)) and any(not is_test(p) for p in files),
             "Scope requires code and tests.", "코드와 테스트가 모두 필요합니다.")
     skill = {"0":"architecture","1":"canvas","2":"canvas","3":"editing","agents":"lifecycle","improve":"learning"}.get(section, "routing")
+    if task in TEAM_SCOPES:
+        skill = "adaptive_team"
     tail = docs[DOCS[0]].split(line+"\n", 1)[-1].split("\n## ",1)[0]
     milestone = next((s for s in tail.splitlines() if s.startswith("**Done when**")), "")
     packet = dict(base=base, task=task, goal=line[6:], milestone_context=milestone,
