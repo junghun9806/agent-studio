@@ -10,7 +10,7 @@ Agent Studio should let a project owner design a multi-agent organization, follo
 
 **Integration status.** The checked items are implemented on the development branch. Verification uses local fixtures and isolated browsers. A live OpenClaw deployment needs separate validation.
 
-The next milestone in section 5 starts at `5.1`. Existing task numbers stay stable because saved reviews reference them.
+The [workflow pilots](team-walkthrough.md#try-the-workflow-lab) in section 5 have local regression coverage. The proposed study with ten participants is still pending.
 
 ## 0. Architecture and module boundaries
 
@@ -148,17 +148,17 @@ Trace one task from Experiment Designer through Result Analyst and Icon Designer
 
 [Workshop results and ballots](product-workshop/README.md). The first four items follow the vote. Start with the missing-review pilot. Keep each experiment independent of live deployment.
 
-- [ ] P-C · Diagnose missing reviews. Show when evidence review was required and locate the first missed delegation, omitted finding or lost unit. Test all three failures, a valid optional skip and incomplete records. Label the last case inconclusive.
-- [ ] P-B · Trace a fact across two handoffs. Match sender output and recipient input by run, hop and sample ID. Distinguish failed delivery, empty content, a unit change and a valid new value. Show the last confirmed value.
-- [ ] P-E · Preview downstream impact. Compare one proposed unit conversion against two consumers with different accepted units. Highlight affected routes, preserve valid conversions and mark missing scales unknown.
-- [ ] P-A · Design a team from a sample deliverable. Mark required claims, source revisions and reviewers. Preview a draft graph and rehearse agreement, disagreement, stale evidence and a missing reviewer before saving.
+- [x] P-C · Diagnose missing reviews. Show when evidence review was required and locate the first missed delegation, omitted finding or lost unit. Test all three failures, a valid optional skip and incomplete records. Label the last case inconclusive. — [frontend/lab/missing-review.js](../frontend/lab/missing-review.js) · [frontend/lab/missing-review.test.mjs](../frontend/lab/missing-review.test.mjs)
+- [x] P-B · Trace a fact across two handoffs. Match sender output and recipient input by run, hop and sample ID. Distinguish failed delivery, empty content, a unit change and a valid new value. Show the last confirmed value. — [frontend/lab/fact-trace.js](../frontend/lab/fact-trace.js) · [frontend/lab/fact-trace.test.mjs](../frontend/lab/fact-trace.test.mjs)
+- [x] P-E · Preview downstream impact. Compare one proposed unit conversion against two consumers with different accepted units. Highlight affected routes, preserve valid conversions and mark missing scales unknown. — [frontend/lab/unit-impact.js](../frontend/lab/unit-impact.js) · [frontend/lab/unit-impact.test.mjs](../frontend/lab/unit-impact.test.mjs)
+- [x] P-A · Design a team from a sample deliverable. Mark required claims, source revisions and reviewers. Preview a draft graph and rehearse agreement, disagreement, stale evidence and a missing reviewer before saving. — [frontend/lab/team-design.js](../frontend/lab/team-design.js) · [frontend/lab/team-design.test.mjs](../frontend/lab/team-design.test.mjs)
 
 **Additional proposals** selected for observability, reproducibility and budget control.
 
-- [ ] Show bottlenecks on the organization view. Refresh active, waiting and blocked states from recorded job events. Highlight the longest confirmed wait and its dependency. Distinguish unknown timing from zero and ignore late updates after Stop.
-- [ ] C2 · Replay parallel completion orders offline with fixed replies. Compare downstream readiness and exact editor input for every legal order in a small fixture. Preserve a divergent pair as a regression case.
-- [ ] C3 · Minimize a stalled review history. Show a smaller replay with the same stop reason and unresolved issue IDs. Verify it against a case with one changed ID and keep the original history intact.
-- [ ] E3 · Simulate reserved reviewer capacity under identical limits. Compare completed reviews, author waiting time and exhausted budgets with and without a reservation. Include a reviewer who starts but runs out of tokens.
+- [x] Show bottlenecks on the organization view. Refresh active, waiting and blocked states from recorded job events. Highlight the longest confirmed wait and its dependency. Distinguish unknown timing from zero and ignore late updates after Stop. — [frontend/bottlenecks.js](../frontend/bottlenecks.js) · [frontend/bottlenecks.test.mjs](../frontend/bottlenecks.test.mjs)
+- [x] C2 · Replay parallel completion orders offline with fixed replies. Compare downstream readiness and exact editor input for every legal order in a small fixture. Preserve a divergent pair as a regression case. — [frontend/lab/completion-orders.js](../frontend/lab/completion-orders.js) · [frontend/lab/completion-orders.test.mjs](../frontend/lab/completion-orders.test.mjs)
+- [x] C3 · Minimize a stalled review history. Show a smaller replay with the same stop reason and unresolved issue IDs. Verify it against a case with one changed ID and keep the original history intact. — [frontend/lab/review-history.js](../frontend/lab/review-history.js) · [frontend/lab/review-history.test.mjs](../frontend/lab/review-history.test.mjs)
+- [x] E3 · Simulate reserved reviewer capacity under identical limits. Compare completed reviews, author waiting time and exhausted budgets with and without a reservation. Include a reviewer who starts but runs out of tokens. — [frontend/lab/review-capacity.js](../frontend/lab/review-capacity.js) · [frontend/lab/review-capacity.test.mjs](../frontend/lab/review-capacity.test.mjs)
 
 **Done when** each pilot has reproducible synthetic tests, preserves original data and permissions, and makes no live calls. For the first pilot, propose a separate ten-person study with a target of eight correct diagnoses within two minutes and at least two more successes than the current view.
 

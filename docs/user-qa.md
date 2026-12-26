@@ -68,3 +68,13 @@ NODE_PATH=/usr/share/nodejs node --experimental-default-type=module integration/
 NODE_PATH=/usr/share/nodejs node --experimental-default-type=module integration/qa-navigation.mjs
 python3 -B -m unittest discover -s tests/e2e -p 'test_qa_*.py' -v
 ```
+
+## Execution visualization regression checks
+
+Run `python3 -m unittest discover -s tests/e2e -p 'test_visual_examples.py' -v` with Playwright and Chromium. The tests use temporary Studio databases. The live checkpoint case starts the local fixture CLI without a provider account.
+
+- Launch every bundled example in both languages. Compare step identities, handoffs, timeline sequence numbers, lineage rows, heatmap totals and replay boundaries with the saved run. Check the viewer at desktop and mobile widths.
+- Simulate a blocked route, a repeated node, a transient history read failure and an empty group. Verify that no invented handoff appears.
+- Pause a fixture job between agents, move back one event, let the job finish and confirm the cursor stays put. Return to the latest event and check token totals and cross-agent references.
+- Reopen an execution with shared sources, a contradiction and an unsupported claim. Check downstream counts, duplicate text handling, temporary document clearing and navigation to the linked event. Zoom a 45-entry chain.
+- On a 320 px viewport, folding a team previously reset the horizontal position. Reading coordinates before replacing the timeline fixed the jump. Moving the sticky label offset to the event cells prevented an additional 146 px shift per click. Test exact scroll positions, resizing at the end and a manually selected earlier position.

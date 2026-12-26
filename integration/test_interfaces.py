@@ -54,6 +54,20 @@ class StudioIntegration(unittest.TestCase):
             return json.loads(content)
         return content.decode()
 
+    def test_execution_assets(self):
+        for file in (ROOT / 'frontend/execution').iterdir():
+            if file.suffix in ('.js', '.css'):
+                self.assertEqual(self.http('GET', '/execution/' + file.name), file.read_text())
+        for path in ('/execution/flow.test.mjs', '/execution/../app.js', '/execution/sub/index.js'):
+            self.http('GET', path, status=404)
+
+    def test_workflow_lab_assets(self):
+        for file in (ROOT / 'frontend/lab').iterdir():
+            if file.suffix in ('.js', '.css'):
+                self.assertEqual(self.http('GET', '/lab/' + file.name), file.read_text())
+        for path in ('/lab/index.test.mjs', '/lab/../app.js', '/lab/sub/index.js', '/backend/teams/run.py'):
+            self.http('GET', path, status=404)
+
     @contextmanager
     def mcp(self, *flags):
         with subprocess.Popen([sys.executable, '-B', str(ROOT / 'studio.py'), 'mcp', '--db',
@@ -111,7 +125,7 @@ class StudioIntegration(unittest.TestCase):
                 'board_read', 'board_post', 'list_projects', 'get_example', 'get_loop_profile',
                 'save_loop_profile', 'get_project', 'create_project', 'analyze_design',
                 'analyze_project', 'compare_designs', 'save_project', 'preview_agent_edit',
-                'edit_agent', 'simulate_path', 'list_runs', 'get_run', 'get_membership',
+                'edit_agent', 'simulate_path', 'list_runs', 'get_run', 'get_execution', 'get_claims', 'add_claim', 'get_membership',
                 'simulate_membership', 'preview_organization', 'preview_handoffs',
                 'preview_skills', 'compare_chart',
             })
@@ -135,8 +149,15 @@ class StudioIntegration(unittest.TestCase):
             updated = self.http('GET', url)
             self.assertEqual(updated['design']['agents']['search-planner']['role'], '검색')
             run = call('simulate_path', project_id=created['id'], version=2,
-                       path=list(sample['agents']), input='test')
+                       path=list(sample['agents']), input='test', trace_claims=True)
             self.assertEqual(run['status'], 'succeeded')
+            target = dict(kind='simulation', id=run['id'])
+            call('add_claim', **target, claim=dict(id='fact',kind='source',text='Example',locator='Demo',refs=[]))
+            self.assertEqual(call('get_claims', **target)['claims'][0]['id'], 'fact')
+            execution = call('get_execution', kind='simulation', id=run['id'])
+            self.assertEqual(execution, self.http('GET', '/api/execution/simulation/' + run['id']))
+            self.assertTrue(execution['events'])
+            self.assertNotIn('input', execution)
             self.assertEqual(call('get_run', run_id=run['id']), self.http('GET', '/api/runs/' + run['id']))
             self.assertEqual(call('list_runs', project_id=created['id'])['runs'][0]['id'], run['id'])
             self.assertEqual(call('analyze_project', project_id=created['id']),
@@ -176,6 +197,7 @@ class StudioIntegration(unittest.TestCase):
     def test_live_server_requires_launch_token(self):
         self.server.access = "temporary"
         self.http("GET", "/api/projects", status=401)
+        self.http("GET", "/api/execution/job/" + "a"*32, status=401)
         self.http("POST", "/api/openclaw/run", {}, status=401, bearer="wrong")
         self.assertEqual(self.http("GET", "/api/projects", bearer="temporary"), {"projects":[]})
         self.assertNotIn("temporary", self.http("GET", "/"))

@@ -1,3 +1,4 @@
+import { acceptsJobUpdate, renderBottlenecks } from './bottlenecks.js';
 import {language, t} from './i18n.js';
 
 const tr = (en, ko) => language === 'ko' ? ko : en;
@@ -41,7 +42,7 @@ function liveRows(run) {
       const status = Object.hasOwn(states,step?.status) ? step.status
         : step?.output != null ? 'recorded'
         : current && run.skipped?.includes(target) ? 'skipped'
-        : current && run.running_agents?.includes(target) ? 'running'
+        : current && run.status === 'running' && run.running_agents?.includes(target) ? 'running'
         : partial != null ? 'partial' : 'unknown';
       const sources = [...parents.get(target)].filter(source => {
         const parent = records.get(source);
@@ -135,7 +136,7 @@ function liveTrace(job,design) {
 export function refreshLiveOverlay(job) {
   const run = active?.run;
   if (!run?.live || run.id !== job.id || run.project_id !== job.project_id ||
-      run.version !== job.version || run.status === job.status || !canShowLiveOverlay(job)) return;
+      run.version !== job.version || !canShowLiveOverlay(job) || !acceptsJobUpdate(run,job)) return;
   active = {...active,...liveTrace(job,run.design)};
   // Redrawing the handoff details also remounts the team's unapplied form.
   const draft = [...document.querySelectorAll('#team-entry, #team-input, #handoff-team-output')]
@@ -147,9 +148,9 @@ export function refreshLiveOverlay(job) {
   }
 }
 
-export function showLiveOverlay({job,d,close,render,reopen}) {
+export function showLiveOverlay({job,d,close,render,reopen,readJob,esc}) {
   if (!canShowLiveOverlay(job)) return;
-  active = {...liveTrace(job,structuredClone(d)),render,reopen,result:() => reopen(job.id)};
+  active = {...liveTrace(job,structuredClone(d)),render,reopen,readJob,esc,result:() => reopen(job.id)};
   close();
   render();
 }
@@ -209,7 +210,30 @@ export function decorateTeams({d,choose}) {
   open.onclick = () => result(run);
   hide.textContent = tr('Hide status','상태 숨기기');
   hide.onclick = () => { clearRun(); render(); };
-  bar.append(open,hide);
+  bar.append(open);
+  if (run.live && active.esc) {
+    bar.insertAdjacentHTML('beforeend',renderBottlenecks(run,active.esc,language));
+    const snapshot = active;
+    if (snapshot.readJob && ['running','stopping'].includes(run.status)) {
+      const refresh = document.createElement('button');
+      refresh.className = 'refresh-job';
+      refresh.textContent = tr('Refresh job snapshot','작업 기록 새로고침');
+      refresh.onclick = async () => {
+        refresh.disabled = true;
+        try {
+          const job = await snapshot.readJob();
+          // A Stop response, a new snapshot or hiding the overlay invalidates this read.
+          if (active === snapshot) refreshLiveOverlay(job);
+        } catch {
+          refresh.textContent = tr('Refresh failed · Retry','새로고침 실패 · 다시 시도');
+        } finally {
+          refresh.disabled = false;
+        }
+      };
+      bar.append(refresh);
+    }
+  }
+  bar.append(hide);
   nav.prepend(bar);
 }
 

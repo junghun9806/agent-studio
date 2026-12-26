@@ -1,4 +1,6 @@
+import { linkStatements } from './execution/claims.js';
 import { teamHistory } from './automation.js';
+import { openExecution, traceOption } from './execution/shell.js';
 import { mountPlan, routingHistory } from './routing.js';
 import { canShowLiveOverlay, refreshLiveOverlay, showLiveOverlay } from './handoffs.js';
 import { language, t } from './i18n.js';
@@ -292,6 +294,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
         'Team handoffs are simulated before live execution. A mismatch blocks the job.',
         '실행 전에 팀 인계 경로를 시뮬레이션합니다. 순서가 다르면 실행이 차단됩니다.')}</p>` : ''}
       <label>${t("Live input")}<textarea id="oc-input" rows="4" placeholder="${t("Describe the task")}"></textarea></label>
+      ${traceOption('oc-trace',true)}
       <label class="oc-check"><input type="checkbox" id="oc-stream" ${disabled(status.deployment?.streaming)}>
         ${t("Stream responses")}${status.deployment?.streaming ? '' : t(" · Redeploy to enable")}</label>
       <p>${t("No automatic channel delivery. Data is sent to the model provider and may incur charges. Jobs retain inputs and responses.")}</p>
@@ -392,6 +395,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       }});
     $('#oc-execute').onclick = () => {
       const data = {...revision,path:selected,input,mode:mode.value,stream:$('#oc-stream').checked};
+      if ($('#oc-trace').checked) data.trace_claims = true;
       if (data.mode==='parallel' && $('#oc-loop').checked) {
         try { data.loop=collectPolicy(); }
         catch (error) { report(error.message,true); return; }
@@ -430,6 +434,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       <small>${t("Job")} ${esc(job.id)} · v${esc(job.version)}</small>
       ${job.resumed_from ? `<p>${t("Previous job")} ${esc(job.resumed_from)}${t(" · Continued")}</p>` : ''}
       <p>${route(job)}</p>
+      <button class="outline" id="oc-execution">${t("Execution views")}</button>
       <button class="outline" id="oc-overlay" hidden>${tr('Show on organization','조직도에 표시')}</button>
       <div id="oc-plan-history"></div><div id="oc-team-history"></div>
       <div id="oc-error" class="fail"></div>
@@ -437,6 +442,7 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
       <details><summary>${t("Live input")}</summary><pre>${esc(job.input)}</pre></details>
       <div id="oc-review"></div><div id="oc-action"></div><div id="oc-progress"></div><div id="oc-partial"></div><div id="oc-results"></div>`;
     $('#oc-back').onclick = () => page('jobs');
+    $('#oc-execution').onclick = () => openExecution('job',job.id,request);
     updateJob(job);
   }
   function updateJob(job) {
@@ -446,8 +452,9 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
     content.dataset.status = job.status;
     const overlay = $('#oc-overlay');
     overlay.hidden = !(current(job) && Object.keys(d.groups).length && canShowLiveOverlay(job));
-    if (!overlay.hidden) refreshLiveOverlay(job);
-    overlay.onclick = overlay.hidden ? null : () => showLiveOverlay({job,d,close,render,reopen});
+    // Stop must also retire a matching historical overlay after local edits.
+    refreshLiveOverlay(job);
+    overlay.onclick = overlay.hidden ? null : () => showLiveOverlay({job,d,close,render,reopen,esc,readJob:()=>api(url)});
     const planned = job.route && !job.steps.some(step => step.route)
       ? [{agent:job.route.agent,route:job.route}] : job.steps;
     $('#oc-plan-history').innerHTML = routingHistory({steps:planned},esc);
@@ -520,6 +527,14 @@ export function openClaw({d, project, dirty, model, request, dialog, esc, discar
         <pre>${esc(step.output)}</pre>
         ${Array.isArray(step.next)?`<p>${t("Delegated to ·")} ${esc(step.next.join(', ') || t("None (end)"))}</p>`:''}
         <small>${t("Token usage ·")} ${esc(usage || t("Unavailable"))}</small></article>`);
+    }
+    if (!active && job.trace_claims) {
+      request('/api/claims/job/'+encodeURIComponent(job.id)).then(({claims}) => {
+        if (!results.isConnected) return;
+        results.querySelectorAll('article > pre').forEach((pre,i) => {
+          linkStatements(pre,claims,job.steps[i].agent,id => openExecution('job',job.id,request,id));
+        });
+      }).catch(() => {}); // The full viewer provides retry if this optional preview fails.
     }
     if (active) poll(job.stream ? 600 : 1500, () => api(url), updateJob);
   }

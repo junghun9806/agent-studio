@@ -23,3 +23,17 @@ Only enable persistence when the project should retain roles across runs. Qualit
 ## Inspect from another client
 
 Use MCP tools `preview_organization`, `preview_skills`, `compare_chart`, `get_membership` and `simulate_membership`. Read the current membership version first. For HTTP clients the same record is available at `GET /api/projects/{id}/membership`. Owner controls remain separate from preview operations. If registration state is uncertain, reconcile it before trying again.
+
+## Try the workflow lab
+
+Open **Lab** in the editor. The seven exercises use built-in synthetic data. You can switch exercises without losing selections. Closing the window clears the practice session, including any team draft saved in the panel.
+
+1. Pin the display width in **Diagnose a missing review**. Predict what needs to change and compare your answer with a passing trace. A missing output record leaves the diagnosis inconclusive.
+2. Trace the measurement across two handoffs. Compare a missing delivery with an empty value. Try a valid change in width and a change of units.
+3. Test whether both consumers accept a conversion. Remove the scale and check which conclusions are still supported.
+4. Pin an instruction revision, choose reviewers and evaluate the four versions of the release report before saving a practice team.
+5. Compare the order in which reviewers finish. Inspect the bytes sent to the editor when both replies arrive in a different order.
+6. Minimize a stalled review and compare the result after changing one objection ID.
+7. Keep the same limits while reserving reviewer capacity. Compare completed reviews and author wait time, including cases where a review starts but cannot finish.
+
+For **recorded bottlenecks**, open **OpenClaw → Jobs** and show a job from the current project version on the organization view. Waiting time reflects observed prerequisite execution. Missing timing is unknown. This view does not predict the duration of unfinished work.

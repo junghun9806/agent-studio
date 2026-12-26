@@ -11,6 +11,9 @@ async function exercise(lang) {
   const {window}=new JSDOM(readFileSync('frontend/index.html','utf8'),{url:'https://offline.invalid/?lang='+lang+'#'+id});
   for(const key of ['window','document','history','location','Event','HTMLElement','HTMLInputElement','HTMLTextAreaElement','HTMLSelectElement'])
     globalThis[key]=window[key];
+  window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  window.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new Event('close'));};
+  globalThis.Option=window.Option;
   const $=s=>document.querySelector(s), modal=$('dialog');
   modal.showModal=()=>{modal.open=true;};
   modal.close=()=>{modal.open=false;};
@@ -45,6 +48,24 @@ async function exercise(lang) {
       deployment:{...revision,generation:'current',agents:path},model:'offline',logs:[]}],
     [jobs,{jobs:[]}],...[...records,resumed].map(j=>[jobs+'/'+j.id,j])
   ]);
+  const stream={
+    schema:1,kind:'simulation',id:run.id,status:'blocked',version:1,team_version:2,
+    team:{agents:path,groups:[{id:'review',agents:path.slice(1),parent:'outer'},
+      {id:'outer',agents:[],parent:null}]},
+    events:[
+      {seq:1,type:'step',basis:'simulated',agent:path[0]},
+      {seq:2,type:'handoff',basis:'simulated',source:path[0],target:path[1]},
+      {seq:3,type:'step',basis:'simulated',agent:path[1]},
+      {seq:4,type:'status',basis:'simulated',status:'blocked'}
+    ]
+  };
+  routes.set('/api/execution/simulation/original',stream);
+  routes.set('/api/execution/job/partial',{...stream,kind:'job',id:job.id,status:'failed'});
+  const change=(selector,value)=>{
+    const select=$(selector);
+    select.value=value;
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+  };
   const posts=[],unexpected=[];
   let fail, pending, allowed=false, prompt;
   globalThis.confirm=text=>{prompt=text;return allowed;};
@@ -73,12 +94,35 @@ async function exercise(lang) {
     routes.set(project+'/runs',{runs:[run]});
     await click('#history');
     assert.equal($('[data-run] b').textContent,tr('Blocked','차단'));
+    await click('[data-execution-run]');
+    assert.ok($('#ex-shell').open);
+    assert.equal($('#ex-cursor').value,'4');
+    assert.ok(!$('#ex-shell').textContent.includes(run.input));
+    await click('#ex-prev');
+    change('#ex-group','review');
+    assert.ok($('#ex-path').textContent.includes('outer'));
+    assert.ok($('[data-flow-node="external:search-planner"]'));
+    await click('[data-ex-view="timeline"]');
+    assert.ok($('[data-ex-seq="3"]'));
+    await click('[data-ex-view="lineage"]');
+    assert.ok($('[data-lineage-seq="3"]'));
+    await click('[data-ex-view="heatmap"]');
+    change('[data-ex-metric]','tokens');
+    assert.ok($('[data-ex-heat]').textContent.includes(tr('Unknown','알 수 없음')));
+    assert.equal($('#ex-cursor').value,'3');
+    await click('#ex-live');
+    assert.equal($('#ex-cursor').value,'4');
+    await click('#ex-close');
+    assert.ok(modal.open);
     fail='/api/runs/original';
     await click('[data-run]');
     assert.equal($('#error').textContent,'offline fixture');
     await click('[data-run]');
     assert.equal($('#error').hidden,true);
     assert.equal($('#result .fail').textContent,run.error);
+    await click('#run-execution');
+    assert.ok($('#ex-panel svg'));
+    await click('#ex-close');
     await click('#rerun');
     assert.equal($('#run-input').value,run.input);
     $('#run-input').value='edited 재시도';
@@ -120,6 +164,10 @@ async function exercise(lang) {
 
     await click('[data-job="partial"]');
     assert.equal($('#oc-results pre').textContent,job.steps[0].output);
+    await click('#oc-execution');
+    assert.ok($('#ex-meta').textContent.includes('OpenClaw'));
+    assert.ok(!$('#ex-shell').textContent.includes(job.steps[0].output));
+    await click('#ex-close');
     assert.equal($('#oc-resume').textContent,tr('Resume','이어서 실행'));
     await click('#oc-resume');
     assert.ok(!prompt.includes(path[0]) && path.slice(1).every(a=>prompt.includes(a)));

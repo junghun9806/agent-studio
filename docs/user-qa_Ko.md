@@ -68,3 +68,13 @@ NODE_PATH=/usr/share/nodejs node --experimental-default-type=module integration/
 NODE_PATH=/usr/share/nodejs node --experimental-default-type=module integration/qa-navigation.mjs
 python3 -B -m unittest discover -s tests/e2e -p 'test_qa_*.py' -v
 ```
+
+## 실행 시각화 회귀 검사
+
+Playwright와 Chromium을 설치한 환경에서 `python3 -m unittest discover -s tests/e2e -p 'test_visual_examples.py' -v`를 실행합니다. 임시 Studio 데이터베이스를 사용하며 실시간 진행 검사는 외부 계정 없이 모의 CLI를 실행합니다.
+
+- 내장 예제를 두 언어로 실행합니다. 데스크톱과 모바일 너비에서 담당자, 인계, 타임라인 순번, 계보 항목, 히트맵 합계와 재생 범위를 저장된 기록과 대조합니다.
+- 차단된 경로, 중복 노드, 일시적인 조회 실패, 빈 그룹을 재현합니다. 실행되지 않은 인계가 표시되지 않는지 확인합니다.
+- 모의 작업을 에이전트 사이에서 일시 정지하고 한 이벤트 뒤로 이동합니다. 작업 완료 후 재생 위치가 유지되는지 확인하고 최신 시점으로 돌아가 토큰 합계와 에이전트 간 참조를 검사합니다.
+- 공통 출처와 반론, 근거 없는 주장이 있는 이력을 다시 엽니다. 후속 영향 수, 중복 문구 처리, 임시 본문 삭제와 연결된 이벤트 이동을 검사합니다. 45개 항목을 이은 그래프에서 확대·축소를 확인합니다.
+- 320px 화면에서 팀을 접으면 가로 위치가 초기화되는 문제를 수정했습니다. 화면을 교체하기 전에 좌표를 저장합니다. 고정 라벨의 여백을 이벤트 셀에 적용해 클릭할 때마다 146px씩 밀리는 문제도 해결했습니다. 접기 전후 위치와 화면 크기 변경 시 마지막 이벤트 표시, 사용자가 선택한 이전 위치 유지를 검사합니다.

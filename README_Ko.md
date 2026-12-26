@@ -5,6 +5,8 @@
 캔버스에서 AI 에이전트마다 역할을 정하고, 누구에게 어떤 일을 넘길지 연결한 뒤, 어느 시점에 사람이 판단할지 설정하는 프로그램입니다. 웹 편집기와 CLI, MCP 서버는 같은 로컬 프로젝트 DB를 사용합니다. 실제 모델 실행은 OpenClaw가 담당합니다.
 
 [스킬 선택, 팀 인계, 임시 검토자 사용 예제](docs/team-walkthrough_Ko.md)
+[실행 흐름 탐색과 인계 재생](docs/execution-views_Ko.md) · [주장별 근거 추적](docs/claim-tracing_Ko.md)
+
 
 [사용자 동작 점검표와 수정 결과](docs/user-qa_Ko.md) · [사용성 개선 제안](docs/ux-ideas/README_Ko.md)
 
